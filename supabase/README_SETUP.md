@@ -4,7 +4,7 @@ Cuando quieras activar la nube 24/7 para repasar desde tu iPad aunque tu Mac est
 
 ## 1. Crear el proyecto gratuito en Supabase
 1. Entra a [supabase.com](https://supabase.com) y crea un proyecto nuevo en el plan **Free**.
-2. En **SQL Editor**, abre el archivo [0001_initial_schema.sql](migrations/0001_initial_schema.sql), pega todo su contenido y presiona **Run**. Esto crea las 7 tablas, `pgvector` con índice HNSW, el bucket privado `card-graphics` y las políticas RLS.
+2. En **SQL Editor**, ejecuta en orden [20261209000001_initial_kandly_schema.sql](migrations/20261209000001_initial_kandly_schema.sql) y luego [20261212000002_harden_rls_indexes_constraints.sql](migrations/20261212000002_harden_rls_indexes_constraints.sql). Esto crea las 7 tablas, `pgvector` con índice HNSW, índices y constraints de paridad FSRS, el bucket privado `card-graphics` y las políticas RLS endurecidas.
 
 ## 2. Crear tu usuario y copiar credenciales
 1. En **Authentication → Users**, crea tu cuenta personal (email + contraseña) y copia tu **`User UID`**.

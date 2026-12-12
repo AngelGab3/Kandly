@@ -1,0 +1,382 @@
+{
+  "version": 1,
+  "spec": "FSRS v6 deterministic (enable_fuzzing=false, desired_retention=0.90)",
+  "sequences": [
+    {
+      "name": "new_again",
+      "desired_retention": 0.9,
+      "initial_due": "2026-12-12T12:00:00Z",
+      "steps": [
+        {
+          "rating": 1,
+          "review_datetime": "2026-12-12T12:00:00Z",
+          "expected": {
+            "state": 1,
+            "step": 0,
+            "stability": 0.212,
+            "difficulty": 6.4133,
+            "reps": 1,
+            "lapses": 0,
+            "elapsed_days": 0,
+            "scheduled_days": 0,
+            "due": "2026-12-12T12:01:00Z",
+            "last_review": "2026-12-12T12:00:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "new_hard",
+      "desired_retention": 0.9,
+      "initial_due": "2026-12-12T12:00:00Z",
+      "steps": [
+        {
+          "rating": 2,
+          "review_datetime": "2026-12-12T12:00:00Z",
+          "expected": {
+            "state": 1,
+            "step": 0,
+            "stability": 1.2931,
+            "difficulty": 5.112170705601056,
+            "reps": 1,
+            "lapses": 0,
+            "elapsed_days": 0,
+            "scheduled_days": 0,
+            "due": "2026-12-12T12:05:30Z",
+            "last_review": "2026-12-12T12:00:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "new_good",
+      "desired_retention": 0.9,
+      "initial_due": "2026-12-12T12:00:00Z",
+      "steps": [
+        {
+          "rating": 3,
+          "review_datetime": "2026-12-12T12:00:00Z",
+          "expected": {
+            "state": 1,
+            "step": 1,
+            "stability": 2.3065,
+            "difficulty": 2.118103970459016,
+            "reps": 1,
+            "lapses": 0,
+            "elapsed_days": 0,
+            "scheduled_days": 0,
+            "due": "2026-12-12T12:10:00Z",
+            "last_review": "2026-12-12T12:00:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "new_easy",
+      "desired_retention": 0.9,
+      "initial_due": "2026-12-12T12:00:00Z",
+      "steps": [
+        {
+          "rating": 4,
+          "review_datetime": "2026-12-12T12:00:00Z",
+          "expected": {
+            "state": 2,
+            "step": null,
+            "stability": 8.2956,
+            "difficulty": 1.0,
+            "reps": 1,
+            "lapses": 0,
+            "elapsed_days": 0,
+            "scheduled_days": 8,
+            "due": "2026-12-20T12:00:00Z",
+            "last_review": "2026-12-12T12:00:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "learning_step1_hard_and_graduate",
+      "desired_retention": 0.9,
+      "initial_due": "2026-12-12T12:00:00Z",
+      "steps": [
+        {
+          "rating": 3,
+          "review_datetime": "2026-12-12T12:00:00Z",
+          "expected": {
+            "state": 1,
+            "step": 1,
+            "stability": 2.3065,
+            "difficulty": 2.118103970459016,
+            "reps": 1,
+            "lapses": 0,
+            "elapsed_days": 0,
+            "scheduled_days": 0,
+            "due": "2026-12-12T12:10:00Z",
+            "last_review": "2026-12-12T12:00:00Z"
+          }
+        },
+        {
+          "rating": 2,
+          "review_datetime": "2026-12-12T12:05:00Z",
+          "expected": {
+            "state": 1,
+            "step": 1,
+            "stability": 2.3065,
+            "difficulty": 4.752858488532557,
+            "reps": 2,
+            "lapses": 0,
+            "elapsed_days": 0,
+            "scheduled_days": 0,
+            "due": "2026-12-12T12:15:00Z",
+            "last_review": "2026-12-12T12:05:00Z"
+          }
+        },
+        {
+          "rating": 3,
+          "review_datetime": "2026-12-12T12:15:00Z",
+          "expected": {
+            "state": 2,
+            "step": null,
+            "stability": 2.3065,
+            "difficulty": 4.743333999340863,
+            "reps": 3,
+            "lapses": 0,
+            "elapsed_days": 0,
+            "scheduled_days": 2,
+            "due": "2026-12-14T12:15:00Z",
+            "last_review": "2026-12-12T12:15:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "full_lifecycle_graduate_lapse_relearn",
+      "desired_retention": 0.9,
+      "initial_due": "2026-12-12T12:00:00Z",
+      "steps": [
+        {
+          "rating": 3,
+          "review_datetime": "2026-12-12T12:00:00Z",
+          "expected": {
+            "state": 1,
+            "step": 1,
+            "stability": 2.3065,
+            "difficulty": 2.118103970459016,
+            "reps": 1,
+            "lapses": 0,
+            "elapsed_days": 0,
+            "scheduled_days": 0,
+            "due": "2026-12-12T12:10:00Z",
+            "last_review": "2026-12-12T12:00:00Z"
+          }
+        },
+        {
+          "rating": 3,
+          "review_datetime": "2026-12-12T12:10:00Z",
+          "expected": {
+            "state": 2,
+            "step": null,
+            "stability": 2.3065,
+            "difficulty": 2.111214235785395,
+            "reps": 2,
+            "lapses": 0,
+            "elapsed_days": 0,
+            "scheduled_days": 2,
+            "due": "2026-12-14T12:10:00Z",
+            "last_review": "2026-12-12T12:10:00Z"
+          }
+        },
+        {
+          "rating": 1,
+          "review_datetime": "2026-12-22T12:10:00Z",
+          "expected": {
+            "state": 3,
+            "step": 0,
+            "stability": 0.7593120455111854,
+            "difficulty": 7.392238132342694,
+            "reps": 3,
+            "lapses": 1,
+            "elapsed_days": 10,
+            "scheduled_days": 0,
+            "due": "2026-12-22T12:20:00Z",
+            "last_review": "2026-12-22T12:10:00Z"
+          }
+        },
+        {
+          "rating": 2,
+          "review_datetime": "2026-12-22T12:15:00Z",
+          "expected": {
+            "state": 3,
+            "step": 0,
+            "stability": 0.7593120455111854,
+            "difficulty": 8.254074519842886,
+            "reps": 4,
+            "lapses": 1,
+            "elapsed_days": 0,
+            "scheduled_days": 0,
+            "due": "2026-12-22T12:30:00Z",
+            "last_review": "2026-12-22T12:15:00Z"
+          }
+        },
+        {
+          "rating": 3,
+          "review_datetime": "2026-12-22T12:30:00Z",
+          "expected": {
+            "state": 2,
+            "step": null,
+            "stability": 0.812410987095756,
+            "difficulty": 8.24104881461988,
+            "reps": 5,
+            "lapses": 1,
+            "elapsed_days": 0,
+            "scheduled_days": 1,
+            "due": "2026-12-23T12:30:00Z",
+            "last_review": "2026-12-22T12:30:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "learning_after_2_days_elapsed",
+      "desired_retention": 0.9,
+      "initial_due": "2026-12-12T12:00:00Z",
+      "steps": [
+        {
+          "rating": 2,
+          "review_datetime": "2026-12-12T12:00:00Z",
+          "expected": {
+            "state": 1,
+            "step": 0,
+            "stability": 1.2931,
+            "difficulty": 5.112170705601056,
+            "reps": 1,
+            "lapses": 0,
+            "elapsed_days": 0,
+            "scheduled_days": 0,
+            "due": "2026-12-12T12:05:30Z",
+            "last_review": "2026-12-12T12:00:00Z"
+          }
+        },
+        {
+          "rating": 3,
+          "review_datetime": "2026-12-12T12:05:30Z",
+          "expected": {
+            "state": 1,
+            "step": 1,
+            "stability": 1.3358997622047517,
+            "difficulty": 5.102286904192293,
+            "reps": 2,
+            "lapses": 0,
+            "elapsed_days": 0,
+            "scheduled_days": 0,
+            "due": "2026-12-12T12:15:30Z",
+            "last_review": "2026-12-12T12:05:30Z"
+          }
+        },
+        {
+          "rating": 4,
+          "review_datetime": "2026-12-14T12:05:30Z",
+          "expected": {
+            "state": 2,
+            "step": null,
+            "stability": 11.305998840315484,
+            "difficulty": 3.4509277903004603,
+            "reps": 3,
+            "lapses": 0,
+            "elapsed_days": 2,
+            "scheduled_days": 11,
+            "due": "2026-12-25T12:05:30Z",
+            "last_review": "2026-12-14T12:05:30Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "review_same_day_and_hard_recall",
+      "desired_retention": 0.9,
+      "initial_due": "2026-12-12T12:00:00Z",
+      "steps": [
+        {
+          "rating": 4,
+          "review_datetime": "2026-12-12T12:00:00Z",
+          "expected": {
+            "state": 2,
+            "step": null,
+            "stability": 8.2956,
+            "difficulty": 1.0,
+            "reps": 1,
+            "lapses": 0,
+            "elapsed_days": 0,
+            "scheduled_days": 8,
+            "due": "2026-12-20T12:00:00Z",
+            "last_review": "2026-12-12T12:00:00Z"
+          }
+        },
+        {
+          "rating": 3,
+          "review_datetime": "2026-12-12T13:00:00Z",
+          "expected": {
+            "state": 2,
+            "step": null,
+            "stability": 8.2956,
+            "difficulty": 1.0,
+            "reps": 2,
+            "lapses": 0,
+            "elapsed_days": 0,
+            "scheduled_days": 8,
+            "due": "2026-12-20T13:00:00Z",
+            "last_review": "2026-12-12T13:00:00Z"
+          }
+        },
+        {
+          "rating": 2,
+          "review_datetime": "2026-12-24T13:00:00Z",
+          "expected": {
+            "state": 2,
+            "step": null,
+            "stability": 32.613639815137006,
+            "difficulty": 4.010608969296839,
+            "reps": 3,
+            "lapses": 0,
+            "elapsed_days": 12,
+            "scheduled_days": 33,
+            "due": "2027-01-26T13:00:00Z",
+            "last_review": "2026-12-24T13:00:00Z"
+          }
+        },
+        {
+          "rating": 1,
+          "review_datetime": "2027-01-23T13:00:00Z",
+          "expected": {
+            "state": 3,
+            "step": 0,
+            "stability": 2.418313931468179,
+            "difficulty": 8.016556265363716,
+            "reps": 4,
+            "lapses": 1,
+            "elapsed_days": 30,
+            "scheduled_days": 0,
+            "due": "2027-01-23T13:10:00Z",
+            "last_review": "2027-01-23T13:00:00Z"
+          }
+        },
+        {
+          "rating": 4,
+          "review_datetime": "2027-01-23T13:10:00Z",
+          "expected": {
+            "state": 2,
+            "step": null,
+            "stability": 4.124482391184532,
+            "difficulty": 7.339010167023143,
+            "reps": 5,
+            "lapses": 1,
+            "elapsed_days": 0,
+            "scheduled_days": 4,
+            "due": "2027-01-27T13:10:00Z",
+            "last_review": "2027-01-23T13:10:00Z"
+          }
+        }
+      ]
+    }
+  ]
+}

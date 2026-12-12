@@ -1,33 +1,31 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { corsHeaders, jsonResponse } from "../_shared/cors.ts";
-
-interface PencilRequest {
-  image_base64: string;
-  mime_type?: string;
-  context_hint?: string;
-  card_id?: string;
-  notebook_id?: string;
-  kind?: "review_scratchpad" | "live_notebook_page";
-  pk_drawing_b64?: string;
-  strokes_json?: unknown;
-}
+import { buildCorsHeaders, jsonResponse } from "../_shared/cors.ts";
+import {
+  loadEdgeRouterConfig,
+  runPencilToLatexWithFallback,
+} from "../_shared/model_router.ts";
+import { PencilRequestSchema } from "../_shared/schemas.ts";
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return new Response("ok", { headers: buildCorsHeaders(req) });
   }
 
   try {
     const authHeader = req.headers.get("Authorization");
     if (!authHeader) {
-      return jsonResponse({ error: "Missing Authorization header" }, 401);
+      return jsonResponse({ error: "Missing Authorization header" }, 401, req);
     }
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
     const supabaseAnon = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
-    const geminiKey = Deno.env.get("GEMINI_API_KEY") ?? "";
-    if (!geminiKey) {
-      return jsonResponse({ error: "GEMINI_API_KEY secret is not configured" }, 500);
+    const cfg = loadEdgeRouterConfig();
+    if (!cfg.geminiKey && !cfg.nvidiaKey) {
+      return jsonResponse(
+        { error: "Neither GEMINI_API_KEY nor NVIDIA_API_KEY is configured" },
+        500,
+        req,
+      );
     }
 
     const supabase = createClient(supabaseUrl, supabaseAnon, {
@@ -36,16 +34,27 @@ Deno.serve(async (req: Request) => {
 
     const { data: authData, error: authErr } = await supabase.auth.getUser();
     if (authErr || !authData.user) {
-      return jsonResponse({ error: "Unauthorized" }, 401);
+      return jsonResponse({ error: "Unauthorized" }, 401, req);
     }
     const userId = authData.user.id;
 
-    const body = (await req.json()) as PencilRequest;
-    if (!body.image_base64) {
-      return jsonResponse({ error: "image_base64 is required" }, 400);
+    let rawJsonBody: unknown;
+    try {
+      rawJsonBody = await req.json();
+    } catch {
+      return jsonResponse({ error: "Invalid JSON payload" }, 400, req);
     }
 
-    const mimeType = body.mime_type || "image/png";
+    const parsedReq = PencilRequestSchema.safeParse(rawJsonBody);
+    if (!parsedReq.success) {
+      return jsonResponse(
+        { error: "Validation error", details: parsedReq.error.flatten() },
+        400,
+        req,
+      );
+    }
+    const body = parsedReq.data;
+
     const hintText = body.context_hint ? `Topic hint: ${body.context_hint}.` : "";
     const prompt =
       "Transcribe this handwritten mathematical, physics, or computer science expression into clean LaTeX. " +
@@ -53,46 +62,22 @@ Deno.serve(async (req: Request) => {
       hintText +
       ' Return ONLY strict JSON: {"latex": "...", "confidence": 0.95}';
 
-    const geminiResp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                { text: prompt },
-                { inline_data: { mime_type: mimeType, data: body.image_base64 } },
-              ],
-            },
-          ],
-          generationConfig: {
-            temperature: 0.0,
-            responseMimeType: "application/json",
-          },
-        }),
-      },
+    const recognition = await runPencilToLatexWithFallback(
+      prompt,
+      body.image_base64,
+      body.mime_type,
+      cfg,
     );
-
-    if (!geminiResp.ok) {
-      const errTxt = await geminiResp.text();
-      return jsonResponse({ error: `Gemini error: ${errTxt}` }, 502);
-    }
-
-    const geminiJson = await geminiResp.json();
-    const rawText = geminiJson?.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}";
-    const parsed = JSON.parse(rawText) as { latex?: string; confidence?: number };
-    const cleanLatex = (parsed.latex ?? "").trim().replace(/^\$+|\$+$/g, "");
-    const confidence = Number(parsed.confidence ?? 0.9);
+    const cleanLatex = recognition.latex.trim().replace(/^\$+|\$+$/g, "");
+    const confidence = recognition.confidence;
 
     let strokeDocumentId: string | null = null;
     if (body.pk_drawing_b64 || body.strokes_json) {
-      const { data: docRow } = await supabase
+      const { data: docRow, error: insertErr } = await supabase
         .from("stroke_documents")
         .insert({
           user_id: userId,
-          kind: body.kind ?? "review_scratchpad",
+          kind: body.kind,
           card_id: body.card_id ?? null,
           notebook_id: body.notebook_id ?? null,
           pk_drawing_b64: body.pk_drawing_b64 ?? null,
@@ -102,6 +87,13 @@ Deno.serve(async (req: Request) => {
         })
         .select("id")
         .single();
+      if (insertErr) {
+        return jsonResponse(
+          { error: `Failed saving stroke_documents: ${insertErr.message}` },
+          500,
+          req,
+        );
+      }
       strokeDocumentId = docRow?.id ?? null;
     }
 
@@ -110,8 +102,8 @@ Deno.serve(async (req: Request) => {
       display_latex: cleanLatex ? `$$${cleanLatex}$$` : "",
       confidence,
       stroke_document_id: strokeDocumentId,
-    });
+    }, 200, req);
   } catch (err) {
-    return jsonResponse({ error: String(err) }, 500);
+    return jsonResponse({ error: String(err) }, 500, req);
   }
 });

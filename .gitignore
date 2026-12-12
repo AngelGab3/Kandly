@@ -9,11 +9,18 @@
 *.pyc
 *.pyo
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+*.sqlite-wal
+*.sqlite-shm
 
 # macOS
 .DS_Store
 
 # Ephemeral worker state & personal notes/cards (never push personal notes)
+vault/backups/
 vault/knowledge.sqlite*
 vault/.studio_state.sqlite*
 vault/ingested_previews/
