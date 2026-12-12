@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from studio_worker.pedagogy.fsrs_scheduler import (
+from studio_worker.domain.fsrs import (
     apply_fsrs_review,
     create_initial_fsrs_state,
 )

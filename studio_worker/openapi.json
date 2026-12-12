@@ -1,0 +1,1132 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Kandly Local Studio API",
+    "description": "Typed FastAPI mirror of Kandly LocalVault, FSRS v6, Socratic evaluator, and PWA static host.",
+    "version": "0.2.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Health",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/metrics/home": {
+      "get": {
+        "summary": "Metrics Home",
+        "operationId": "metrics_home_metrics_home_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeMetricsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cards/due": {
+      "get": {
+        "summary": "Cards Due",
+        "operationId": "cards_due_cards_due_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardsListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cards": {
+      "get": {
+        "summary": "List Cards",
+        "operationId": "list_cards_cards_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "subject",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Subject"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardsListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/graphics/{card_id}/{filename}": {
+      "get": {
+        "summary": "Get Graphic",
+        "operationId": "get_graphic_graphics__card_id___filename__get",
+        "parameters": [
+          {
+            "name": "card_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Card Id"
+            }
+          },
+          {
+            "name": "filename",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Filename"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/functions/v1/pencil-to-latex": {
+      "post": {
+        "summary": "Pencil To Latex",
+        "operationId": "pencil_to_latex_functions_v1_pencil_to_latex_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PencilToLatexRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PencilToLatexResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/functions/v1/evaluate-answer": {
+      "post": {
+        "summary": "Evaluate Endpoint",
+        "operationId": "evaluate_endpoint_functions_v1_evaluate_answer_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cards/{card_id}/rate": {
+      "post": {
+        "summary": "Override Rating Endpoint",
+        "operationId": "override_rating_endpoint_cards__card_id__rate_post",
+        "parameters": [
+          {
+            "name": "card_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Card Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OverrideRatingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverrideRatingResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cards/{card_id}/override-rating": {
+      "post": {
+        "summary": "Override Rating Endpoint",
+        "operationId": "override_rating_endpoint_cards__card_id__override_rating_post",
+        "parameters": [
+          {
+            "name": "card_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Card Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OverrideRatingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverrideRatingResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AtomicRubric": {
+        "properties": {
+          "propositions": {
+            "items": {
+              "$ref": "#/components/schemas/Proposition"
+            },
+            "type": "array",
+            "title": "Propositions"
+          },
+          "common_misconception": {
+            "type": "string",
+            "title": "Common Misconception",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "AtomicRubric"
+      },
+      "CardDto": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "concept_id": {
+            "type": "string",
+            "title": "Concept Id"
+          },
+          "bridge_concept_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bridge Concept Id"
+          },
+          "archetype": {
+            "type": "string",
+            "title": "Archetype"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "prompt_latex": {
+            "type": "string",
+            "title": "Prompt Latex"
+          },
+          "formal_synthesis_latex": {
+            "type": "string",
+            "title": "Formal Synthesis Latex"
+          },
+          "atomic_rubric": {
+            "$ref": "#/components/schemas/AtomicRubric"
+          },
+          "glossary_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Glossary Terms"
+          },
+          "front_svg_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Front Svg Path"
+          },
+          "front_png_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Front Png Path"
+          },
+          "back_svg_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Back Svg Path"
+          },
+          "back_png_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Back Png Path"
+          },
+          "front_svg_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Front Svg Url"
+          },
+          "back_svg_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Back Svg Url"
+          },
+          "front_png_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Front Png Url"
+          },
+          "back_png_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Back Png Url"
+          },
+          "graphic_engine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graphic Engine"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "active"
+          },
+          "scheduled_release_date": {
+            "type": "string",
+            "title": "Scheduled Release Date"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "due": {
+            "type": "string",
+            "title": "Due"
+          },
+          "stability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stability"
+          },
+          "difficulty": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difficulty"
+          },
+          "reps": {
+            "type": "integer",
+            "title": "Reps",
+            "default": 0
+          },
+          "lapses": {
+            "type": "integer",
+            "title": "Lapses",
+            "default": 0
+          },
+          "concept_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concept Title"
+          },
+          "notebook_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notebook Title"
+          },
+          "subject_area": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject Area"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "concept_id",
+          "archetype",
+          "language",
+          "title",
+          "prompt_latex",
+          "formal_synthesis_latex",
+          "atomic_rubric",
+          "scheduled_release_date",
+          "created_at",
+          "due"
+        ],
+        "title": "CardDto"
+      },
+      "CardsListResponse": {
+        "properties": {
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/CardDto"
+            },
+            "type": "array",
+            "title": "Cards"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cards"
+        ],
+        "title": "CardsListResponse"
+      },
+      "EvaluateRequest": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "evaluate",
+              "override_rating"
+            ],
+            "title": "Action",
+            "default": "evaluate"
+          },
+          "card_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Card Id"
+          },
+          "confidence_level": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  1,
+                  2,
+                  3
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence Level"
+          },
+          "attempt_count": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "title": "Attempt Count",
+            "default": 1
+          },
+          "student_text": {
+            "type": "string",
+            "title": "Student Text",
+            "default": ""
+          },
+          "scratchpad_latex": {
+            "type": "string",
+            "title": "Scratchpad Latex",
+            "default": ""
+          },
+          "audio_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Base64"
+          },
+          "audio_mime_type": {
+            "type": "string",
+            "title": "Audio Mime Type",
+            "default": "audio/webm"
+          },
+          "prior_socratic_question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prior Socratic Question"
+          },
+          "override_rating": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  1,
+                  2,
+                  3,
+                  4
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Override Rating"
+          },
+          "review_log_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Log Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "card_id"
+        ],
+        "title": "EvaluateRequest"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HealthResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode",
+            "default": "local_vault"
+          },
+          "cards_count": {
+            "type": "integer",
+            "title": "Cards Count"
+          },
+          "due_count": {
+            "type": "integer",
+            "title": "Due Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "cards_count"
+        ],
+        "title": "HealthResponse"
+      },
+      "HomeMetricsResponse": {
+        "properties": {
+          "due_count": {
+            "type": "integer",
+            "title": "Due Count"
+          },
+          "active_total": {
+            "type": "integer",
+            "title": "Active Total"
+          },
+          "backlog_count": {
+            "type": "integer",
+            "title": "Backlog Count"
+          },
+          "released_today_count": {
+            "type": "integer",
+            "title": "Released Today Count"
+          },
+          "streak_days": {
+            "type": "integer",
+            "title": "Streak Days"
+          },
+          "calibration_accuracy_c3": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibration Accuracy C3"
+          },
+          "calibration_c3_total": {
+            "type": "integer",
+            "title": "Calibration C3 Total",
+            "default": 0
+          },
+          "pending_hypercorrections": {
+            "type": "integer",
+            "title": "Pending Hypercorrections"
+          },
+          "next_due_card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject_breakdown": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectMasteryStat"
+            },
+            "type": "array",
+            "title": "Subject Breakdown"
+          },
+          "calibration_matrix": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Calibration Matrix"
+          }
+        },
+        "type": "object",
+        "required": [
+          "due_count",
+          "active_total",
+          "backlog_count",
+          "released_today_count",
+          "streak_days",
+          "pending_hypercorrections"
+        ],
+        "title": "HomeMetricsResponse"
+      },
+      "OverrideRatingRequest": {
+        "properties": {
+          "rating": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "title": "Rating"
+          },
+          "review_log_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Log Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rating"
+        ],
+        "title": "OverrideRatingRequest"
+      },
+      "OverrideRatingResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "card_id": {
+            "type": "string",
+            "title": "Card Id"
+          },
+          "review_log_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Log Id"
+          },
+          "rating": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "title": "Rating"
+          },
+          "hypercorrection_triggered": {
+            "type": "boolean",
+            "title": "Hypercorrection Triggered",
+            "default": false
+          },
+          "next_due": {
+            "type": "string",
+            "title": "Next Due"
+          },
+          "stability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stability"
+          },
+          "difficulty": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difficulty"
+          },
+          "reps": {
+            "type": "integer",
+            "title": "Reps"
+          },
+          "lapses": {
+            "type": "integer",
+            "title": "Lapses"
+          }
+        },
+        "type": "object",
+        "required": [
+          "card_id",
+          "rating",
+          "next_due",
+          "reps",
+          "lapses"
+        ],
+        "title": "OverrideRatingResponse"
+      },
+      "PencilToLatexRequest": {
+        "properties": {
+          "image_base64": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Image Base64"
+          },
+          "mime_type": {
+            "type": "string",
+            "title": "Mime Type",
+            "default": "image/png"
+          },
+          "context_hint": {
+            "type": "string",
+            "title": "Context Hint",
+            "default": ""
+          },
+          "card_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "image_base64"
+        ],
+        "title": "PencilToLatexRequest"
+      },
+      "PencilToLatexResponse": {
+        "properties": {
+          "latex": {
+            "type": "string",
+            "title": "Latex"
+          },
+          "display_latex": {
+            "type": "string",
+            "title": "Display Latex"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "latex",
+          "display_latex",
+          "confidence"
+        ],
+        "title": "PencilToLatexResponse"
+      },
+      "Proposition": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "statement": {
+            "type": "string",
+            "title": "Statement"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "default": true
+          },
+          "weight": {
+            "type": "number",
+            "title": "Weight",
+            "default": 0.34
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "statement"
+        ],
+        "title": "Proposition"
+      },
+      "SubjectMasteryStat": {
+        "properties": {
+          "subject_area": {
+            "type": "string",
+            "title": "Subject Area"
+          },
+          "total_cards": {
+            "type": "integer",
+            "title": "Total Cards"
+          },
+          "due_cards": {
+            "type": "integer",
+            "title": "Due Cards"
+          },
+          "avg_stability": {
+            "type": "number",
+            "title": "Avg Stability"
+          }
+        },
+        "type": "object",
+        "required": [
+          "subject_area",
+          "total_cards",
+          "due_cards",
+          "avg_stability"
+        ],
+        "title": "SubjectMasteryStat"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}
