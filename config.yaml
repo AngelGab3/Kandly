@@ -1,0 +1,21 @@
+sources:
+  collanote_dir: "~/Library/Mobile Documents/iCloud~CollaNote/Documents/All Notes"
+  inbox_pdfs_dir: "./inbox_pdfs"
+  allow_icloud_ondemand: true
+  max_ondemand_mb: 30
+  exclude_patterns:
+    - ".TrashBin"
+    - "Flashcards"
+    - "Planners"
+    - "Chat Rooms"
+    - "plan de Estudios.cnote"
+
+study:
+  max_new_cards_per_day: 10
+  interleaving_ratio: 0.25
+  target_retention: 0.90
+
+paths:
+  vault_dir: "./vault"
+  core_styles_dir: "./core_styles"
+  state_db: "./vault/.studio_state.sqlite"

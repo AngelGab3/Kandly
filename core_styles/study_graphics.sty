@@ -1,0 +1,127 @@
+\ProvidesPackage{study_graphics}[2026/12/09 Editorial TikZ and Math Style from Geometry_and_Physics]
+
+\RequirePackage[utf8]{inputenc}
+\RequirePackage[T1]{fontenc}
+\RequirePackage{lmodern}
+\RequirePackage{amsmath,amssymb,amsfonts,mathtools}
+\RequirePackage{xcolor}
+\RequirePackage{tikz}
+\usetikzlibrary{
+  arrows.meta,
+  angles,
+  quotes,
+  calc,
+  positioning,
+  backgrounds,
+  decorations.pathmorphing,
+  patterns
+}
+
+% ============ PALETTE: BLACK, ORANGE, CREAM & NAVY ============
+\definecolor{blackmain}{HTML}{1A1A1A}
+\definecolor{orangeacc}{HTML}{E65C00}
+\definecolor{creambg}{HTML}{FBF8F1}
+\definecolor{orangebg}{HTML}{FFF4EB}
+\definecolor{graymuted}{HTML}{7A746E}
+\definecolor{pureblack}{HTML}{0D0D0D}
+\definecolor{navyaccent}{HTML}{1B365D}
+
+% ============ EDITORIAL TIKZ DEFAULTS ============
+\tikzset{
+  every node/.append style={font=\rmfamily, text=blackmain},
+  editorialframe/.style={
+    background rectangle/.style={
+      fill=creambg,
+      draw=orangeacc!30,
+      line width=0.6pt,
+      rounded corners=4pt
+    },
+    show background rectangle,
+    inner frame sep=10pt
+  },
+  vecmain/.style={-{Stealth[length=2.5mm]}, color=orangeacc, line width=1.25pt},
+  vecaux/.style={-{Stealth[length=2.3mm]}, color=navyaccent, line width=1.1pt},
+  axisline/.style={-{Stealth[length=2.0mm]}, color=graymuted, line width=0.8pt},
+  dashedsym/.style={dashed, color=navyaccent, line width=0.95pt}
+}
+
+% ============ SETS & SPACES ============
+\providecommand{\R}{\mathbb{R}}
+\providecommand{\C}{\mathbb{C}}
+\providecommand{\Z}{\mathbb{Z}}
+\providecommand{\N}{\mathbb{N}}
+\providecommand{\Manifold}{\mathcal{M}}
+\providecommand{\PhaseSpace}{\mathcal{P}}
+
+% ============ TANGENT & COTANGENT SPACES ============
+\providecommand{\TpM}{T_p\mathcal{M}}
+\providecommand{\TstarpM}{T^*_p\mathcal{M}}
+\providecommand{\TM}{T\mathcal{M}}
+\providecommand{\TstarM}{T^*\mathcal{M}}
+\providecommand{\TQ}{TQ}
+\providecommand{\TstarQ}{T^*Q}
+
+% ============ DIFFERENTIAL FORMS & CARTAN CALCULUS ============
+\providecommand{\extd}{\mathrm{d}}
+\providecommand{\iprod}{\iota}
+\providecommand{\Lie}{\mathcal{L}}
+\providecommand{\hodge}{\star}
+\providecommand{\pb}{^*}
+\providecommand{\pf}{_*}
+
+% ============ BRACKETS & PHYSICAL FORMS ============
+\providecommand{\poisson}[2]{\left\{ #1,\, #2 \right\}}
+\providecommand{\liebracket}[2]{\left[ #1,\, #2 \right]}
+\providecommand{\canform}{\theta}
+\providecommand{\sympform}{\omega}
+\providecommand{\poincarecartan}{\omega_H}
+
+% ============ VISUAL HIGHLIGHTS & EQUATION BOX ============
+\providecommand{\term}[1]{\textbf{\color{orangeacc}#1}}
+\providecommand{\termb}[1]{\textbf{\color{blackmain}#1}}
+\providecommand{\eqbox}[1]{%
+  {\setlength{\fboxsep}{4.2pt}\setlength{\fboxrule}{0.75pt}%
+   \fcolorbox{orangeacc!80!black}{orangebg}{$\displaystyle #1$}}%
+}
+
+% ============ EXTENDED SETS & LIE GROUPS ============
+\providecommand{\Quat}{\mathbb{H}}
+\providecommand{\Q}{\mathbb{Q}}
+\providecommand{\F}{\mathbb{F}}
+\providecommand{\CP}{\mathbb{C}\mathrm{P}}
+\providecommand{\RP}{\mathbb{R}\mathrm{P}}
+\providecommand{\RiemannSphere}{\widehat{\mathbb{C}}}
+\providecommand{\GL}{\mathrm{GL}}
+\providecommand{\SL}{\mathrm{SL}}
+\providecommand{\Orth}{\mathrm{O}}
+\providecommand{\SO}{\mathrm{SO}}
+\providecommand{\U}{\mathrm{U}}
+\providecommand{\SU}{\mathrm{SU}}
+\providecommand{\SE}{\mathrm{SE}}
+\providecommand{\Sp}{\mathrm{Sp}}
+\providecommand{\Cyc}{C}
+\providecommand{\Dih}{D}
+\providecommand{\Sym}{S}
+\providecommand{\Alt}{A}
+\providecommand{\Aut}{\operatorname{Aut}}
+\providecommand{\Hom}{\operatorname{Hom}}
+\providecommand{\Img}{\operatorname{Im}}
+\providecommand{\sgn}{\operatorname{sgn}}
+\providecommand{\Tr}{\operatorname{Tr}}
+\providecommand{\Span}{\operatorname{span}}
+\providecommand{\diag}{\operatorname{diag}}
+\providecommand{\Ad}{\operatorname{Ad}}
+\providecommand{\id}{\operatorname{id}}
+
+% ============ QUANTUM MECHANICS & QUANTUM INFO ============
+\providecommand{\Hilb}{\mathcal{H}}
+\providecommand{\ket}[1]{\lvert #1 \rangle}
+\providecommand{\bra}[1]{\langle #1 \rvert}
+\providecommand{\braket}[2]{\langle #1 \mid #2 \rangle}
+\providecommand{\ketbra}[2]{\lvert #1 \rangle\langle #2 \rvert}
+\providecommand{\mel}[3]{\langle #1 \rvert #2 \lvert #3 \rangle}
+\providecommand{\expval}[1]{\langle #1 \rangle}
+\providecommand{\ox}{\otimes}
+\providecommand{\pauliX}{\sigma_x}
+\providecommand{\pauliY}{\sigma_y}
+\providecommand{\pauliZ}{\sigma_z}

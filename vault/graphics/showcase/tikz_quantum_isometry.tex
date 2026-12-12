@@ -1,0 +1,52 @@
+\documentclass[tikz,border=6pt]{standalone}
+\usepackage{study_graphics}
+
+\begin{document}
+\begin{tikzpicture}[editorialframe, scale=1.0]
+  % Panel (a): Transformacion Unitaria (Isometria en H)
+  \begin{scope}[xshift=-4.3cm]
+    \draw[axisline] (-2.1,0) -- (2.25,0) node[right, font=\scriptsize\bfseries] {$\ket{0}$};
+    \draw[axisline] (0,-2.0) -- (0,2.25) node[above, font=\scriptsize\bfseries] {$\ket{1}$};
+    \draw[dashedsym, opacity=0.55] (0,0) circle (1.55);
+
+    \coordinate (psi) at (25:1.55);
+    \coordinate (Upsi) at (110:1.55);
+
+    \draw[vecaux] (0,0) -- (psi);
+    \node[color=navyaccent, font=\footnotesize\bfseries, right=3pt] at (psi) {$\ket{\psi}$};
+
+    \draw[vecmain] (0,0) -- (Upsi);
+    \node[color=orangeacc, font=\footnotesize\bfseries, above left=2pt] at (Upsi) {$U\ket{\psi}$};
+
+    \draw[-{Stealth[length=2.1mm]}, color=orangeacc, line width=0.95pt]
+      (28:1.00) arc (28:106:1.00);
+    \node[color=orangeacc, font=\scriptsize\bfseries, fill=creambg, inner sep=1.2pt] at (50:1.28) {$U \in \U(2)$};
+
+    \node[font=\footnotesize\bfseries, align=center] at (0,-2.55)
+      {(a) Evoluci\'on unitaria ($U^\dagger U = I$)\\[-1pt]
+       \scriptsize\color{graymuted}Conserva norma $\braket{\psi}{\psi}=1$ y es reversible};
+  \end{scope}
+
+  % Panel (b): Proyeccion Ortogonal (Colapso Irreversible)
+  \begin{scope}[xshift=4.3cm]
+    \draw[axisline] (-2.1,0) -- (2.25,0) node[right, font=\scriptsize\bfseries] {$\ket{0}$};
+    \draw[axisline] (0,-2.0) -- (0,2.25) node[above, font=\scriptsize\bfseries] {$\ket{1}$};
+    \draw[dashedsym, opacity=0.4] (0,0) circle (1.55);
+
+    \coordinate (psiB) at (38:1.55);
+    \coordinate (projB) at (1.221,0);
+
+    \draw[vecaux] (0,0) -- (psiB);
+    \node[color=navyaccent, font=\footnotesize\bfseries, above right=2pt] at (psiB) {$\ket{\psi}$};
+
+    \draw[dashed, color=graymuted, line width=0.9pt] (psiB) -- (projB);
+    \draw[vecmain] (0,0) -- (projB);
+    \fill[orangeacc] (projB) circle (2.2pt);
+    \node[color=orangeacc, font=\footnotesize\bfseries, fill=creambg, inner sep=1.2pt, below left=5pt and -2pt] at (projB) {$P_0\ket{\psi}$};
+
+    \node[font=\footnotesize\bfseries, align=center] at (0,-2.55)
+      {(b) Medici\'on / Proyecci\'on ($P_0^2 = P_0$)\\[-1pt]
+       \scriptsize\color{graymuted}Destruye componente en $\ket{1}$ y fase relativa};
+  \end{scope}
+\end{tikzpicture}
+\end{document}

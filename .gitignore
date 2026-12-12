@@ -1,0 +1,39 @@
+# Secrets & API keys (never commit .env)
+.env
+.env.*
+!.env.example
+
+# Python
+**/.venv/
+**/__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# macOS
+.DS_Store
+
+# Ephemeral worker state & personal notes/cards (never push personal notes)
+vault/knowledge.sqlite*
+vault/.studio_state.sqlite*
+vault/ingested_previews/
+vault/notes/
+vault/cards/
+vault/exports/
+vault/graphics/cards/
+
+# TeX auxiliary artifacts
+*.aux
+*.log
+*.dvi
+*.nav
+*.out
+*.snm
+*.toc
+*.vrb
+
+# Flutter build & generated artifacts
+study_app/build/
+study_app/.dart_tool/
+study_app/ios/Pods/
+study_app/macos/Pods/
