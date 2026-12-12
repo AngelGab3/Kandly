@@ -19,3 +19,9 @@ paths:
   vault_dir: "./vault"
   core_styles_dir: "./core_styles"
   state_db: "./vault/.studio_state.sqlite"
+
+notifications:
+  digest_hour: 6
+  digest_minute: 0
+  app_url: "http://127.0.0.1:8765"
+  macos_notification: true

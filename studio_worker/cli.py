@@ -8,7 +8,9 @@ import shutil
 from dataclasses import asdict
 from pathlib import Path
 
+from studio_worker.agents.daily_run import run_daily_cycle
 from studio_worker.agents.evaluator import evaluate_answer
+from studio_worker.agents.hypercorrection import resolve_pending_hypercorrections
 from studio_worker.agents.pencil import recognize_handwritten_math
 from studio_worker.agents.pipeline import process_notebook
 from studio_worker.agents.router import ModelRouter
@@ -16,6 +18,7 @@ from studio_worker.api_server import run_local_server
 from studio_worker.config import load_app_config
 from studio_worker.db.local_vault import LocalVault
 from studio_worker.export.anki_exporter import export_anki_apkg
+from studio_worker.sync.notifier import send_morning_digest
 from studio_worker.sync.supabase_sync import SupabaseSyncClient
 from studio_worker.graphics.compiler import (
     DVISVGM_BIN,
@@ -432,6 +435,51 @@ def cmd_serve_local(host: str, port: int) -> int:
     return 0
 
 
+def cmd_resolve_hypercorrections(limit: int) -> int:
+    cfg = load_app_config()
+    router = ModelRouter()
+    vault = LocalVault(cfg.paths.vault_dir)
+    try:
+        res = resolve_pending_hypercorrections(cfg=cfg, router=router, vault=vault, limit=limit)
+        print(json.dumps({"resolved_count": len(res), "cards": res}, indent=2, ensure_ascii=False))
+        return 0
+    finally:
+        vault.close()
+
+
+def cmd_send_digest(dry_run: bool) -> int:
+    cfg = load_app_config()
+    vault = LocalVault(cfg.paths.vault_dir)
+    try:
+        res = send_morning_digest(cfg=cfg, vault=vault, dry_run=dry_run)
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0
+    finally:
+        vault.close()
+
+
+def cmd_daily_run(skip_ingest: bool, dry_run_email: bool, skip_sync: bool) -> int:
+    cfg = load_app_config()
+    router = ModelRouter()
+    vault = LocalVault(cfg.paths.vault_dir)
+    state_db = StateDB(cfg.paths.state_db)
+    try:
+        res = run_daily_cycle(
+            cfg=cfg,
+            router=router,
+            vault=vault,
+            state_db=state_db,
+            skip_ingest=skip_ingest,
+            dry_run_email=dry_run_email,
+            skip_sync=skip_sync,
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0
+    finally:
+        vault.close()
+        state_db.close()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="studio_worker", description="Kandly local studio worker")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -479,6 +527,20 @@ def main() -> int:
     p_srv.add_argument("--host", type=str, default="127.0.0.1")
     p_srv.add_argument("--port", type=int, default=8765)
 
+    p_hc = sub.add_parser(
+        "resolve-hypercorrections",
+        help="Generate counterexample cards for unresolved high-confidence errors",
+    )
+    p_hc.add_argument("--limit", type=int, default=3)
+
+    p_dig = sub.add_parser("send-digest", help="Generate and send morning editorial HTML digest")
+    p_dig.add_argument("--dry-run", action="store_true")
+
+    p_daily = sub.add_parser("daily-run", help="Run unified daily sync -> ingest -> hypercorrection -> digest cycle")
+    p_daily.add_argument("--skip-ingest", action="store_true")
+    p_daily.add_argument("--dry-run-email", action="store_true")
+    p_daily.add_argument("--skip-sync", action="store_true")
+
     args = parser.parse_args()
     if args.command == "status":
         return cmd_status()
@@ -510,6 +572,12 @@ def main() -> int:
         return cmd_sync_supabase(args.dry_run, args.pull_only)
     if args.command == "serve-local":
         return cmd_serve_local(args.host, args.port)
+    if args.command == "resolve-hypercorrections":
+        return cmd_resolve_hypercorrections(args.limit)
+    if args.command == "send-digest":
+        return cmd_send_digest(args.dry_run)
+    if args.command == "daily-run":
+        return cmd_daily_run(args.skip_ingest, args.dry_run_email, args.skip_sync)
     return 1
 
 

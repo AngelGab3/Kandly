@@ -35,11 +35,19 @@ class PathsConfig(BaseModel):
     state_db: Path
 
 
+class NotificationsConfig(BaseModel):
+    digest_hour: int = 6
+    digest_minute: int = 0
+    app_url: str = "http://127.0.0.1:8765"
+    macos_notification: bool = True
+
+
 class AppConfig(BaseModel):
     repo_root: Path
     sources: SourcesConfig
     study: StudyConfig
     paths: PathsConfig
+    notifications: NotificationsConfig = Field(default_factory=NotificationsConfig)
 
 
 class ModelSpec(BaseModel):
@@ -77,6 +85,7 @@ def load_app_config(repo_root: Path | None = None) -> AppConfig:
     src = raw_cfg["sources"]
     paths = raw_cfg["paths"]
     study = raw_cfg.get("study", {})
+    notif = raw_cfg.get("notifications", {})
 
     return AppConfig(
         repo_root=root,
@@ -93,6 +102,7 @@ def load_app_config(repo_root: Path | None = None) -> AppConfig:
             core_styles_dir=_resolve_path(paths["core_styles_dir"], root),
             state_db=_resolve_path(paths["state_db"], root),
         ),
+        notifications=NotificationsConfig(**notif),
     )
 
 

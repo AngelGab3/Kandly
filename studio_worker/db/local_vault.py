@@ -124,10 +124,19 @@ class LocalVault:
                 rubric_evaluation_json TEXT NOT NULL,
                 socratic_followup TEXT,
                 hypercorrection_triggered INTEGER NOT NULL DEFAULT 0,
+                hypercorrection_resolved INTEGER NOT NULL DEFAULT 0,
                 reviewed_at TEXT NOT NULL
             );
             """
         )
+        cols = {
+            r["name"]
+            for r in self._conn.execute("PRAGMA table_info(review_logs)").fetchall()
+        }
+        if "hypercorrection_resolved" not in cols:
+            self._conn.execute(
+                "ALTER TABLE review_logs ADD COLUMN hypercorrection_resolved INTEGER NOT NULL DEFAULT 0"
+            )
         self._conn.commit()
 
     def upsert_notebook(
@@ -506,6 +515,117 @@ class LocalVault:
         )
         out_path.write_text(content, encoding="utf-8")
         return out_path
+
+    def get_pending_hypercorrections(self) -> list[dict[str, Any]]:
+        """Return unresolved high-confidence failures (confidence=3 with error)."""
+        rows = self._conn.execute(
+            """
+            SELECT rl.id AS review_log_id, rl.card_id, rl.confidence_level, rl.rating,
+                   rl.transcript_text, rl.scratchpad_latex, rl.rubric_evaluation_json,
+                   rl.reviewed_at,
+                   c.concept_id, c.language, c.title AS card_title,
+                   c.prompt_latex, c.formal_synthesis_latex, c.glossary_terms_json,
+                   co.subject_area, co.notebook_id, n.title AS notebook_title
+            FROM review_logs rl
+            JOIN cards c ON c.id = rl.card_id
+            JOIN concepts co ON co.id = c.concept_id
+            JOIN notebooks n ON n.id = co.notebook_id
+            WHERE rl.hypercorrection_triggered = 1
+              AND rl.hypercorrection_resolved = 0
+            ORDER BY rl.reviewed_at ASC
+            """
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["rubric_evaluation"] = json.loads(d["rubric_evaluation_json"])
+            d["glossary_terms"] = json.loads(d["glossary_terms_json"])
+            out.append(d)
+        return out
+
+    def mark_hypercorrection_resolved(self, review_log_id: str) -> None:
+        self._conn.execute(
+            "UPDATE review_logs SET hypercorrection_resolved = 1 WHERE id = ?",
+            (review_log_id,),
+        )
+        self._conn.commit()
+
+    def promote_backlog_cards(self, max_to_promote: int) -> list[str]:
+        """Promote highest-importance backlog cards to active for today."""
+        if max_to_promote <= 0:
+            return []
+        today = date.today().isoformat()
+        rows = self._conn.execute(
+            """
+            SELECT c.id
+            FROM cards c
+            JOIN concepts co ON co.id = c.concept_id
+            WHERE c.status = 'backlog'
+            ORDER BY co.importance_score DESC, c.created_at ASC
+            LIMIT ?
+            """,
+            (max_to_promote,),
+        ).fetchall()
+        promoted: list[str] = [str(r["id"]) for r in rows]
+        if promoted:
+            placeholders = ",".join("?" for _ in promoted)
+            self._conn.execute(
+                f"UPDATE cards SET status = 'active', scheduled_release_date = ? WHERE id IN ({placeholders})",
+                [today, *promoted],
+            )
+            self._conn.commit()
+        return promoted
+
+    def get_daily_digest_stats(self) -> dict[str, Any]:
+        """Compute active/due card statistics and card highlights for the morning digest."""
+        now_iso = _utc_now()
+        today = date.today().isoformat()
+        due_row = self._conn.execute(
+            """
+            SELECT COUNT(*) AS n
+            FROM cards c
+            JOIN fsrs_states f ON f.card_id = c.id
+            WHERE c.status = 'active' AND f.due <= ?
+            """,
+            (now_iso,),
+        ).fetchone()
+        today_row = self._conn.execute(
+            "SELECT COUNT(*) AS n FROM cards WHERE status = 'active' AND scheduled_release_date = ?",
+            (today,),
+        ).fetchone()
+        backlog_row = self._conn.execute(
+            "SELECT COUNT(*) AS n FROM cards WHERE status = 'backlog'"
+        ).fetchone()
+        pending_hc_row = self._conn.execute(
+            """
+            SELECT COUNT(*) AS n FROM review_logs
+            WHERE hypercorrection_triggered = 1 AND hypercorrection_resolved = 0
+            """
+        ).fetchone()
+
+        cards = [
+            {
+                "id": c["id"],
+                "title": c["title"],
+                "archetype": c["archetype"],
+                "language": c["language"],
+                "subject_area": c["subject_area"],
+                "notebook_title": c["notebook_title"],
+                "has_svg": bool(c.get("back_svg_path") and Path(c["back_svg_path"]).exists()),
+                "due": c["due"],
+            }
+            for c in self.list_cards()
+            if c["status"] == "active"
+        ]
+        return {
+            "date": today,
+            "due_count": int(due_row["n"]) if due_row else 0,
+            "released_today_count": int(today_row["n"]) if today_row else 0,
+            "backlog_count": int(backlog_row["n"]) if backlog_row else 0,
+            "pending_hypercorrections": int(pending_hc_row["n"]) if pending_hc_row else 0,
+            "active_cards_total": len(cards),
+            "cards": cards,
+        }
 
     def close(self) -> None:
         self._conn.close()

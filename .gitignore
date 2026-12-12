@@ -21,6 +21,8 @@ vault/notes/
 vault/cards/
 vault/exports/
 vault/graphics/cards/
+vault/digests/
+vault/logs/
 
 # TeX auxiliary artifacts
 *.aux

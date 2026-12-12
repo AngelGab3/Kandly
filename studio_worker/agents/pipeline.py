@@ -144,7 +144,7 @@ GRAPHIC ENGINE RULES (when graphic_engine == "{graphic_engine}"):
   - Macros: \\R, \\C, \\Z, \\N, \\ket{{}}, \\bra{{}}, \\braket{{}}{{}}, \\ketbra{{}}{{}}, \\ox, \\U, \\SU, \\SO, \\Orth, \\GL, \\Tr, \\extd, \\Hilb, \\Span
   - Put `fill=creambg, inner sep=1.5pt` on nodes near lines/curves/axes to guarantee ZERO label overlaps.
   - Keep coordinates compact (width <= 12cm total) and use side-by-side panels (a) / (b) via `\\begin{{scope}}[xshift=-3.8cm]` and `xshift=3.8cm` when contrasting valid vs counterexample.
-  - NEVER put \\vec{{}} on Greek letters. Keep text clean; avoid fragile special macros.
+  - NEVER put \\vec{{}} on Greek letters and NEVER use math-mode font commands like \\scriptscriptstyle in TikZ `font=...` (use \\scriptsize or \\footnotesize). Keep text clean; avoid fragile special macros.
 - If "matplotlib": emit a complete standalone Python script that imports `os, numpy as np, matplotlib.pyplot as plt` and `from lab_style import BLACK_MAIN, ORANGE_ACC, CREAM_BG, NAVY_ACC, GRAY_MUTED, apply_course_style, setup_2d_axes, draw_vec2d, draw_polygon2d, save_editorial_figure`, calls `apply_course_style(dpi=150)`, builds a clean figure without overlapping titles/labels, and ends with `save_editorial_figure(fig, os.environ["OUTPUT_SVG"], os.environ["OUTPUT_PNG"], dpi=220)` and `plt.close(fig)`.
 
 Return ONLY valid JSON (escape every LaTeX backslash inside JSON strings as \\\\, e.g. \\\\begin, \\\\frac, \\\\ket, \\\\right):

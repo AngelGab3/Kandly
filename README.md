@@ -70,6 +70,14 @@ PYTHONPATH=. studio_worker/.venv/bin/python -m studio_worker.cli process-note "Q
 # Exportar mazo abierto compatible con Anki (.apkg con SVGs adjuntos)
 PYTHONPATH=. studio_worker/.venv/bin/python -m studio_worker.cli export-anki
 
+# Resolver hipercorrecciones pendientes (contraejemplos visuales) y enviar boletín matutino
+PYTHONPATH=. studio_worker/.venv/bin/python -m studio_worker.cli resolve-hypercorrections
+PYTHONPATH=. studio_worker/.venv/bin/python -m studio_worker.cli send-digest
+PYTHONPATH=. studio_worker/.venv/bin/python -m studio_worker.cli daily-run
+
+# Activar automatización diaria en macOS (launchd a las 06:00)
+bash studio_worker/scripts/install_launchd.sh
+
 # Iniciar servidor espejo local + app web Kandly (accesible desde Mac y Safari en iPad)
 PYTHONPATH=. studio_worker/.venv/bin/python -m studio_worker.cli serve-local --host 0.0.0.0 --port 8765
 ```
@@ -85,4 +93,4 @@ Sigue la guía en [supabase/README_SETUP.md](supabase/README_SETUP.md) para desp
 - [x] **M2:** Pipeline pedagógico (`ModelRouter`), `LocalVault` con búsqueda vectorial, FSRS, evaluador socrático bilingüe y exportador `.apkg`.
 - [x] **M3:** Migración Supabase (`pgvector` + RLS + Storage), Edge Functions en TypeScript, `pencil-to-latex`, sincronización bidireccional y servidor espejo local.
 - [x] **M4:** App Flutter `Kandly` (`study_app`) con renderizador matemático offline, voz *Push-to-Talk*, zoom gráfico y pizarrón `MathScratchpad` para Apple Pencil.
-- [ ] **M5:** Automatización nocturna `launchd` en macOS, correo matutino editorial con Resend y encolado automático de contraejemplos por hipercorrección.
+- [x] **M5:** Automatización nocturna `launchd` en macOS, correo matutino editorial con Resend y encolado automático de contraejemplos por hipercorrección.
