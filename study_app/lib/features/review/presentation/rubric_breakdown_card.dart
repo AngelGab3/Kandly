@@ -1,8 +1,8 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/kandly_theme.dart';
-import '../../../core/widgets/editorial_card.dart';
+import '../../../core/widgets/kandly_surface_card.dart';
 import '../../session/domain/study_models.dart';
 import '../../session/presentation/math_markdown_text.dart';
 
@@ -24,57 +24,38 @@ class RubricBreakdownCard extends StatelessWidget {
       for (final p in card.atomicRubric.propositions) p.id: p.statement,
     };
 
-    return EditorialCard(
-      radius: 22,
-      padding: const EdgeInsets.all(20),
+    return KandlySurfaceCard(
+      padding: const EdgeInsets.all(22),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'DESGLOSE DE RÚBRICA ATÓMICA',
-            style: AppTheme.labelMeta(context, color: k.secondary),
+            'Qué cubriste',
+            style: textTheme.titleMedium?.copyWith(color: k.inkPrimary),
           ),
-          const SizedBox(height: 10),
-          MathMarkdownText(evaluation.feedback),
+          const SizedBox(height: 8),
+          MathMarkdownText(
+            evaluation.feedback,
+            textStyle: textTheme.bodyMedium?.copyWith(color: k.inkSecondary),
+          ),
           if (evaluation.propositionResults.isNotEmpty) ...[
             const SizedBox(height: 14),
-            for (final pr in evaluation.propositionResults)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _StatusIcon(status: pr.status),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (stmtById.containsKey(pr.id))
-                            MathMarkdownText(
-                              stmtById[pr.id]!,
-                              textStyle: textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
-                                color: k.inkPrimary,
-                              ),
-                            ),
-                          if (pr.note.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 2),
-                              child: Text(pr.note, style: textTheme.bodySmall),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+            for (var i = 0; i < evaluation.propositionResults.length; i++) ...[
+              _PropositionRow(
+                result: evaluation.propositionResults[i],
+                statement: stmtById[evaluation.propositionResults[i].id],
               ),
+              if (i < evaluation.propositionResults.length - 1)
+                Divider(height: 20, color: k.borderSubtle),
+            ],
           ],
           if (evaluation.detectedErrors.isNotEmpty) ...[
-            Divider(height: 22, color: k.borderSubtle),
+            const SizedBox(height: 16),
+            Divider(height: 1, color: k.borderSubtle),
+            const SizedBox(height: 14),
             Text(
-              'IMPRECISIONES DETECTADAS',
-              style: AppTheme.microMeta(context, color: k.danger),
+              'Puntos a corregir',
+              style: textTheme.titleSmall?.copyWith(color: k.danger),
             ),
             const SizedBox(height: 8),
             for (final err in evaluation.detectedErrors)
@@ -83,10 +64,22 @@ class RubricBreakdownCard extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.error_outline, size: 16, color: k.danger),
-                    const SizedBox(width: 6),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Icon(
+                        CupertinoIcons.exclamationmark_circle,
+                        size: 16,
+                        color: k.danger,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     Expanded(
-                      child: Text(err, style: textTheme.bodyMedium),
+                      child: Text(
+                        err,
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: k.inkPrimary,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -94,6 +87,53 @@ class RubricBreakdownCard extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _PropositionRow extends StatelessWidget {
+  const _PropositionRow({
+    required this.result,
+    this.statement,
+  });
+
+  final PropositionResult result;
+  final String? statement;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.kandly;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: _StatusIcon(status: result.status),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (statement != null && statement!.isNotEmpty)
+                MathMarkdownText(
+                  statement!,
+                  textStyle: textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: k.inkPrimary,
+                  ),
+                ),
+              if (result.note.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(result.note, style: textTheme.bodySmall),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
@@ -107,9 +147,21 @@ class _StatusIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final k = context.kandly;
     return switch (status) {
-      'covered' => Icon(Icons.check_circle_rounded, color: k.success, size: 18),
-      'partial' => Icon(Icons.timelapse_rounded, color: k.warning, size: 18),
-      _ => Icon(Icons.cancel_outlined, color: k.danger, size: 18),
+      'covered' => Icon(
+          CupertinoIcons.checkmark_circle_fill,
+          color: k.success,
+          size: 18,
+        ),
+      'partial' => Icon(
+          CupertinoIcons.clock_fill,
+          color: k.warning,
+          size: 18,
+        ),
+      _ => Icon(
+          CupertinoIcons.xmark_circle,
+          color: k.danger,
+          size: 18,
+        ),
     };
   }
 }

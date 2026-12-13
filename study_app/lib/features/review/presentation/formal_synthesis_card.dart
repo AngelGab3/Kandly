@@ -1,9 +1,9 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
-import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/kandly_theme.dart';
-import '../../../core/widgets/editorial_card.dart';
+import '../../../core/widgets/kandly_surface_card.dart';
 import '../../session/domain/study_models.dart';
 import '../../session/presentation/graphic_zoom_viewer.dart';
 import '../../session/presentation/math_markdown_text.dart';
@@ -21,30 +21,30 @@ class FormalSynthesisCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final k = context.kandly;
+    final textTheme = Theme.of(context).textTheme;
     final formalText = synthesisOverride ?? card.formalSynthesisLatex;
     final backGraphic = card.effectiveBackGraphicUrl;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
-    final content = EditorialCard(
-      radius: 24,
+    final content = KandlySurfaceCard(
       padding: const EdgeInsets.all(22),
       backgroundColor: k.accentSoft,
-      borderColor: k.accent.withValues(alpha: 0.28),
+      borderColor: k.accent.withValues(alpha: 0.24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(Icons.auto_stories_outlined, size: 18, color: k.accentInk),
+              Icon(CupertinoIcons.book, size: 18, color: k.accentInk),
               const SizedBox(width: 8),
               Text(
-                'SÍNTESIS FORMAL',
-                style: AppTheme.labelMeta(context, color: k.accentInk),
+                'Síntesis formal',
+                style: textTheme.titleMedium?.copyWith(color: k.accentInk),
               ),
             ],
           ),
           const SizedBox(height: 10),
-          Divider(color: k.accent.withValues(alpha: 0.25)),
+          Divider(color: k.accent.withValues(alpha: 0.20)),
           const SizedBox(height: 12),
           MathMarkdownText(formalText),
           if (backGraphic != null && backGraphic.isNotEmpty) ...[
@@ -52,7 +52,7 @@ class FormalSynthesisCard extends StatelessWidget {
             GraphicZoomViewer(
               graphicUrl: backGraphic,
               engineLabel: card.graphicEngine,
-              caption: 'Diagrama de Síntesis',
+              caption: 'Diagrama de síntesis',
             ),
           ],
         ],
@@ -62,7 +62,12 @@ class FormalSynthesisCard extends StatelessWidget {
     if (reduceMotion) return content;
     return content
         .animate()
-        .fadeIn(duration: 260.ms, curve: Curves.easeOutCubic)
-        .slideY(begin: 0.04, end: 0, duration: 260.ms, curve: Curves.easeOutCubic);
+        .fadeIn(duration: 220.ms, curve: Curves.easeOutCubic)
+        .slideY(
+          begin: 0.03,
+          end: 0,
+          duration: 220.ms,
+          curve: Curves.easeOutCubic,
+        );
   }
 }

@@ -1,11 +1,12 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/utils/discipline_labels.dart';
-import '../../../core/widgets/editorial_card.dart';
 
+/// Docked rating bar inside the pinned bottom glass bar for Step 4.
+/// Uses plain Spanish labels ("Otra vez", "Difícil", "Bien", "Fácil").
 class FsrsRatingBar extends StatelessWidget {
   const FsrsRatingBar({
     super.key,
@@ -26,84 +27,168 @@ class FsrsRatingBar extends StatelessWidget {
   final ValueChanged<int> onRate;
   final VoidCallback onNext;
 
-  static const _buttons = <(int, String)>[
-    (1, 'Again'),
-    (2, 'Hard'),
-    (3, 'Good'),
-    (4, 'Easy'),
-  ];
+  static const _ratings = [1, 2, 3, 4];
 
   @override
   Widget build(BuildContext context) {
     final k = context.kandly;
+    final textTheme = Theme.of(context).textTheme;
     final activeRating = selectedRating ?? suggestedRating;
+    final isRegular = MediaQuery.sizeOf(context).width >= 900;
 
-    return EditorialCard(
-      radius: 22,
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    final nextStatusText = queuedOffline
+        ? 'Guardado sin conexión'
+        : (nextDue != null && nextDue!.isNotEmpty)
+            ? 'Próximo: ${formatDueShort(nextDue)}'
+            : null;
+
+    final chips = Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final rating in _ratings)
+          _RatingPill(
+            label: rating == suggestedRating
+                ? '${humanRatingLabel(rating)} · Sugerida'
+                : humanRatingLabel(rating),
+            selected: activeRating == rating,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onRate(rating);
+            },
+          ),
+      ],
+    );
+
+    final nextButton = FilledButton(
+      onPressed: () {
+        HapticFeedback.lightImpact();
+        onNext();
+      },
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                'CALIBRACIÓN FSRS',
-                style: AppTheme.labelMeta(context, color: k.secondary),
-              ),
-              if (queuedOffline)
-                Text(
-                  'EN COLA OFFLINE',
-                  style: AppTheme.microMeta(context, color: k.warning),
-                )
-              else if (nextDue != null && nextDue!.isNotEmpty)
-                Text(
-                  'Próximo: ${formatDueShort(nextDue)}',
-                  style: AppTheme.labelMeta(context),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final (rating, label) in _buttons)
-                Semantics(
-                  button: true,
-                  selected: activeRating == rating,
-                  label: 'Calificar FSRS $label',
-                  child: ChoiceChip(
-                    label: Text(
-                      rating == suggestedRating ? '$label · Sugerida' : label,
-                    ),
-                    selected: activeRating == rating,
-                    selectedColor: k.surfaceTinted,
-                    side: BorderSide(
-                      color: activeRating == rating ? k.accent : k.borderSubtle,
-                    ),
-                    onSelected: (_) {
-                      HapticFeedback.selectionClick();
-                      onRate(rating);
-                    },
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: onNext,
-            icon: Icon(
-              hasLastCard ? Icons.flag_outlined : Icons.arrow_forward_rounded,
-            ),
-            label: Text(
-              hasLastCard ? 'Finalizar sesión' : 'Siguiente concepto',
-            ),
+          Text(hasLastCard ? 'Finalizar sesión' : 'Siguiente'),
+          const SizedBox(width: 6),
+          Icon(
+            hasLastCard
+                ? CupertinoIcons.checkmark
+                : CupertinoIcons.chevron_right,
+            size: 16,
           ),
         ],
+      ),
+    );
+
+    if (isRegular) {
+      return Row(
+        children: [
+          Text(
+            '¿Cómo te fue?',
+            style: textTheme.bodyMedium?.copyWith(
+              color: k.inkSecondary,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  chips,
+                  if (nextStatusText != null) ...[
+                    const SizedBox(width: 14),
+                    Text(
+                      nextStatusText,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: queuedOffline ? k.warning : k.inkMuted,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 16),
+          nextButton,
+        ],
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: chips,
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                nextStatusText ?? '¿Cómo te fue?',
+                style: textTheme.bodySmall?.copyWith(
+                  color: queuedOffline ? k.warning : k.inkMuted,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            nextButton,
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _RatingPill extends StatelessWidget {
+  const _RatingPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.kandly;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: 'Calificar repaso: $label',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? k.accentSoft : k.surfaceRaised,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: selected ? k.accent : k.borderSubtle,
+              width: selected ? 1.4 : 1.0,
+            ),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            style: textTheme.bodyMedium?.copyWith(
+              fontSize: 14,
+              color: selected ? k.accentInk : k.inkPrimary,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            ),
+          ),
+        ),
       ),
     );
   }
