@@ -1,10 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/di/providers.dart';
-import '../../session/domain/study_models.dart';
-import '../../session/presentation/concept_prompt_card.dart';
+import '../../../core/theme/kandly_theme.dart';
+import '../../../core/widgets/editorial_card.dart';
+import '../../../core/widgets/editorial_scaffold.dart';
+import 'home_bento_panels.dart';
+import 'home_editorial_header.dart';
+import 'home_hero_concept_card.dart';
+import 'home_kpi_strip.dart';
+import 'home_subject_map_card.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -12,165 +18,180 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final metricsAsync = ref.watch(homeMetricsProvider);
-    final cardsAsync = ref.watch(libraryCardsProvider);
-    final theme = Theme.of(context);
+    final dueAsync = ref.watch(dueCardsPreviewProvider);
+    final mode = ref.watch(themeModeProvider);
+    final k = context.kandly;
+    final disableMotion = MediaQuery.disableAnimationsOf(context);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Kandly'),
-        actions: [
-          IconButton(
-            tooltip: 'Sincronizar',
-            icon: const Icon(Icons.sync_rounded),
-            onPressed: () async {
-              await ref.read(backendRepositoryProvider).flushPendingQueue();
-              ref.invalidate(homeMetricsProvider);
-              ref.invalidate(libraryCardsProvider);
-            },
-          ),
-          IconButton(
-            tooltip: 'Biblioteca',
-            icon: const Icon(Icons.menu_book_outlined),
-            onPressed: () => context.go('/library'),
-          ),
-          IconButton(
-            tooltip: 'Ajustes',
-            icon: const Icon(Icons.tune_rounded),
-            onPressed: () => context.go('/settings'),
-          ),
-        ],
-      ),
-      body: metricsAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('Error al cargar métricas: $e')),
-        data: (metrics) {
-          final allCards = cardsAsync.asData?.value.cards ?? const <StudyCard>[];
-          final firstDue = allCards.where((c) => c.status == 'active').firstOrNull;
-          return RefreshIndicator(
-            onRefresh: () async {
-              ref.invalidate(homeMetricsProvider);
-              ref.invalidate(libraryCardsProvider);
-            },
-            child: ListView(
-              padding: const EdgeInsets.all(20),
-              children: [
-                Text(
-                  'CONSOLIDACIÓN NEUROCOGNITIVA',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: theme.colorScheme.primary,
-                    letterSpacing: 1.1,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  metrics.dueCount > 0
-                      ? '${metrics.dueCount} conceptos listos para consolidar'
-                      : 'Memoria FSRS al día',
-                  style: theme.textTheme.headlineMedium,
-                ),
-                const SizedBox(height: 16),
-                _KpiStrip(metrics: metrics),
-                const SizedBox(height: 16),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          firstDue != null ? firstDue.title : 'Cola FSRS vacía',
-                          style: theme.textTheme.titleLarge,
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          firstDue != null
-                              ? '${formatSubjectLabel(firstDue.subjectArea)} · ${firstDue.notebookTitle}'
-                              : 'Procesa nuevas notas en tu Mac o revisa tu biblioteca.',
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                        const SizedBox(height: 16),
-                        FilledButton.icon(
-                          onPressed: () => context.go('/session'),
-                          icon: const Icon(Icons.play_arrow_rounded),
-                          label: Text(
-                            metrics.dueCount > 0
-                                ? 'Iniciar sesión (${metrics.dueCount})'
-                                : 'Abrir sesión',
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                if (metrics.subjectBreakdown.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Text('Mapa de Materias', style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  for (final sub in metrics.subjectBreakdown)
-                    Card(
-                      child: ListTile(
-                        title: Text(formatSubjectLabel(sub.subjectArea)),
-                        subtitle: Text(
-                          '${sub.totalCards} tarjetas · Estabilidad media ${sub.avgStability.toStringAsFixed(1)} d',
-                        ),
-                        trailing: Text('${sub.dueCards} pendientes'),
-                      ),
-                    ),
-                ],
-              ],
-            ),
-          );
+    void refreshAll() {
+      ref.invalidate(homeMetricsProvider);
+      ref.invalidate(dueCardsPreviewProvider);
+    }
+
+    return EditorialScaffold(
+      activeTab: KandlyNavTab.home,
+      trailingAction: IconButton(
+        tooltip: mode == ThemeMode.dark ? 'Cambiar a Papel Claro' : 'Cambiar a Tinta Oscura',
+        icon: Icon(
+          mode == ThemeMode.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+          color: k.inkSecondary,
+        ),
+        onPressed: () {
+          ref.read(themeModeProvider.notifier).setMode(
+                mode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark,
+              );
         },
       ),
-    );
-  }
-}
-
-class _KpiStrip extends StatelessWidget {
-  const _KpiStrip({required this.metrics});
-  final HomeMetrics metrics;
-
-  @override
-  Widget build(BuildContext context) {
-    final cal = metrics.calibrationAccuracyC3 != null
-        ? '${(metrics.calibrationAccuracyC3! * 100).round()}%'
-        : '—';
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          children: [
-            _MetricItem(value: '${metrics.dueCount}', label: 'Pendientes'),
-            _MetricItem(value: '${metrics.streakDays} d', label: 'Racha'),
-            _MetricItem(value: cal, label: 'Calibración'),
-            _MetricItem(
-              value: '${metrics.pendingHypercorrections}',
-              label: 'Hipercorrec.',
+      body: SafeArea(
+        child: metricsAsync.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (err, _) => Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: EditorialCard(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Sin conexión temporal con el índice local', style: Theme.of(context).textTheme.titleLarge),
+                    const SizedBox(height: 8),
+                    Text('$err', style: Theme.of(context).textTheme.bodyMedium),
+                    const SizedBox(height: 16),
+                    FilledButton(onPressed: refreshAll, child: const Text('Reintentar')),
+                  ],
+                ),
+              ),
             ),
-          ],
+          ),
+          data: (metrics) {
+            final dueResult = dueAsync.asData?.value;
+            final nextCard = (dueResult != null && dueResult.cards.isNotEmpty)
+                ? dueResult.cards.first
+                : null;
+            final isOffline = dueResult?.isOffline ?? false;
+            final pendingSync = dueResult?.pendingSyncCount ?? 0;
+            final precisionPct = metrics.calibrationAccuracyC3 != null
+                ? (metrics.calibrationAccuracyC3! * 100).round()
+                : 0;
+
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= 900;
+                final compact = constraints.maxWidth < 680;
+                final pad = compact ? 16.0 : 32.0;
+
+                Widget animateBlock(Widget w, int order) {
+                  if (disableMotion) return w;
+                  return w
+                      .animate(delay: Duration(milliseconds: 45 * order))
+                      .fadeIn(duration: 240.ms, curve: Curves.easeOutCubic)
+                      .slideY(begin: 0.04, end: 0, duration: 240.ms, curve: Curves.easeOutCubic);
+                }
+
+                return SingleChildScrollView(
+                  padding: EdgeInsets.symmetric(horizontal: pad, vertical: compact ? 16 : 28),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1120),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          animateBlock(
+                            HomeEditorialHeader(
+                              dueCount: metrics.dueCount,
+                              isOffline: isOffline,
+                              isCompact: compact,
+                              onRefresh: refreshAll,
+                            ),
+                            0,
+                          ),
+                          const SizedBox(height: 24),
+                          animateBlock(
+                            HomeKpiStrip(
+                              dueCount: metrics.dueCount,
+                              streakDays: metrics.streakDays,
+                              precisionPct: precisionPct,
+                              compact: compact,
+                            ),
+                            1,
+                          ),
+                          const SizedBox(height: 20),
+                          if (wide)
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  flex: 6,
+                                  child: animateBlock(
+                                    HomeHeroConceptCard(
+                                      nextCard: nextCard,
+                                      dueCount: metrics.dueCount,
+                                      backlogCount: metrics.backlogCount,
+                                    ),
+                                    2,
+                                  ),
+                                ),
+                                const SizedBox(width: 20),
+                                Expanded(
+                                  flex: 4,
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      animateBlock(
+                                        HomeCalibrationCard(
+                                          metrics: metrics,
+                                          pendingSyncCount: pendingSync,
+                                        ),
+                                        3,
+                                      ),
+                                      const SizedBox(height: 20),
+                                      animateBlock(
+                                        HomeSubjectMapCard(
+                                          breakdown: metrics.subjectBreakdown,
+                                          activeTotal: metrics.activeTotal,
+                                        ),
+                                        4,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            )
+                          else ...[
+                            animateBlock(
+                              HomeHeroConceptCard(
+                                nextCard: nextCard,
+                                dueCount: metrics.dueCount,
+                                backlogCount: metrics.backlogCount,
+                              ),
+                              2,
+                            ),
+                            const SizedBox(height: 16),
+                            animateBlock(
+                              HomeCalibrationCard(
+                                metrics: metrics,
+                                pendingSyncCount: pendingSync,
+                              ),
+                              3,
+                            ),
+                            const SizedBox(height: 16),
+                            animateBlock(
+                              HomeSubjectMapCard(
+                                breakdown: metrics.subjectBreakdown,
+                                activeTotal: metrics.activeTotal,
+                              ),
+                              4,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            );
+          },
         ),
       ),
-    );
-  }
-}
-
-class _MetricItem extends StatelessWidget {
-  const _MetricItem({required this.value, required this.label});
-  final String value;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(value, style: theme.textTheme.headlineSmall),
-        const SizedBox(height: 2),
-        Text(label, style: theme.textTheme.bodySmall),
-      ],
     );
   }
 }

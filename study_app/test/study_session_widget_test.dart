@@ -214,8 +214,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Starts at Home / Hoy
-      expect(find.text('1 conceptos listos para consolidar'), findsOneWidget);
-      await tester.tap(find.text('Iniciar sesión (1)'));
+      expect(find.text('EN COLA FSRS'), findsOneWidget);
+      await tester.tap(find.text('Iniciar sesión de consolidación'));
       await tester.pumpAndSettle();
 
       expect(
@@ -243,7 +243,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(fake.evaluateCalls, 1);
-      expect(find.text('Repregunta Socrática (Intento 2 de 2)'), findsOneWidget);
+      expect(find.text('REPREGUNTA SOCRÁTICA (INTENTO 2 DE 2)'), findsOneWidget);
 
       // Submit Attempt 2 -> completed + hypercorrection banner
       final attempt2Btn = find.text('Enviar segundo intento');
@@ -253,10 +253,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(fake.evaluateCalls, 2);
-      expect(find.text('Desglose de Rúbrica Atómica'), findsOneWidget);
-      expect(find.text('Síntesis Formal'), findsOneWidget);
+      expect(find.text('DESGLOSE DE RÚBRICA ATÓMICA'), findsOneWidget);
+      expect(find.text('SÍNTESIS FORMAL'), findsOneWidget);
       expect(
-        find.textContaining('Hipercorrección Activada'),
+        find.textContaining('HIPERCORRECCIÓN ACTIVADA'),
         findsOneWidget,
       );
 

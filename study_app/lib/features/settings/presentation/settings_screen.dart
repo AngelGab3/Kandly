@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/di/providers.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/kandly_theme.dart';
+import '../../../core/widgets/editorial_card.dart';
+import '../../../core/widgets/editorial_scaffold.dart';
 import '../../session/domain/study_models.dart';
+import 'settings_backend_section.dart';
+import 'settings_sync_reminder_section.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -67,14 +72,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _saveConnection() async {
     final repo = ref.read(backendRepositoryProvider);
-    final updated = repo.config.copyWith(
+    await repo.updateConfig(repo.config.copyWith(
       mode: _mode,
       localBaseUrl: _localUrlCtrl.text.trim(),
       supabaseUrl: _sbUrlCtrl.text.trim(),
       supabaseAnonKey: _sbAnonCtrl.text.trim(),
       supabaseUserEmail: _sbEmailCtrl.text.trim(),
-    );
-    await repo.updateConfig(updated);
+    ));
     final ok = await repo.checkHealth();
     if (!mounted) return;
     setState(() {
@@ -111,161 +115,82 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Widget build(BuildContext context) {
     final themeMode = ref.watch(themeModeProvider);
     final notifs = ref.read(localNotificationServiceProvider);
-    final theme = Theme.of(context);
+    final k = context.kandly;
 
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => context.go('/'),
-        ),
-        title: const Text('Ajustes'),
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              Text('Apariencia Editorial', style: theme.textTheme.titleMedium),
-              const SizedBox(height: 8),
-              SegmentedButton<ThemeMode>(
-                segments: const [
-                  ButtonSegment(value: ThemeMode.light, label: Text('Papel Claro')),
-                  ButtonSegment(value: ThemeMode.dark, label: Text('Tinta Oscura')),
-                  ButtonSegment(value: ThemeMode.system, label: Text('Sistema')),
+    return EditorialScaffold(
+      activeTab: KandlyNavTab.settings,
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 780),
+            child: ListView(
+              padding: const EdgeInsets.all(24),
+              children: [
+                Text('CONFIGURACIÓN', style: AppTheme.labelMeta(context, color: k.accentInk)),
+                const SizedBox(height: 6),
+                Text('Preferencias de Kandly', style: Theme.of(context).textTheme.headlineLarge),
+                const SizedBox(height: 20),
+                EditorialCard(
+                  radius: 24,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text('APARIENCIA EDITORIAL', style: AppTheme.labelMeta(context, color: k.secondary)),
+                      const SizedBox(height: 12),
+                      SegmentedButton<ThemeMode>(
+                        segments: const [
+                          ButtonSegment(value: ThemeMode.light, label: Text('Papel Claro')),
+                          ButtonSegment(value: ThemeMode.dark, label: Text('Tinta Oscura')),
+                          ButtonSegment(value: ThemeMode.system, label: Text('Sistema')),
+                        ],
+                        selected: {themeMode},
+                        onSelectionChanged: (s) => ref.read(themeModeProvider.notifier).setMode(s.first),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                SettingsBackendSection(
+                  mode: _mode,
+                  localUrlCtrl: _localUrlCtrl,
+                  sbUrlCtrl: _sbUrlCtrl,
+                  sbAnonCtrl: _sbAnonCtrl,
+                  sbEmailCtrl: _sbEmailCtrl,
+                  sbPassCtrl: _sbPassCtrl,
+                  healthOk: _healthOk,
+                  onModeChanged: (m) => setState(() => _mode = m),
+                  onSignInSupabase: _signInSupabase,
+                  onSaveConnection: _saveConnection,
+                ),
+                const SizedBox(height: 16),
+                SettingsSyncReminderSection(
+                  pendingSyncCount: _pendingSyncCount,
+                  notifEnabled: _notifEnabled,
+                  notifHour: _notifHour,
+                  notifMinute: _notifMinute,
+                  supportsNativeScheduling: notifs.supportsNativeScheduling,
+                  onFlushSync: () async {
+                    final count = await ref.read(backendRepositoryProvider).flushPendingQueue();
+                    await _loadDiagnostics();
+                    if (!mounted) return;
+                    setState(() => _statusMsg = 'Sincronizados $count elemento(s).');
+                  },
+                  onClearGraphics: () async {
+                    await ref.read(graphicCacheStoreProvider).clear();
+                    if (!mounted) return;
+                    setState(() => _statusMsg = 'Caché de diagramas SVG/PNG limpiado.');
+                  },
+                  onToggleNotif: (v) async {
+                    final u = await notifs.configureDailyReminder(enabled: v, hour: _notifHour, minute: _notifMinute);
+                    if (mounted) setState(() => _notifEnabled = u.enabled);
+                  },
+                ),
+                if (_statusMsg != null) ...[
+                  const SizedBox(height: 14),
+                  Text(_statusMsg!, style: Theme.of(context).textTheme.bodyMedium),
                 ],
-                selected: {themeMode},
-                onSelectionChanged: (s) =>
-                    ref.read(themeModeProvider.notifier).setMode(s.first),
-              ),
-              const SizedBox(height: 22),
-              Text('Backend de Estudio', style: theme.textTheme.titleMedium),
-              const SizedBox(height: 8),
-              SegmentedButton<BackendMode>(
-                segments: const [
-                  ButtonSegment(
-                    value: BackendMode.localMac,
-                    label: Text('Mac Local (FastAPI)'),
-                  ),
-                  ButtonSegment(
-                    value: BackendMode.supabaseCloud,
-                    label: Text('Supabase 24/7'),
-                  ),
-                ],
-                selected: {_mode},
-                onSelectionChanged: (s) => setState(() => _mode = s.first),
-              ),
-              const SizedBox(height: 12),
-              if (_mode == BackendMode.localMac)
-                TextField(
-                  controller: _localUrlCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'URL local de Mac (ej. http://127.0.0.1:8765)',
-                  ),
-                )
-              else ...[
-                TextField(
-                  controller: _sbUrlCtrl,
-                  decoration: const InputDecoration(labelText: 'SUPABASE_URL'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _sbAnonCtrl,
-                  decoration: const InputDecoration(labelText: 'SUPABASE_ANON_KEY'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _sbEmailCtrl,
-                  decoration: const InputDecoration(labelText: 'Email usuario'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _sbPassCtrl,
-                  obscureText: true,
-                  decoration: const InputDecoration(labelText: 'Contraseña'),
-                ),
-                const SizedBox(height: 10),
-                OutlinedButton(
-                  onPressed: _signInSupabase,
-                  child: const Text('Iniciar sesión en Supabase'),
-                ),
               ],
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  FilledButton(
-                    onPressed: _saveConnection,
-                    child: const Text('Guardar y probar /health'),
-                  ),
-                  if (_healthOk != null)
-                    Chip(
-                      label: Text(_healthOk! ? 'Conectado' : 'Sin conexión'),
-                    ),
-                ],
-              ),
-              const Divider(height: 32),
-              Text('Sincronización Offline (Drift)', style: theme.textTheme.titleMedium),
-              const SizedBox(height: 8),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text('Operaciones en cola: $_pendingSyncCount'),
-                trailing: Wrap(
-                  spacing: 8,
-                  children: [
-                    OutlinedButton(
-                      onPressed: () async {
-                        final count = await ref
-                            .read(backendRepositoryProvider)
-                            .flushPendingQueue();
-                        await _loadDiagnostics();
-                        if (!mounted) return;
-                        setState(() => _statusMsg = 'Sincronizados $count elemento(s).');
-                      },
-                      child: const Text('Sincronizar ahora'),
-                    ),
-                    TextButton(
-                      onPressed: () async {
-                        await ref.read(graphicCacheStoreProvider).clear();
-                        if (!mounted) return;
-                        setState(() => _statusMsg = 'Caché de diagramas SVG/PNG limpiado.');
-                      },
-                      child: const Text('Limpiar caché gráficos'),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(height: 32),
-              Text('Recordatorio Diario', style: theme.textTheme.titleMedium),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  'Notificación local (${_notifHour.toString().padLeft(2, '0')}:${_notifMinute.toString().padLeft(2, '0')})',
-                ),
-                subtitle: Text(
-                  notifs.supportsNativeScheduling
-                      ? 'Activa en macOS / iOS / iPadOS nativo.'
-                      : 'En Web/PWA el recordatorio matutino llega vía Resend Email + macOS launchd.',
-                ),
-                value: _notifEnabled,
-                onChanged: (v) async {
-                  final updated = await notifs.configureDailyReminder(
-                    enabled: v,
-                    hour: _notifHour,
-                    minute: _notifMinute,
-                  );
-                  if (!mounted) return;
-                  setState(() => _notifEnabled = updated.enabled);
-                },
-              ),
-              if (_statusMsg != null) ...[
-                const SizedBox(height: 12),
-                Text(_statusMsg!, style: theme.textTheme.bodyMedium),
-              ],
-            ],
+            ),
           ),
         ),
       ),

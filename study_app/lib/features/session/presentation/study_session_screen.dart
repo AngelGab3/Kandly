@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/kandly_theme.dart';
+import '../../../core/widgets/paper_grain_overlay.dart';
 import '../../scratchpad/presentation/math_scratchpad.dart';
 import 'session_controller.dart';
+import 'session_empty_queue_body.dart';
 import 'session_responsive_body.dart';
 
 class StudySessionScreen extends ConsumerStatefulWidget {
@@ -49,11 +54,42 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen> {
     });
   }
 
+  KeyEventResult _handleKeyEvent(KeyEvent event, StudySessionState s) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final inEditable = FocusManager.instance.primaryFocus?.context?.widget is EditableText;
+    final ctrl = ref.read(sessionControllerProvider.notifier);
+
+    if (!inEditable && !s.isCardCompleted && s.currentCard != null) {
+      final keyMap = {
+        LogicalKeyboardKey.digit1: 1,
+        LogicalKeyboardKey.digit2: 2,
+        LogicalKeyboardKey.digit3: 3,
+      };
+      final conf = keyMap[event.logicalKey];
+      if (conf != null) {
+        ctrl.selectConfidence(conf);
+        return KeyEventResult.handled;
+      }
+    }
+
+    final metaOrCtrl = HardwareKeyboard.instance.isMetaPressed ||
+        HardwareKeyboard.instance.isControlPressed;
+    if (metaOrCtrl &&
+        event.logicalKey == LogicalKeyboardKey.enter &&
+        !s.isCardCompleted &&
+        s.confidence != null &&
+        !s.submitting) {
+      ctrl.submitAnswer(studentText: _textCtrl.text, scratchpadLatex: _latexCtrl.text);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = ref.watch(sessionControllerProvider);
     final ctrl = ref.read(sessionControllerProvider.notifier);
-    final theme = Theme.of(context);
+    final k = context.kandly;
 
     ref.listen<StudySessionState>(sessionControllerProvider, (prev, next) {
       if (!(prev?.completed ?? false) && next.completed) {
@@ -62,87 +98,71 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen> {
     });
 
     final card = s.currentCard;
-    if (card != null) {
-      _resetInputsForCard(card.id);
-    }
+    if (card != null) _resetInputsForCard(card.id);
 
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          tooltip: 'Volver a Hoy',
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => context.go('/'),
-        ),
-        title: card == null
-            ? const Text('Sesión de Consolidación')
-            : Row(
-                children: [
-                  Text('${s.currentIndex + 1}/${s.queue.length}'),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: LinearProgressIndicator(
-                        value: (s.currentIndex + 1) / s.queue.length,
-                        minHeight: 4,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-        actions: [
-          Tooltip(
-            message: s.isOffline ? 'Offline (caché local)' : 'Sincronizado',
-            child: Padding(
-              padding: const EdgeInsets.only(right: 14),
-              child: Icon(
-                Icons.circle,
-                size: 11,
-                color: s.isOffline
-                    ? theme.colorScheme.primary
-                    : const Color(0xFF237052),
-              ),
+    return PaperGrainOverlay(
+      child: Focus(
+        autofocus: true,
+        onKeyEvent: (_, event) => _handleKeyEvent(event, s),
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(
+            leading: IconButton(
+              tooltip: 'Volver a Hoy',
+              icon: const Icon(Icons.arrow_back_rounded),
+              onPressed: () => context.go('/'),
             ),
-          ),
-        ],
-      ),
-      body: s.loading
-          ? const Center(child: CircularProgressIndicator())
-          : card == null
-              ? _EmptyQueueBody(onBack: () => context.go('/'))
-              : SessionResponsiveBody(
-                  state: s,
-                  card: card,
-                  controller: ctrl,
-                  textController: _textCtrl,
-                  latexController: _latexCtrl,
-                  scratchpadKey: _scratchpadKey,
+            title: card == null
+                ? const Text('Sesión de Consolidación')
+                : Row(
+                    children: [
+                      Text(
+                        'CONCEPTO ${s.currentIndex + 1} DE ${s.queue.length}',
+                        style: AppTheme.labelMeta(context, color: k.inkPrimary),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(999),
+                          child: LinearProgressIndicator(
+                            value: (s.currentIndex + 1) / s.queue.length,
+                            minHeight: 5,
+                            backgroundColor: k.surfaceSunken,
+                            valueColor: AlwaysStoppedAnimation(k.accent),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+            actions: [
+              Padding(
+                padding: const EdgeInsets.only(right: 16),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: s.isOffline ? k.warningSoft : k.successSoft,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    s.isOffline ? 'LOCAL' : 'ONLINE',
+                    style: AppTheme.microMeta(context, color: s.isOffline ? k.warning : k.success),
+                  ),
                 ),
-    );
-  }
-}
-
-class _EmptyQueueBody extends StatelessWidget {
-  const _EmptyQueueBody({required this.onBack});
-  final VoidCallback onBack;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.check_circle_outline, size: 52, color: theme.colorScheme.primary),
-            const SizedBox(height: 12),
-            Text('Cola FSRS al día', style: theme.textTheme.headlineSmall),
-            const SizedBox(height: 8),
-            const Text('No hay tarjetas vencidas en este momento.'),
-            const SizedBox(height: 18),
-            FilledButton(onPressed: onBack, child: const Text('Volver a Hoy')),
-          ],
+              ),
+            ],
+          ),
+          body: s.loading
+              ? const Center(child: CircularProgressIndicator())
+              : card == null
+                  ? SessionEmptyQueueBody(onBack: () => context.go('/'))
+                  : SessionResponsiveBody(
+                      state: s,
+                      card: card,
+                      controller: ctrl,
+                      textController: _textCtrl,
+                      latexController: _latexCtrl,
+                      scratchpadKey: _scratchpadKey,
+                    ),
         ),
       ),
     );

@@ -545,3 +545,42 @@ final class LibraryCardsProvider
 }
 
 String _$libraryCardsHash() => r'fdc063822f0b532d9406cd673377ad32a0e9882b';
+
+@ProviderFor(dueCardsPreview)
+final dueCardsPreviewProvider = DueCardsPreviewProvider._();
+
+final class DueCardsPreviewProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<FetchCardsResult>,
+          FetchCardsResult,
+          FutureOr<FetchCardsResult>
+        >
+    with $FutureModifier<FetchCardsResult>, $FutureProvider<FetchCardsResult> {
+  DueCardsPreviewProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'dueCardsPreviewProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$dueCardsPreviewHash();
+
+  @$internal
+  @override
+  $FutureProviderElement<FetchCardsResult> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<FetchCardsResult> create(Ref ref) {
+    return dueCardsPreview(ref);
+  }
+}
+
+String _$dueCardsPreviewHash() => r'56f931a96523ba68b8be3a3cae102a364f001569';

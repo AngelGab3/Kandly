@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/kandly_theme.dart';
+import '../../../core/utils/discipline_labels.dart';
+import '../../../core/widgets/editorial_card.dart';
+
 class FsrsRatingBar extends StatelessWidget {
   const FsrsRatingBar({
     super.key,
@@ -30,88 +35,76 @@ class FsrsRatingBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final k = context.kandly;
     final activeRating = selectedRating ?? suggestedRating;
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
+    return EditorialCard(
+      radius: 22,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'CALIBRACIÓN FSRS',
+                style: AppTheme.labelMeta(context, color: k.secondary),
+              ),
+              if (queuedOffline)
                 Text(
-                  'Calibración FSRS',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: theme.colorScheme.secondary,
+                  'EN COLA OFFLINE',
+                  style: AppTheme.microMeta(context, color: k.warning),
+                )
+              else if (nextDue != null && nextDue!.isNotEmpty)
+                Text(
+                  'Próximo: ${formatDueShort(nextDue)}',
+                  style: AppTheme.labelMeta(context),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (rating, label) in _buttons)
+                Semantics(
+                  button: true,
+                  selected: activeRating == rating,
+                  label: 'Calificar FSRS $label',
+                  child: ChoiceChip(
+                    label: Text(
+                      rating == suggestedRating ? '$label · Sugerida' : label,
+                    ),
+                    selected: activeRating == rating,
+                    selectedColor: k.surfaceTinted,
+                    side: BorderSide(
+                      color: activeRating == rating ? k.accent : k.borderSubtle,
+                    ),
+                    onSelected: (_) {
+                      HapticFeedback.selectionClick();
+                      onRate(rating);
+                    },
                   ),
                 ),
-                const Spacer(),
-                if (queuedOffline)
-                  Text(
-                    'En cola offline',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.primary,
-                    ),
-                  )
-                else if (nextDue != null && nextDue!.isNotEmpty)
-                  Text(
-                    'Próximo repaso: ${_shortDue(nextDue!)}',
-                    style: theme.textTheme.labelSmall,
-                  ),
-              ],
+            ],
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: onNext,
+            icon: Icon(
+              hasLastCard ? Icons.flag_outlined : Icons.arrow_forward_rounded,
             ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final (rating, label) in _buttons)
-                  Semantics(
-                    button: true,
-                    selected: activeRating == rating,
-                    label: 'Calificar FSRS $label',
-                    child: ChoiceChip(
-                      label: Text(
-                        rating == suggestedRating ? '$label · Sugerida' : label,
-                      ),
-                      selected: activeRating == rating,
-                      onSelected: (_) {
-                        HapticFeedback.selectionClick();
-                        onRate(rating);
-                      },
-                    ),
-                  ),
-              ],
+            label: Text(
+              hasLastCard ? 'Finalizar sesión' : 'Siguiente concepto',
             ),
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              onPressed: onNext,
-              icon: Icon(
-                hasLastCard ? Icons.flag_outlined : Icons.arrow_forward_rounded,
-              ),
-              label: Text(
-                hasLastCard ? 'Finalizar sesión' : 'Siguiente concepto',
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
-  }
-
-  String _shortDue(String raw) {
-    final dt = DateTime.tryParse(raw);
-    if (dt == null) return raw;
-    final local = dt.toLocal();
-    final diff = local.difference(DateTime.now());
-    if (diff.inMinutes.abs() < 60) {
-      return 'en ${diff.inMinutes.clamp(1, 59)} min';
-    }
-    if (diff.inHours < 24) {
-      return 'en ${diff.inHours} h';
-    }
-    return '${local.day.toString().padLeft(2, '0')}/${local.month.toString().padLeft(2, '0')}';
   }
 }

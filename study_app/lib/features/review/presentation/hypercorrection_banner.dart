@@ -1,6 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
-class HypercorrectionBanner extends StatelessWidget {
+import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/kandly_theme.dart';
+import '../../../core/widgets/animated_hand_underline.dart';
+import '../../../core/widgets/editorial_svg_accent.dart';
+
+class HypercorrectionBanner extends StatefulWidget {
   const HypercorrectionBanner({
     super.key,
     required this.detectedErrors,
@@ -9,68 +15,86 @@ class HypercorrectionBanner extends StatelessWidget {
   final List<String> detectedErrors;
 
   @override
+  State<HypercorrectionBanner> createState() => _HypercorrectionBannerState();
+}
+
+class _HypercorrectionBannerState extends State<HypercorrectionBanner> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        'Efecto hipercorrección activado. Se generará contraejemplo visual.',
+        TextDirection.ltr,
+      );
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final k = context.kandly;
+    final textTheme = Theme.of(context).textTheme;
+
     return Semantics(
       liveRegion: true,
       label: 'Efecto hipercorrección activado. Se generará contraejemplo visual.',
       child: Container(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
-          color: theme.colorScheme.errorContainer,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: theme.colorScheme.primary,
-            width: 1.4,
-          ),
+          color: k.dangerSoft,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: k.accent.withValues(alpha: 0.65), width: 1.4),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Stack(
           children: [
-            Row(
+            const Positioned(
+              right: 0,
+              top: 0,
+              child: EditorialSvgAccent(
+                assetPath: 'assets/illustrations/concentric_rings.svg',
+                width: 44,
+                height: 44,
+                opacity: 0.35,
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
-                  Icons.bolt_rounded,
-                  color: theme.colorScheme.primary,
-                  size: 20,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Hipercorrección Activada (Confianza Alta)',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: theme.colorScheme.error,
-                      fontWeight: FontWeight.w700,
+                Row(
+                  children: [
+                    const EditorialSvgAccent(
+                      assetPath: 'assets/illustrations/starburst_4pt.svg',
+                      width: 18,
+                      height: 18,
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'HIPERCORRECCIÓN ACTIVADA (CONFIANZA ALTA)',
+                        style: AppTheme.labelMeta(context, color: k.danger)
+                            .copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
                 ),
+                const SizedBox(height: 8),
+                Text(
+                  'El sistema compilará una tarjeta contraejemplo enfocada en el caso límite que rompió la hipótesis.',
+                  style: textTheme.bodyMedium?.copyWith(color: k.inkPrimary),
+                ),
+                if (widget.detectedErrors.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    widget.detectedErrors.first,
+                    style: textTheme.titleSmall?.copyWith(color: k.inkPrimary),
+                  ),
+                  const SizedBox(height: 4),
+                  const AnimatedHandUnderline(width: 190, height: 12),
+                ],
               ],
             ),
-            const SizedBox(height: 6),
-            Text(
-              'El sistema compilará una tarjeta contraejemplo enfocada en el caso límite que rompió la hipótesis.',
-              style: theme.textTheme.bodySmall,
-            ),
-            if (detectedErrors.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.only(bottom: 3),
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      color: theme.colorScheme.primary,
-                      width: 2.2,
-                    ),
-                  ),
-                ),
-                child: Text(
-                  detectedErrors.first,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
           ],
         ),
       ),

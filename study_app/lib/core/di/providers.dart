@@ -128,6 +128,11 @@ Future<FetchCardsResult> libraryCards(Ref ref) {
   return ref.watch(backendRepositoryProvider).fetchAllCards();
 }
 
+@riverpod
+Future<FetchCardsResult> dueCardsPreview(Ref ref) {
+  return ref.watch(backendRepositoryProvider).fetchDueCards();
+}
+
 Future<BackendConfig> loadInitialBackendConfig(
   SharedPreferences prefs,
   TokenStore tokenStore,

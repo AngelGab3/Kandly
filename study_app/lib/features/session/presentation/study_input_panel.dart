@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/di/providers.dart';
+import '../../../core/theme/kandly_theme.dart';
 import '../../scratchpad/presentation/math_scratchpad.dart';
+import 'study_voice_text_card.dart';
 
 class StudyInputPanel extends ConsumerStatefulWidget {
   const StudyInputPanel({
@@ -44,7 +46,7 @@ class _StudyInputPanelState extends ConsumerState<StudyInputPanel> {
   bool _pushToTalkHold = false;
   Uint8List? _recordedBytes;
   String? _recordedMime;
-  int _mobileTabIndex = 0; // 0: Texto/Voz, 1: Pizarrón
+  int _mobileTabIndex = 0;
   int _elapsedSeconds = 0;
   Timer? _recordTimer;
 
@@ -79,9 +81,7 @@ class _StudyInputPanelState extends ConsumerState<StudyInputPanel> {
         _elapsedSeconds = 0;
       });
       _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (mounted && _recording) {
-          setState(() => _elapsedSeconds++);
-        }
+        if (mounted && _recording) setState(() => _elapsedSeconds++);
       });
     } catch (e) {
       widget.onError('No se pudo activar el micrófono: $e');
@@ -102,77 +102,24 @@ class _StudyInputPanelState extends ConsumerState<StudyInputPanel> {
     });
   }
 
-  Widget _buildVoiceAndTextCard(ThemeData theme) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '2. Tu Explicación (Voz, Texto o Trazos)',
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: theme.colorScheme.secondary,
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: widget.textController,
-              minLines: 3,
-              maxLines: 6,
-              decoration: const InputDecoration(
-                hintText: 'Explica la definición o idea con tus palabras (español o inglés)...',
-              ),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                GestureDetector(
-                  onLongPressStart: (_) => _startRec(viaHold: true),
-                  onLongPressEnd: (_) {
-                    if (_pushToTalkHold) _stopRec();
-                  },
-                  child: Semantics(
-                    button: true,
-                    label: _recording
-                        ? 'Detener grabación de voz'
-                        : 'Grabar voz (toque o mantener pulsado)',
-                    child: OutlinedButton.icon(
-                      onPressed: () =>
-                          _recording ? _stopRec() : _startRec(viaHold: false),
-                      icon: Icon(_recording ? Icons.stop_circle : Icons.mic),
-                      label: Text(
-                        _recording
-                            ? 'Detener (${_elapsedSeconds}s)'
-                            : 'Mantén o toca para hablar',
-                      ),
-                    ),
-                  ),
-                ),
-                if (_recordedBytes != null && !_recording)
-                  Chip(
-                    label: Text(
-                      'Audio listo (${(_recordedBytes!.lengthInBytes / 1024).round()} KB)',
-                    ),
-                    onDeleted: () => setState(() {
-                      _recordedBytes = null;
-                      _recordedMime = null;
-                    }),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final k = context.kandly;
+    final voiceCard = StudyVoiceAndTextCard(
+      textController: widget.textController,
+      recording: _recording,
+      pushToTalkHold: _pushToTalkHold,
+      elapsedSeconds: _elapsedSeconds,
+      recordedBytes: _recordedBytes,
+      onStartHold: () => _startRec(viaHold: true),
+      onEndHold: _stopRec,
+      onToggleTap: () => _recording ? _stopRec() : _startRec(viaHold: false),
+      onClearAudio: () => setState(() {
+        _recordedBytes = null;
+        _recordedMime = null;
+      }),
+    );
+
     final scratchpad = MathScratchpad(
       key: widget.scratchpadKey,
       latexController: widget.latexController,
@@ -193,22 +140,25 @@ class _StudyInputPanelState extends ConsumerState<StudyInputPanel> {
             onSelectionChanged: (s) => setState(() => _mobileTabIndex = s.first),
           ),
           const SizedBox(height: 12),
-          if (_mobileTabIndex == 0) _buildVoiceAndTextCard(theme) else scratchpad,
+          if (_mobileTabIndex == 0) voiceCard else scratchpad,
         ] else ...[
-          _buildVoiceAndTextCard(theme),
-          const SizedBox(height: 14),
+          voiceCard,
+          const SizedBox(height: 16),
           scratchpad,
         ],
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         FilledButton.icon(
           onPressed: widget.hasConfidence && !widget.submitting
               ? () => widget.onSubmit(_recordedBytes, _recordedMime)
               : null,
           icon: widget.submitting
-              ? const SizedBox(
+              ? SizedBox(
                   width: 16,
                   height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2.2),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    color: k.onAccent,
+                  ),
                 )
               : const Icon(Icons.send_rounded),
           label: Text(

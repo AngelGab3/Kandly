@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/kandly_theme.dart';
+import '../../../core/widgets/editorial_card.dart';
 import '../../review/presentation/confidence_stamp_bar.dart';
 import '../../review/presentation/formal_synthesis_card.dart';
 import '../../review/presentation/fsrs_rating_bar.dart';
@@ -32,16 +35,18 @@ class SessionResponsiveBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final k = context.kandly;
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 1024;
+        final compact = constraints.maxWidth < 680;
         final leftPane = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ConceptPromptCard(card: card),
             if (state.isCardCompleted) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: 20),
               FormalSynthesisCard(
                 card: card,
                 synthesisOverride: state.evaluation?.formalSynthesisLatex,
@@ -58,29 +63,26 @@ class SessionResponsiveBody extends StatelessWidget {
               enabled: !state.isCardCompleted,
               onSelect: controller.selectConfidence,
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             if (state.isWaitingFollowup) ...[
-              Card(
-                color: theme.colorScheme.secondaryContainer,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Repregunta Socrática (Intento 2 de 2)',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          color: theme.colorScheme.secondary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      MathMarkdownText(state.evaluation!.socraticQuestion!),
-                    ],
-                  ),
+              EditorialCard(
+                radius: 22,
+                padding: const EdgeInsets.all(20),
+                backgroundColor: k.butterSurface,
+                borderColor: k.secondary.withValues(alpha: 0.35),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'REPREGUNTA SOCRÁTICA (INTENTO 2 DE 2)',
+                      style: AppTheme.labelMeta(context, color: k.secondary),
+                    ),
+                    const SizedBox(height: 10),
+                    MathMarkdownText(state.evaluation!.socraticQuestion!),
+                  ],
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
             ],
             if (!state.isCardCompleted)
               StudyInputPanel(
@@ -92,7 +94,7 @@ class SessionResponsiveBody extends StatelessWidget {
                 hasConfidence: state.confidence != null,
                 submitting: state.submitting,
                 attemptCount: state.attemptCount,
-                isCompact: constraints.maxWidth < 680,
+                isCompact: compact,
                 onSubmit: (audioBytes, mime) => controller.submitAnswer(
                   studentText: textController.text,
                   scratchpadLatex: latexController.text,
@@ -109,7 +111,7 @@ class SessionResponsiveBody extends StatelessWidget {
               const SizedBox(height: 12),
               Text(
                 state.errorMsg!,
-                style: TextStyle(color: theme.colorScheme.error),
+                style: TextStyle(color: k.danger),
               ),
             ],
             if (state.isCardCompleted) ...[
@@ -117,13 +119,13 @@ class SessionResponsiveBody extends StatelessWidget {
                 HypercorrectionBanner(
                   detectedErrors: state.evaluation!.detectedErrors,
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 16),
               ],
               RubricBreakdownCard(
                 evaluation: state.evaluation!,
                 card: card,
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
               FsrsRatingBar(
                 suggestedRating: state.evaluation!.suggestedRating,
                 selectedRating: state.selectedRating,
