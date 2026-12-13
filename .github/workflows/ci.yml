@@ -1,0 +1,64 @@
+name: Kandly CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  python:
+    name: Studio Worker (Python · Ruff · Mypy · Pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: studio_worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Ruff lint
+        run: uv run ruff check .
+      - name: Mypy strict
+        run: uv run mypy --strict .
+      - name: Pytest with coverage
+        env:
+          PYTHONPATH: ..
+        run: uv run pytest tests --cov=. --cov-report=term-missing
+
+  supabase:
+    name: Supabase Edge Functions (Deno · Zod · FSRS Parity)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Typecheck Edge Functions & tests
+        run: deno check supabase/functions/**/*.ts
+      - name: Run Deno unit & FSRS parity tests
+        run: deno test --allow-read supabase/functions/tests/
+
+  flutter:
+    name: Kandly App (Flutter · Analyze · Goldens · E2E · Web Build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: study_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Install packages
+        run: flutter pub get
+      - name: Verify generated files & analyze
+        run: flutter analyze
+      - name: Run unit, golden & E2E tests
+        run: flutter test
+      - name: Build release Web PWA
+        run: flutter build web --release

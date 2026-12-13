@@ -236,7 +236,7 @@ flowchart TB
 
 > **Nota de despliegue:** Todo el esquema está diseñado en SQL estándar compatible con Supabase CLI (`supabase db push`) o ejecución directa en el SQL Editor del proyecto, sin depender de integraciones de terceros.
 
-### 7.1 Esquema PostgreSQL (`supabase/migrations/0001_initial_schema.sql`)
+### 7.1 Esquema PostgreSQL (`supabase/migrations/20261209000001_initial_kandly_schema.sql` y `20261212000002_harden_rls_indexes_constraints.sql`)
 
 ```sql
 -- Extensiones requeridas
@@ -403,34 +403,39 @@ create policy "owner_all_stroke_documents" on public.stroke_documents for all us
 }
 ```
 
-### 7.3 Caché Offline en Flutter (`drift` SQLite)
-La app mantiene un espejo local de `cards`, `fsrs_states`, `review_logs` pendientes de subir y los bytes `.svg` descargados. Si el usuario repasa sin conexión, los logs de repaso se guardan en una tabla `pending_sync_queue` y se sincronizan automáticamente al recuperar red.
+### 7.3 Caché Offline en Flutter (`drift` SQLite/IndexedDB + `GraphicCacheStore`)
+La app mantiene un espejo local en `drift` (`AppDatabase`, respaldado por SQLite en nativo y IndexedDB + `sqlite3.wasm` en Web/PWA) para `cached_cards` y `pending_sync_queue`. Los diagramas `.svg` y `.png` se almacenan por separado en `GraphicCacheStore` (Web Browser Cache Storage API o disco de aplicación en nativo, migrando automáticamente entradas heredadas vía `LegacyCacheMigrator`). Si el usuario repasa sin conexión, los intentos y overrides se encolan en `pending_sync_queue` y se sincronizan con reintentos al recuperar red.
 
 ---
 
 ## 8. Diseño de la App Flutter (`study_app`) y Puente Evolutivo Apple Pencil
 
-### 8.1 Plataformas y Librerías Clave
-- **Plataformas objetivo MVP:** iPadOS (principal), macOS (escritorio) e iOS (repaso móvil por audio).
+### 8.1 Plataformas, Arquitectura y Librerías Clave
+- **Plataformas objetivo MVP:** Web/PWA en Safari iPadOS (principal), macOS (escritorio) e iOS.
+- **Arquitectura *feature-first*:** `lib/core/{theme,router,di,errors,platform,storage,utils,widgets}` y `lib/features/{home,session,review,scratchpad,library,settings}/{data,domain,presentation}` bajo una única interfaz `BackendRepository` (`OfflineFirstBackendRepository` componiendo `LocalMirrorClient` y `SupabaseCloudClient`).
 - **Paquetes principales:**
-  - `supabase_flutter` (Auth + Postgres + Storage + Edge Functions)
-  - `drift` + `sqlite3_flutter_libs` (caché offline-first)
+  - `flutter_riverpod` + `riverpod_annotation` y `freezed_annotation` + `json_serializable` (gestión de estado reactiva y DTOs inmutables validados contra `studio_worker/openapi.json`)
+  - `go_router` (rutas tipadas `/`, `/session`, `/session/summary`, `/library`, `/settings`)
+  - `http` + `flutter_secure_storage` (cliente HTTP unificado hacia Supabase REST/Edge Functions y FastAPI local, con sesión en Keychain/Web Crypto)
+  - `drift` + `drift_flutter` + `sqlite3_flutter_libs` (caché offline-first real)
   - `flutter_math_fork` (renderizado nativo rápido de ecuaciones LaTeX sin WebView)
-  - `flutter_svg` + `InteractiveViewer` (gráficos vectoriales TikZ/Matplotlib con zoom fluido)
-  - `record` (grabación de audio AAC/WAV ligera para *push-to-talk*)
-  - `flutter_local_notifications` (recordatorio diario a la hora configurada, sin requerir certificado APNs de \$99/año)
+  - `flutter_svg` + `InteractiveViewer` (gráficos vectoriales TikZ/Matplotlib con zoom fluido e ilustraciones propias)
+  - `record` (grabación de audio para *push-to-talk* multiplataforma)
+  - `flutter_local_notifications` (recordatorio diario nativo en macOS/iOS/iPadOS; en Web/PWA el envío matutino se apoya explícitamente en correo Resend + `launchd`)
+  - `flutter_animate` (transiciones editoriales `180–320 ms` respetando `disableAnimationsOf`)
 
 ### 8.2 Flujo de Pantalla de Estudio y Pizarrón Matemático (`MathScratchpad`)
-1. **Anverso editorial (`creambg` `#FBF8F1`):** Título disciplinar, etiqueta de materia/arquetipo, enunciado con ecuaciones LaTeX y SVG de anverso (si es `visual_prediction`).
-2. **Barra de calibración metacognitiva:** Botones obligatorios `Confianza: [ 1 · 2 · 3 ]` antes de habilitar el envío.
-3. **Entrada multimodal unificada:**
-   - **Voz (*Push-to-Talk*):** Graba la explicación conceptual.
-   - **Teclado rápido:** Para anotaciones complementarias.
-   - **Pizarrón de Respuesta (`MathScratchpad`):** En iPadOS incrusta `PKCanvasView` nativo mediante `UiKitView` (heredando latencia `<10 ms`, rechazo de palma y Apple Pencil nativo), con un *fallback* vectorial Flutter (`PointerDeviceKind.stylus`) para macOS. Tras una pausa de ~1.5 s (`debounce`), captura el trazo y llama a `pencil-to-latex` para previsualizar el LaTeX limpio editable justo encima del pizarrón antes de enviarlo al evaluador.
-4. **Reverso y Retroalimentación:** Lista visual de proposiciones cubiertas vs. omitidas, pregunta socrática única (si faltó una hipótesis), SVG completo con zoom y botones FSRS (`Again / Hard / Good / Easy`) con el sugerido resaltado en `#E65C00`.
+1. **Portada editorial (`HomeScreen` bento):** Papel Claro (`#FBF8F1`) o Tinta Oscura (`#141210`) con textura sutil de papel, tipografía `Fraunces`/`Inter`/`JetBrains Mono`, tira KPI con filetes de `1 px`, próximo concepto destacado, calibración metacognitiva y mapa de materias.
+2. **Anverso disciplinar (`ConceptPromptCard`):** Título disciplinar, píldora de materia y arquetipo legible, enunciado con ecuaciones LaTeX y diagrama interactivo TikZ/Matplotlib.
+3. **Barra de calibración metacognitiva (`ConfidenceStampBar`):** Sellos táctiles `Confianza: [ 1 · 2 · 3 ]` (también con atajos `1`/`2`/`3` cuando no hay edición de texto) obligatorios antes de habilitar el envío.
+4. **Entrada multimodal unificada:**
+   - **Voz (*Push-to-Talk*):** Graba la explicación conceptual por pulsación o toque.
+   - **Teclado rápido:** Para anotaciones complementarias (`Cmd/Ctrl+Enter` envía la evaluación).
+   - **Pizarrón de Respuesta (`MathScratchpad`):** Captura trazos vectoriales con soporte de presión y filtro "Solo Apple Pencil" (`PointerDeviceKind.stylus`), con paleta alineada al tema (`tinta`, `navy`, `naranja`) y conversión *debounce* (~1.6 s) a PNG → `pencil-to-latex` para previsualizar el LaTeX editable.
+5. **Reverso, Hipercorrección y FSRS:** Subrayado naranja animado (`HypercorrectionBanner`) cuando falla con Confianza = 3, desglose proposición por proposición (`RubricBreakdownCard`), Síntesis Formal con transición de página y barra FSRS (`Again / Hard / Good / Easy`).
 
 ### 8.3 Ruta hacia Fase 2 (Cuaderno Propio tipo CollaNote)
-Gracias a la tabla `stroke_documents` y al widget `MathScratchpad`, evolucionar hacia un cuaderno propio multipágina con transcripción en vivo a LaTeX en Fase 2 solo requiere añadir paginación vertical sobre `PKCanvasView` y sincronizar cada página como `kind = 'live_notebook_page'`, reutilizando intacto el endpoint `pencil-to-latex` y el pipeline nocturno de `studio_worker`.
+Gracias al modelo `stroke_documents` y al widget `MathScratchpad`, evolucionar hacia un cuaderno propio multipágina con transcripción en vivo a LaTeX en Fase 2 solo requiere añadir paginación vertical sobre trazos vectoriales y sincronizar cada página como `kind = 'live_notebook_page'`, reutilizando intacto el endpoint `pencil-to-latex` y el pipeline nocturno de `studio_worker`.
 
 ---
 
@@ -440,27 +445,31 @@ Gracias a la tabla `stroke_documents` y al widget `MathScratchpad`, evolucionar 
 
 ```text
 My_notes/
+├── .github/workflows/ci.yml    # CI GitHub Actions (Python, Deno y Flutter)
 ├── ARCHITECTURE_SPEC.md
+├── DESIGN_SYSTEM.md            # Sistema editorial Papel/Tinta, tipografía OFL y WCAG AA
 ├── config.yaml                 # Exclusiones CollaNote, hora de correo, presupuesto diario (8-12)
 ├── models.yaml                 # Enrutamiento de modelos (Gemini, Groq, NVIDIA NIM, fallback local)
+├── shared/
+│   └── fsrs_parity_vectors.json# Vectores compartidos Python <-> TypeScript FSRS
 ├── core_styles/
-│   ├── study_graphics.sty      # Macros y paleta Geometry_and_Physics para TikZ standalone
-│   └── lab_style.py            # Estilo Matplotlib editorial (#FBF8F1, #E65C00, #1B365D)
+│   ├── study_graphics.sty      # Macros y paleta Paper/Pastel/Ink para TikZ standalone
+│   └── lab_style.py            # Estilo Matplotlib editorial (modos paper/ink)
 ├── inbox_pdfs/                 # PDFs manuales complementarios (ej. articulos o libros)
 ├── vault/                      # Espejo local inmortal (.md, .tex, .py, .svg, exports .apkg)
-├── studio_worker/              # Worker Python en Mac
+├── studio_worker/              # Worker Python en Mac (uv + ruff + mypy --strict + pytest)
 │   ├── pyproject.toml
-│   ├── ingest/                 # Lector .cnote/.cpage, PDFs y rasterizador 300 DPI
-│   ├── agents/                 # ModelRouter, extractor conceptual, autor TikZ/Python, auditor VLM
-│   ├── graphics/               # Orquestador pdflatex + dvisvgm / matplotlib
-│   ├── sync/                   # Cliente Supabase + Resend correo matutino
-│   └── scripts/                # Plist launchd macOS (corrida nocturna + catch-up al despertar)
+│   ├── openapi.json            # Contrato OpenAPI tipado generado desde FastAPI
+│   ├── domain/                 # Entidades puras, FSRS v5 y esquemas Pydantic v2
+│   ├── adapters/               # ModelRouter, .cnote/PDF reader, SQLite, Supabase, Resend Digest, VLM/TikZ
+│   ├── services/               # Pipeline reanudable, evaluador socrático, pencil e hipercorrección
+│   ├── entrypoints/            # FastAPI (api.py), Typer CLI (cli.py) y runner diario (daily_run.py)
+│   ├── scripts/                # Plists launchd macOS + migrate_vault.py reversible
+│   └── tests/                  # Suite pytest (dominio, contrato API, FSRS paridad, sandbox y pipeline)
 ├── supabase/
-│   ├── migrations/             # SQL Postgres + pgvector + FSRS v5 + RLS
-│   └── functions/
-│       ├── evaluate-answer/    # Whisper Groq + evaluacion contra atomic_rubric + FSRS
-│       └── pencil-to-latex/    # Vision Flash -> LaTeX limpio desde MathScratchpad
-└── study_app/                  # Aplicacion Flutter (iPadOS, macOS, iOS)
+│   ├── migrations/             # 20261209000001_initial_kandly_schema.sql + 20261212000002_harden_rls...
+│   └── functions/              # evaluate-answer, pencil-to-latex, _shared/{fsrs,schemas,cors,json_repair}.ts + tests Deno
+└── study_app/                  # Aplicacion Flutter feature-first (Web/PWA Safari iPad, macOS, iOS)
 ```
 
 ### 9.2 Hitos Verificables del MVP (M1 – M5)

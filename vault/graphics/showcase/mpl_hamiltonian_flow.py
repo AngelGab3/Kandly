@@ -23,7 +23,6 @@ q = np.linspace(-2.4, 2.4, 15)
 p = np.linspace(-2.4, 2.4, 15)
 Q, P = np.meshgrid(q, p)
 
-# (a) Conservative Hamiltonian flow (symplectic area preserved)
 setup_2d_axes(
     ax1,
     xlim=(-2.5, 2.5),
@@ -36,7 +35,6 @@ ax1.quiver(Q, P, P, -Q, color=GRAY_MUTED, alpha=0.45, scale=28, width=0.004, zor
 theta = np.linspace(0, 2 * np.pi, 200)
 ax1.plot(1.48 * np.cos(theta), 1.48 * np.sin(theta), color=NAVY_ACC, lw=1.6, ls="--", zorder=2)
 
-# Evolve a phase-space patch counterclockwise by 1.05 rad (Liouville invariant)
 patch0 = np.array([[1.08, -0.34], [1.76, -0.34], [1.76, 0.34], [1.08, 0.34]])
 ang = 1.05
 rot = np.array([[np.cos(ang), -np.sin(ang)], [np.sin(ang), np.cos(ang)]])
@@ -67,7 +65,6 @@ ax1.text(
     zorder=6,
 )
 
-# (b) Damped dissipative flow (phase volume contracts)
 setup_2d_axes(
     ax2,
     xlim=(-2.5, 2.5),
