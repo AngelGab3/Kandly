@@ -191,7 +191,7 @@ class FakeBackendRepository implements BackendRepository {
 
 void main() {
   testWidgets(
-    'navigates Home -> Session, runs 1 socratic followup, triggers hypercorrection, and finishes cleanly to Summary',
+    'navigates Hoy -> Session 4 steps, runs 1 socratic followup, triggers hypercorrection, and finishes cleanly to Summary',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -213,65 +213,69 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Starts at Home / Hoy
-      expect(find.text('EN COLA FSRS'), findsOneWidget);
-      await tester.tap(find.text('Iniciar sesión de consolidación'));
+      // Starts at Hoy with plain Spanish CTA
+      expect(find.text('1 concepto para hoy · ~3 min'), findsOneWidget);
+      await tester.tap(find.text('Empezar repaso'));
       await tester.pumpAndSettle();
 
+      // Step 1: Question
       expect(
         find.text('Quantum State Representations and Operators'),
         findsOneWidget,
       );
-      expect(
-        find.text('Selecciona Confianza [1 · 2 · 3] para evaluar'),
-        findsOneWidget,
-      );
+      expect(find.text('Paso 1 de 4 · Pregunta'), findsOneWidget);
+      await tester.tap(find.text('Continuar'));
+      await tester.pumpAndSettle();
 
+      // Step 2: Confidence
+      expect(find.text('Paso 2 de 4 · Confianza'), findsOneWidget);
+      expect(find.text('Elige tu certeza'), findsOneWidget);
+      await tester.tap(find.text('Seguro'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Responder'));
+      await tester.pumpAndSettle();
+
+      // Step 3: Answer (Pencil default on iPad viewport; switch to Texto to type)
+      expect(find.text('Paso 3 de 4 · Responder'), findsOneWidget);
+      await tester.tap(find.text('Texto'));
+      await tester.pumpAndSettle();
       await tester.enterText(
-        find.byType(TextField).first,
+        find.byType(TextField).last,
         'Los estados puros son vectores en Hilbert.',
       );
       await tester.pump();
       expect(fake.evaluateCalls, 0);
 
-      // Select confidence 3 and submit Attempt 1
-      await tester.tap(find.text('Seguro'));
-      await tester.pump();
-      await tester.ensureVisible(find.text('Evaluar explicación'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Evaluar explicación'));
+      // Submit Attempt 1 -> Socratic followup
+      await tester.tap(find.text('Evaluar'));
       await tester.pumpAndSettle();
 
       expect(fake.evaluateCalls, 1);
-      expect(find.text('REPREGUNTA SOCRÁTICA (INTENTO 2 DE 2)'), findsOneWidget);
-
-      // Submit Attempt 2 -> completed + hypercorrection banner
-      final attempt2Btn = find.text('Enviar segundo intento');
-      await tester.ensureVisible(attempt2Btn);
-      await tester.pumpAndSettle();
-      await tester.tap(attempt2Btn);
-      await tester.pumpAndSettle();
-
-      expect(fake.evaluateCalls, 2);
-      expect(find.text('DESGLOSE DE RÚBRICA ATÓMICA'), findsOneWidget);
-      expect(find.text('SÍNTESIS FORMAL'), findsOneWidget);
       expect(
-        find.textContaining('HIPERCORRECCIÓN ACTIVADA'),
+        find.text('Profundiza un poco más (segundo intento)'),
         findsOneWidget,
       );
 
-      // Override FSRS rating -> Finish finite session to Summary
-      await tester.ensureVisible(find.text('Good'));
-      await tester.tap(find.text('Good'));
+      // Submit Attempt 2 -> Step 4 Result + Priority Review (hypercorrection)
+      await tester.tap(find.text('Enviar segundo intento'));
+      await tester.pumpAndSettle();
+
+      expect(fake.evaluateCalls, 2);
+      expect(find.text('Paso 4 de 4 · Resultado'), findsOneWidget);
+      expect(find.text('Qué cubriste'), findsOneWidget);
+      expect(find.text('Síntesis formal'), findsOneWidget);
+      expect(find.text('Revisión prioritaria'), findsOneWidget);
+
+      // Override rating -> Finish session to Summary
+      await tester.tap(find.text('Bien'));
       await tester.pumpAndSettle();
       expect(fake.overrideCalls, 1);
 
-      await tester.ensureVisible(find.text('Finalizar sesión'));
       await tester.tap(find.text('Finalizar sesión'));
       await tester.pumpAndSettle();
 
-      expect(find.text('CONSOLIDACIÓN COMPLETADA'), findsOneWidget);
-      expect(find.text('1 conceptos consolidados'), findsOneWidget);
+      expect(find.text('Sesión completada'), findsOneWidget);
+      expect(find.text('1 concepto repasado'), findsOneWidget);
     },
   );
 }

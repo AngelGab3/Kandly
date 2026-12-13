@@ -1,221 +1,210 @@
-# Kandly — Sistema de Diseño Editorial ("Aesthetic Editorial Cálido")
+# Kandly × Apple HIG — Sistema de Diseño v3
 
-**Versión:** 2.0 (Propuesta para aprobación)  
-**Dirección de arte:** Stripe Press × Are.na × Readwise Reader, anclado en la paleta editorial `Geometry_and_Physics` y la lámina de inspiración adjunta.
-
----
-
-## 1. Moodboard Descrito y Principios Editoriales
-
-### 1.1 Síntesis Visual (inspiración adjunta + identidad Kandly)
-La referencia visual aportada combina **calidez de papel artesanal**, **tipografía serif de alto contraste**, **pasteles empolvados** (melocotón suave y salvia mineral) y **ornamento geométrico-botánico de línea fina** (estrellas de 4 puntas, matrices de puntos `4×4`, anillos concéntricos, reglas de marcas verticales y divisores de `1 px`). Traducimos esa gramática al rigor científico de Física, Matemáticas y Computación:
-
-- **Papel vivo, nunca blanco clínico:** La superficie principal conserva `#FBF8F1` con un granulado de papel imperceptible (`3.5 %` de opacidad) que reduce la fatiga visual en iPad durante sesiones de 20 minutos.
-- **Titulares bicolores de revista científica:** En portadas (Home/Hoy y Morning Digest), el display serif alterna tinta profunda (`#1A1A1A`) con acento editorial (naranja `#E65C00` o salvia mineral `#4B7672`) para jerarquizar sin ruido.
-- **Tiras KPI con filetes verticales (`1 px`):** Inspiradas directamente en el bloque numérico de la lámina (`2k+ | 10+ | 8`), las métricas de estudio (racha, tarjetas pendientes FSRS, calibración metacognitiva) viven sobre una superficie cálida pastel separadas por filetes verticales tenues, nunca en tarjetas pesadas con sombras grises.
-- **Trazos coherentes con el Apple Pencil:** Todos los acentos decorativos (flechas curvas, subrayado animado de hipercorrección, estrellas de 4 puntas, círculos de énfasis) son SVGs propios en `assets/illustrations/` con grosor uniforme `1.4 px` y puntas redondeadas, sintiéndose dibujados por la misma pluma que anota en `MathScratchpad`.
-- **Copy 100 % disciplinar (regla innegociable):** Prohibidas las etiquetas escolares (*"Repaso del día"*, *"Pregunta de práctica"*, *"¡Buen trabajo!"*). Cada tarjeta y titular nombra el objeto matemático, físico o algorítmico real (*"Invariancia de la Métrica bajo Transformaciones Ortogonales"*, *"Operadores Unitarios vs. Proyecciones Ortogonales"*).
+**Versión:** 3.0 (Propuesta visual — Fase 1)  
+**Dirección de producto:** Apple Human Interface Guidelines para iPadOS (referencia: Things 3, Craft, Bear) fusionado con la identidad editorial cálida de **Kandly** (`Papel #FBF8F1` / `Tinta #141210`, acento naranja único, tipografía **Fraunces** en títulos de concepto y diagramas vectoriales TikZ/Matplotlib).  
+**Destino principal:** PWA en Safari de iPad (modo standalone, horizontal `1366×1024` y vertical), con soporte completo offline y secundario en macOS y web de escritorio.
 
 ---
 
-## 2. Sistema de Color y Tokens Semánticos (`KandlyTheme`)
+## 1. Principios de Diseño ("Kandly × Apple HIG")
 
-**Regla de arquitectura:** Ningún widget referencia colores hexadecimales, `Colors.*` ni `EditorialColors.*`. Todos los colores se consumen desde `ThemeExtension<KandlyTheme>` mediante `context.kandly`.
+1. **Nativo de iPad, alma editorial cálida:** Navegación estándar iPadOS (`NavigationSplitView` lateral de `240 pt` en ancho regular, barra inferior translúcida en ancho compacto), listas agrupadas con separadores finos, controles segmentados y jerarquía tipográfica clara en caja normal (*Sentence / Title Case*).
+2. **Un solo protagonista por pantalla:** Cada vista tiene un objetivo inmediato. En **Hoy**, el protagonista es la tarjeta de inicio con el CTA **Empezar repaso**, precedida solo por métricas discretas sin duplicaciones ni blobs decorativos.
+3. **Revelación progresiva en Sesión (4 pasos):** En lugar de apilar confianza, texto/voz, pizarrón y botón desactivado a la vez, la sesión guía paso a paso:
+   1. **Pregunta:** enunciado + gráfico (si existe), sin distracciones.
+   2. **Confianza (`1·2·3`):** control segmentado amplio + atajos `1 / 2 / 3`.
+   3. **Responder:** selector de modo (`Pencil` por defecto en iPad | `Voz` | `Texto`).
+   4. **Resultado:** revisión prioritaria (si aplica), rúbrica atómica, síntesis formal y calificación de repaso.
+   El botón principal vive **siempre fijo** en la barra inferior translúcida sin requerir scroll.
+4. **Lenguaje llano en español:** Cero jerga técnica visible en **Hoy** ni en **Sesión** (fuera *"FSRS R=0.90"*, *"EN COLA FSRS"*, *"Sesión neurocognitiva intercalada"*, *"CALIBRACIÓN METACOGNITIVA"*, *"SESION 1."*, *"TIKZ"*). Se usa español natural: *"5 conceptos para hoy · ~15 min"*, *"Revisión prioritaria"*, *"Qué cubriste"*, *"Cómo te fue"*. Los detalles técnicos (FSRS, servidor, URLs) viven únicamente en **Ajustes** o detalles avanzados.
+5. **Cero rótulos monoespaciados en MAYÚSCULAS:** `Inter` lleva toda la interfaz y los encabezados de sección. `JetBrains Mono` queda restringida exclusivamente a LaTeX crudo, código y cifras tabulares puntuales.
+6. **Un único acento de marca + semánticos limpios:** Naranja Kandly como único color de marca (incluidos los switches activos, eliminando el verde por defecto de iOS). Las materias se identifican con un **punto de color de `8 pt`**, nunca tiñendo tarjetas enteras.
 
-### 2.1 Paleta Base de Identidad (preservada intacta) + Pasteles Cálidos de Apoyo
+---
 
-| Familia | Token base | Claro ("Papel") | Oscuro ("Tinta") | Rol editorial |
+## 2. Tokens de Color y Contrastes WCAG 2.1 AA Verificados
+
+**Regla de código:** Ningún widget referencia colores hexadecimales ni `Colors.*` directamente; todo se consume mediante `context.kandly.*` (`ThemeExtension<KandlyTheme>`).
+
+### 2.1 Superficies, Materiales y Tintas
+
+| Token (`context.kandly.*`) | Claro ("Papel") | Oscuro ("Tinta") | Contraste WCAG 2.1 verificado | Rol |
 | :--- | :--- | :--- | :--- | :--- |
-| **Papel** | `creambg` | `#FBF8F1` | `#141210` | Lienzo principal de lectura y diagramas |
-| **Tinta** | `blackmain` | `#1A1A1A` | `#F3EDE2` | Tipografía principal y trazos primarios |
-| **Naranja editorial** | `orangeacc` | `#E65C00` | `#FF7A26` | Acento focal, vector principal, acción primaria, subrayado hipercorrección |
-| **Naranja suave** | `orangebg` | `#FFF4EB` | `#2B1D14` | Caja de Síntesis Formal, bloques de ecuaciones display |
-| **Navy académico** | `navyaccent` | `#1B365D` | `#8FB4E8` | Intuición geométrica, ejes secundarios, repregunta socrática |
-| **Gris cálido** | `graymuted` | `#7A746E` | `#A69E95` | Metadatos, cuadrículas tenues, leyendas auxiliares |
-| **Negro puro** | `pureblack` | `#0D0D0D` | `#FAF6EE` | Marcos de teoremas formales y máximo contraste |
-| **Melocotón** *(nuevo)* | `peachSurface` / `peachInk` | `#F7E3D4` / `#9E3C00` | `#2F1F16` / `#FFB082` | Superficie KPI editorial, Física |
-| **Salvia** *(nuevo)* | `sageSurface` / `sageAccent` | `#DCE8E3` / `#3E6E6A` | `#1A2826` / `#85B8B2` | Superficie calma, Matemáticas, estados cubiertos/éxito suave |
-| **Lavanda polvo** *(nuevo)* | `lavenderSurface` / `lavenderAccent` | `#E9E3F2` / `#5A4A78` | `#231E2D` / `#B6A6D6` | Computación, puentes semánticos (`semantic_bridge`) |
-| **Mantequilla** *(nuevo)* | `butterSurface` / `butterAccent` | `#F7ECC4` / `#8C660D` | `#2B2516` / `#E5C56B` | Interdisciplinario, pistas socráticas suaves, racha |
+| `surface` | `#FBF8F1` | `#141210` | — | Lienzo principal del `Scaffold` |
+| `surfaceRaised` | `#FFFDF9` | `#1E1B18` | — | Tarjetas, listas agrupadas, contenedor de pregunta |
+| `surfaceSecondary` *(nuevo)* | `#F4EFE4` | `#191614` | — | Fondo de sidebar `NavigationSplitView` y barras secundarias |
+| `surfaceSunken` | `#EFE9DC` | `#100E0C` | — | Campos de texto, pista de control segmentado, lienzo del pizarrón |
+| `surfaceGlass` *(nuevo)* | `#FBF8F1` @ `78%` | `#1E1B18` @ `78%` | — | Material translúcido Liquid Glass (`BackdropFilter` blur `20`) con fallback sólido a `surfaceRaised` si hay "Reducir transparencia" o alto contraste |
+| `glassBorder` *(nuevo)* | `#FFFFFF` @ `55%` | `#F3EDE2` @ `10%` | — | Filete especular de `0.5–1 px` en barras/paneles translúcidos |
+| `inkPrimary` | `#1A1816` | `#F3EDE2` | `16.69:1` (L) / `16.04:1` (D) sobre `surface`; `17.43:1` (L) / `14.71:1` (D) sobre `surfaceRaised`; `15.44:1` (L) / `15.45:1` (D) sobre `surfaceSecondary` | Títulos, enunciados, síntesis, texto principal |
+| `inkSecondary` | `#544E47` | `#BEB5AA` | `7.74:1` (L) / `9.24:1` (D) sobre `surface`; `8.08:1` (L) / `8.47:1` (D) sobre `surfaceRaised`; `7.16:1` (L) / `8.90:1` (D) sobre `surfaceSecondary` | Subtítulos, descripciones, texto de apoyo |
+| `inkMuted` | `#6D665E` | `#999086` | `5.33:1` (L) / `5.95:1` (D) sobre `surface`; `5.57:1` (L) / `5.46:1` (D) sobre `surfaceRaised`; `4.68:1` (L) / `6.13:1` (D) sobre `surfaceSunken` | Notas al pie, fechas, iconos inactivos, placeholders |
+| `borderSubtle` | `#1A1816` @ `9%` | `#F3EDE2` @ `10%` | — | Separadores finos `0.5–1 px` y bordes de tarjeta |
+| `borderStrong` | `#1A1816` @ `20%` | `#F3EDE2` @ `22%` | — | Contornos enfocados o estados activos |
+| `shadowTint` | `#3A2818` @ `7%` | `#000000` @ `32%` | — | Sombra cálida difusa en protagonista y barras flotantes |
+| `grainOpacity` | `0.025` | `0.035` | — | Textura de papel imperceptible sobre `surface` |
 
-### 2.2 Contrato `KandlyTheme` (`ThemeExtension`) y Verificación WCAG AA (cálculo exacto WCAG 2.1)
+### 2.2 Acento Único de Marca y Estados Semánticos
 
-| Token semántico (`context.kandly.*`) | Light (`Papel`) | Dark (`Tinta`) | Contraste AA verificado | Uso |
+| Token | Claro | Oscuro | Contraste WCAG 2.1 verificado | Uso |
 | :--- | :--- | :--- | :--- | :--- |
-| `surface` | `#FBF8F1` | `#141210` | — | Fondo de `Scaffold` |
-| `surfaceRaised` | `#FFFDF9` | `#1D1A17` | — | Tarjetas principales y paneles |
-| `surfaceSunken` | `#F3EDE1` | `#0E0C0B` | — | Campos de texto, canvas del pizarrón, áreas hundidas |
-| `surfaceTinted` | `#F7E3D4` | `#281D16` | — | Tira KPI editorial (bento superior) |
-| `inkPrimary` | `#1A1A1A` | `#F3EDE2` | `16.41:1` (L) / `16.04:1` (D) sobre `surface`; `14.00:1` (L) sobre `surfaceTinted` | Titulares, cuerpo, ecuaciones principales |
-| `inkSecondary` | `#4A443E` | `#C7BEB4` | `9.05:1` (L) / `10.19:1` (D) sobre `surface` | Subtítulos, descripciones de rúbrica |
-| `inkMuted` | `#6B655F` | `#9E968D` | `5.42:1` (L) / `6.41:1` (D) sobre `surface`; `4.63:1` (L) / `5.64:1` (D) sobre `surfaceTinted` | Metadatos (`>= 4.5:1`; ajustado desde `#7A746E` [`4.35:1`] para cumplir AA estricto en texto pequeño, reservando `#7A746E` para líneas/cuadrículas) |
-| `accent` | `#E65C00` | `#FF7A26` | `3.36:1` (L) / `7.18:1` (D) sobre `surface` | Identidad editorial: divisores, iconos, trazos de gráficos, subrayado hipercorrección y display grande (`>= 3.0:1`); **nunca** texto pequeño sobre claro ni relleno con texto blanco (`3.56:1`) |
-| `accentCta` | `#BD4B00` | `#FF7A26` | `5.04:1` (L con `onAccent`) / `7.18:1` (D con `onAccent`) | Relleno de botones primarios pill y sellos activos (`>= 4.5:1` en todos los tamaños de texto) |
-| `onAccent` | `#FFFFFF` | `#141210` | `5.04:1` (L sobre `accentCta`) / `7.18:1` (D sobre `accentCta`) | Texto e iconos sobre botones primarios (en Oscuro **siempre** tinta `#141210`, jamás `#FFFFFF` [`2.60:1`]) |
-| `accentInk` | `#BD4B00` | `#FF9652` | `4.75:1` (L sobre `surface`, `4.65:1` sobre `accentSoft`) / `8.66:1` (D sobre `surface`) | Texto pequeño, enlaces y etiquetas en acento naranja |
-| `accentSoft` | `#FFF4EB` | `#2B1D14` | — | Fondo de Síntesis Formal y display math |
-| `secondary` | `#1B365D` | `#8FB4E8` | `11.43:1` (L) / `8.78:1` (D) sobre `surface` | Encabezados socráticos, botones secundarios |
-| `onSecondary` | `#FFFFFF` | `#141210` | `12.12:1` (L sobre `secondary`) / `8.78:1` (D sobre `secondary`) | Texto sobre relleno `secondary` |
-| `borderSubtle` | `#1A1A1A` @ `10%` | `#F3EDE2` @ `12%` | — | Bordes `1 px` de tarjetas y hairlines |
-| `borderStrong` | `#1A1A1A` @ `22%` | `#F3EDE2` @ `24%` | — | Contornos de sellos e inputs enfocados |
-| `shadowTint` | `#3A2818` @ `8%` | `#000000` @ `35%` | — | Sombras difusas cálidas (jamás gris neutro) |
-| `success` / `successSoft` | `#276348` / `#DCE8E3` | `#74C69D` / `#182921` | `6.68:1` (L) / `9.17:1` (D) sobre `surface`; `5.63:1` (L) / `7.48:1` (D) sobre `Soft` | Proposición cubierta en rúbrica |
-| `warning` / `warningSoft` | `#8C6208` / `#F7ECC4` | `#E5C56B` / `#2B2516` | `5.12:1` (L) / `11.15:1` (D) sobre `surface`; `4.59:1` (L) / `9.09:1` (D) sobre `Soft` | Proposición parcial / calibración pendiente |
-| `danger` / `dangerSoft` | `#A6241C` / `#FCE6E3` | `#F28B82` / `#331917` | `6.85:1` (L) / `7.82:1` (D) sobre `surface`; `6.08:1` (L) / `6.80:1` (D) sobre `Soft` | Proposición omitida / alerta de hipercorrección |
+| `accent` | `#E65C00` | `#FF7A26` | `3.36:1` (L, UI >= 3:1) / `7.18:1` (D) sobre `surface` | Barras de progreso, trazos, subrayado de hipercorrección, gráficos (nunca texto pequeño sobre claro) |
+| `accentCta` | `#C44D00` | `#FF7A26` | `4.76:1` (L con `onAccent`) / `7.18:1` (D con `onAccent`); `4.49:1` (L sobre `surface`) | Botones primarios cápsula, switches activos (`KandlySwitch`), paso/estado seleccionado fuerte |
+| `onAccent` | `#FFFFFF` | `#141210` | `4.76:1` (L sobre `accentCta`) / `7.18:1` (D sobre `accentCta`) | Texto e iconos sobre `accentCta` |
+| `accentInk` | `#B84700` | `#FF944D` | `5.03:1` (L sobre `surface`), `5.25:1` (L sobre `surfaceRaised`), `4.69:1` (L sobre `accentSoft`); `8.54:1` (D sobre `surface`), `7.45:1` (D sobre `accentSoft`) | Enlaces, ítems activos en sidebar/tab bar, etiquetas interactivas |
+| `accentSoft` | `#FCEEE3` | `#2B1D13` | — | Selección sutil en sidebar, lavado cálido en Síntesis Formal |
+| `success` / `successSoft` | `#1F6B48` / `#E6F2EC` | `#5CC48E` / `#162820` | `6.08:1` (L sobre `surface`), `5.62:1` (L sobre `Soft`); `8.67:1` (D), `7.17:1` (D sobre `Soft`) | Proposición cubierta, conexión verificada |
+| `warning` / `warningSoft` | `#8A5A00` / `#F9F0D6` | `#E8BF5A` / `#2A2313` | `5.59:1` (L sobre `surface`), `5.21:1` (L sobre `Soft`); `10.71:1` (D), `8.92:1` (D sobre `Soft`) | Proposición parcial, estado offline o cola pendiente |
+| `danger` / `dangerSoft` | `#B42318` / `#FDECEB` | `#F47E75` / `#301816` | `6.20:1` (L sobre `surface`), `5.75:1` (L sobre `Soft`); `7.20:1` (D), `6.38:1` (D sobre `Soft`) | Proposición omitida, errores, aviso de Revisión prioritaria |
 
-### 2.3 Tokens por Materia (`context.kandly.subject`)
+### 2.3 Indicadores de Materia (solo punto de `8 pt`, sin fondos tintados)
 
-| Materia | `bg` (Claro / Oscuro) | `fg` (Claro / Oscuro) | Contraste `fg/bg` (L / D) | `dot` / `border` | Motivo editorial |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `subject.physics` | `#F7E3D4` / `#2F1F16` | `#9E3C00` / `#FFB082` | `5.45:1` / `8.87:1` | `#E65C00` | Melocotón / Naranja cálido |
-| `subject.mathematics` | `#DCE8E3` / `#1A2826` | `#1B365D` / `#85B8B2` | `9.64:1` / `6.90:1` | `#3E6E6A` | Salvia / Azul marino |
-| `subject.computerScience` | `#E9E3F2` / `#231E2D` | `#4E3E6B` / `#C4B5E3` | `7.52:1` / `8.54:1` | `#6B5B8A` | Lavanda polvo |
-| `subject.interdisciplinary` | `#F7ECC4` / `#2B2516` | `#735208` / `#E5C56B` | `6.04:1` / `9.09:1` | `#B08418` | Mantequilla editorial |
-
----
-
-## 3. Tipografía Empaquetada (`assets/fonts/`)
-
-Todas las fuentes son **SIL Open Font License (OFL)** y se empaquetan localmente en `study_app/assets/fonts/` para garantizar renderizado idéntico en Web CanvasKit, Safari iPad, macOS e iOS incluso **100 % offline**.
-
-| Rol | Familia | Pesos empaquetados | Uso |
+| Materia | `dot` (Claro / Oscuro) | Contraste `dot` sobre `surfaceRaised` | Rol |
 | :--- | :--- | :--- | :--- |
-| **Display Editorial** | **Fraunces** (Optical Size Soft) | Regular `400`, Medium `500`, SemiBold `600`, Bold `700`, Italic `400i` | Titulares de conceptos, nombre de app, encabezados de Home/Digest, cifras KPI |
-| **UI & Lectura** | **Inter** | Regular `400`, Medium `500`, SemiBold `600`, Bold `700` | Prosa de enunciados, rúbricas, botones, navegación, formularios |
-| **Metadatos & Código** | **JetBrains Mono** | Regular `400`, Medium `500`, SemiBold `600` | Fechas/intervalos FSRS, porcentajes tabulares, editor LaTeX, etiquetas de arquetipo |
+| `subject.physics` | `#D95B16` / `#FF8A42` | `3.79:1` (L, UI >= 3:1) / `7.32:1` (D) | Punto indicador en Física (el texto va en `inkSecondary`/`inkPrimary`) |
+| `subject.mathematics` | `#2B6E68` / `#6FC2B8` | `5.85:1` (L) / `8.23:1` (D) | Punto indicador en Matemáticas |
+| `subject.computerScience` | `#5E4FA2` / `#B2A4E6` | `6.63:1` (L) / `7.63:1` (D) | Punto indicador en Computación |
+| `subject.interdisciplinary` | `#966D14` / `#E5C366` | `4.60:1` (L) / `10.06:1` (D) | Punto indicador en Interdisciplinario |
 
-*¿Por qué Fraunces frente a Instrument Serif?* Instrument Serif solo distribuye peso `400`, lo que limita la jerarquía entre titular hero, título de tarjeta y subtítulo de rúbrica. Fraunces aporta carácter editorial Stripe Press, óptica expresiva en tamaños grandes, pesos `400–700` e itálica verdadera.
-
-### Escala Modular (`1.25` — Major Third, base `16 px`)
-
-| Token `TextStyle` | Familia | Tamaño | Peso | Line Height | Tracking (`letterSpacing`) | Uso |
-| :--- | :--- | ---: | ---: | ---: | ---: | :--- |
-| `displayHero` | Fraunces | `49 px` | `600` | `1.08` | `-1.5 px` (`-0.03em`) | Portada Home (iPad/Desktop) |
-| `displayLarge` | Fraunces | `39 px` | `600` | `1.12` | `-1.0 px` (`-0.025em`) | Título principal móvil / Resumen de sesión |
-| `headlineLarge` | Fraunces | `31 px` | `600` | `1.18` | `-0.6 px` (`-0.02em`) | Título disciplinar de la tarjeta activa |
-| `headlineMedium` | Fraunces | `25 px` | `600` | `1.22` | `-0.3 px` (`-0.012em`) | Encabezados de sección (Síntesis Formal, Biblioteca) |
-| `titleLarge` | Fraunces | `20 px` | `600` | `1.28` | `-0.1 px` | Títulos de tarjetas bento y diálogos |
-| `bodyLarge` | Inter | `16 px` | `400` | `1.60` | `0.0 px` | Enunciado de tarjeta, explicación, síntesis formal |
-| `bodyMedium` | Inter | `14 px` | `400` | `1.52` | `0.0 px` | Proposiciones de rúbrica, texto secundario |
-| `labelMeta` | JetBrains Mono | `12 px` | `500` | `1.35` | `+0.6 px` (`+0.05em`) | Materia, arquetipo, idioma, intervalos FSRS (`tabularFigures`) |
-| `microMeta` | JetBrains Mono | `11 px` | `600` | `1.30` | `+0.9 px` (`+0.08em`) | Badges de motor gráfico (`TIKZ` / `MPL`), códigos |
+*(Nota de compatibilidad: `secondary` `#1B365D` / `#8FB4E8` y `sageSurface` / `lavenderSurface` / `butterSurface` se conservan en `KandlyTheme` únicamente para tinta azul del pizarrón y compatibilidad de API; no se usan como acentos ni fondos de tarjeta en la UI.)*
 
 ---
 
-## 4. Textura, Forma, Elevación e Ilustraciones Propias
+## 3. Tipografía Estilo Apple HIG (Empaquetada OFL, 100 % Offline)
 
-### 4.1 Textura de Papel Sutil
-- Asset `assets/textures/paper_grain_128.png`: ruido monocromático tileable `128×128 px` sin costuras.
-- Aplicado como capa `IgnorePointer` sobre el fondo del `Scaffold` mediante `DecorationImage(repeat: ImageRepeat.repeat, opacity: 0.035)` en modo claro (`0.045` en modo oscuro tinta). Peso `< 6 KB`, rendimiento 60 fps en Safari iPad Web.
+No se empaqueta ni se depende de SF Pro (prohibido por licencia en Flutter Web/CanvasKit). Todas las fuentes están bajo **SIL OFL** en `study_app/assets/fonts/`:
 
-### 4.2 Geometría de Superficies y Sombras Cálidas
-- **Radios:**
-  - Tarjeta estándar: `24 px` (`BorderRadius.circular(24)`).
-  - Tarjeta compacta / móvil / cajas internas (display math, síntesis): `20 px`.
-  - Tarjeta hero / bento destacado: `28 px`.
-  - Botones primarios y secundarios: `999 px` (píldora editorial, como el CTA de la lámina de inspiración).
-- **Bordes:** `1 px` sólido en `borderSubtle`, nunca bordes gruesos salvo estados enfocados (`1.5 px` en `accent`).
-- **Sombras difusas cálidas (2 niveles):**
-  - `elevationCard`: `BoxShadow(color: shadowTint, blurRadius: 24, offset: Offset(0, 8), spreadRadius: -4)`.
-  - `elevationFloating`: `BoxShadow(color: shadowTint, blurRadius: 36, offset: Offset(0, 14), spreadRadius: -6)`.
+- **Inter:** Equivalente geométrico-humanista de SF Pro para toda la interfaz (navegación, secciones, cuerpo, botones, controles, metadatos y pies).
+- **Fraunces:** Reservada exclusivamente para **Large Title** de portada y **Concept Title** (títulos de concepto en Hoy, Sesión, Biblioteca).
+- **JetBrains Mono:** Reservada exclusivamente para LaTeX crudo, código y cifras tabulares que exijan alineación monoespaciada. **Prohibida en encabezados de sección o rótulos en mayúsculas.**
 
-### 4.3 Catálogo de Ilustraciones SVG (`study_app/assets/illustrations/`)
-Dibujadas con trazo vectorial limpio (`stroke-width="1.4"`, `stroke-linecap="round"`), teñibles dinámicamente vía `ColorFilter`:
-
-1. `starburst_4pt.svg` — Destello geométrico de 4 puntas (acento de portada y logros).
-2. `dot_matrix_4x4.svg` — Retícula punteada decorativa de esquina (heredada de la lámina).
-3. `concentric_rings.svg` — Anillos concéntricos finos detrás de tarjetas hero / diagramas.
-4. `botanical_twig.svg` — Trazo orgánico vertical sutil para márgenes editoriales.
-5. `hand_underline_orange.svg` — Subrayado orgánico a mano alzada (referencia de trayectoria para animación de hipercorrección).
-6. `hand_arrow_curve.svg` — Flecha curva dibujada a mano conectando pregunta socrática con entrada.
-7. `hand_star_badge.svg` — Estrella manuscrita para tarjetas dominadas / precisión calibrada.
-8. `organic_blob_peach.svg` y `organic_blob_sage.svg` — Formas orgánicas suaves de fondo (`opacity 0.25–0.40`) en bento grid.
-9. `empty_desk_sketch.svg` — Ilustración de escritorio minimalista para estados vacíos (sin tarjetas pendientes o búsqueda vacía).
+| Rol Apple HIG | Token / Estilo | Familia | Tamaño | Peso | Interlineado (`height`) | Tracking | Uso |
+| :--- | :--- | :--- | ---: | ---: | ---: | ---: | :--- |
+| **Large Title** | `largeTitle` / `displayLarge` | Fraunces | `34 pt` | `600` | `1.15` | `-0.6 pt` | Título de pantalla (`Hoy`, `Biblioteca`, `Ajustes`, `Sesión completada`) |
+| **Concept Title** | `conceptTitle` / `headlineLarge` | Fraunces | `28 pt` | `600` | `1.20` | `-0.4 pt` | Título del concepto en Tarjeta de Hoy y Pantalla de Sesión |
+| **Title 2** | `title2` / `headlineMedium` | Inter | `22 pt` | `600` | `1.25` | `-0.3 pt` | Encabezados de sección o tarjetas principales |
+| **Title 3** | `title3` / `titleLarge` | Inter | `20 pt` | `600` | `1.28` | `-0.2 pt` | Subsecciones y diálogos |
+| **Headline** | `headline` / `titleMedium` | Inter | `17 pt` | `600` | `1.35` | `-0.15 pt` | Títulos de tarjetas, proposiciones clave, filas destacadas |
+| **Body** | `body` / `bodyLarge` | Inter | `17 pt` | `400` | `1.55` | `0.0 pt` | Enunciados, síntesis formal, explicación del estudiante |
+| **Callout** | `callout` | Inter | `16 pt` | `400` | `1.45` | `0.0 pt` | Resúmenes y tarjetas secundarias |
+| **Subheadline** | `subheadline` / `bodyMedium` | Inter | `15 pt` | `500` | `1.40` | `0.0 pt` | Etiquetas de fila, botones secundarios, controles segmentados |
+| **Footnote** | `footnote` / `bodySmall` | Inter | `13 pt` | `400` | `1.38` | `0.0 pt` | Fechas, duración estimada, atajos, notas de rúbrica |
+| **Caption** | `caption` / `labelSmall` | Inter | `12 pt` | `500` | `1.33` | `+0.1 pt` | Etiquetas de tab bar, contadores discretos |
+| **Mono Data** | `monoData` / `labelMeta` | JetBrains Mono | `13 pt` | `500` | `1.35` | `0.0 pt` | Editor LaTeX crudo, URLs de servidor, métricas tabulares |
 
 ---
 
-## 5. Layout, Ritmo Espacial y Pantallas Clave
+## 4. Espaciado, Breakpoints, Radios, Elevación y Motion
 
-**Grid base:** Múltiplos estrictos de `8 pt` (`8, 16, 24, 32, 48, 64`).  
-**Breakpoints:**
-- **Móvil:** `< 680 px` (navegación inferior editorial con 3 destinos + botón Ajustes en cabecera limpia).
-- **Tablet retrato:** `680–1023 px` (bento 2 columnas; sesión apilada con margen generoso).
-- **iPad horizontal / Desktop:** `>= 1024 px` (rail lateral minimalista de `72 px` con iconos + tooltips; sesión en 2 columnas `52% / 48%`).
+### 4.1 Rejilla de 8 pt y Breakpoints
+- **Escala espacial:** `4, 8, 12, 16, 24, 32, 48 pt`.
+- **Ancho compacto (`< 900 pt`):** iPad en vertical (`768–834 pt`) y móvil (`< 680 pt`). Navegación mediante **Tab Bar inferior translúcida** con 4 pestañas (`Hoy`, `Sesión`, `Biblioteca`, `Ajustes`).
+- **Ancho regular (`>= 900 pt`):** iPad horizontal (`1024–1366 pt`) y escritorio. Navegación mediante **Sidebar estilo `NavigationSplitView` (`240 pt`)** fija a la izquierda, con ancho máximo de lectura centrado en **Hoy (`780 pt`)**, **Biblioteca (`860 pt`)** y **Ajustes (`720 pt`)**.
 
-### 5.1 Pantalla `Home / Hoy` (`/`) — Bento Grid Editorial
-- **Cabecera de revista:** Fecha editorial en `JetBrains Mono` (`SÁBADO · 12 DIC 2026`), titular bicolor en `Fraunces` (`displayHero`) destacando el foco disciplinar activo (ej. *Mecánica Cuántica y Simetría*), con `starburst_4pt.svg` y `dot_matrix_4x4.svg` sutiles.
-- **Bento 1 (ancho completo / 2 cols) — Tira KPI Editorial (`surfaceTinted` melocotón):** 4 métricas separadas por filetes verticales `1 px`:
-  1. **Pendientes FSRS** (cifra en `Fraunces` + subtítulo)
-  2. **Racha activa** (días consecutivos)
-  3. **Calibración metacognitiva** (% acierto cuando Confianza = 3, detectando sobreconfianza)
-  4. **Contraejemplos pendientes** (hipercorrecciones activas)
-- **Bento 2 (Hero principal) — Próximo Concepto:** Etiqueta de materia pastel + arquetipo + título disciplinar en `Fraunces` + extracto de ecuación + botón pill `"Iniciar sesión"` (`>= 48 px` altura).
-- **Bento 3 — Mapa de Materias:** 3–4 fichas compactas (*Física*, *Matemáticas*, *Computación*, *Interdisciplinario*) con su color pastel semántico, conteo de conceptos y barra fina de estabilidad promedio FSRS.
-- **Bento 4 — Calibración Metacognitiva:** Mini-matriz visual `Confianza [1·2·3] × Resultado` que muestra de un vistazo dónde ocurren las hipercorrecciones.
+### 4.2 Radios Continuos (Estilo Apple Squircle)
+En Flutter se implementan con `ContinuousRectangleBorder` / `RoundedSuperellipseBorder` equivalente visual suave:
+- `10 pt`: pulgar activo de control segmentado, chips/badges discretos.
+- `14 pt`: botones secundarios, campos de texto, filas seleccionadas en sidebar.
+- `20 pt`: tarjetas de contenido, listas agrupadas, marcos de diagramas TikZ/Matplotlib.
+- `24 pt`: hojas modales (`showModalBottomSheet`) y diálogo fullscreen.
+- `999 pt`: botones primarios tipo cápsula (`Empezar repaso`, `Continuar`, `Evaluar`).
 
-### 5.2 Pantalla `Sesión de Estudio` (`/session`)
-- **iPad horizontal (`>= 1024 px`), 2 columnas independientes:**
-  - **Columna izquierda (`52%`):** Tarjeta editorial del concepto (`surfaceRaised`, radio `28 px`) con metadatos en `JetBrains Mono`, título disciplinar en `Fraunces`, filete naranja, enunciado renderizado con `flutter_math_fork` + `expandStudyMacros`, y visor SVG vectorial (`flutter_svg` + `InteractiveViewer` + fullscreen). Al revelar respuesta, se despliega suavemente la **Síntesis Formal** (`accentSoft`), el **Desglose de Rúbrica Atómica** y el **Diagrama de Síntesis**.
-  - **Columna derecha (`48%`):**
-    1. **Sellos de Confianza 1–2–3** (`ConfidenceStampBar`).
-    2. **Tarjeta de Repregunta Socrática** (cuando `attempt == 2`, con flecha curva SVG `hand_arrow_curve.svg` y borde `secondary`).
-    3. **Panel de Entrada Multimodal:** Campo de explicación + control de voz (Push-to-Talk al mantener o toque para grabar) + `MathScratchpad` integrado con selectores de tinta `>= 44×44 px` y toggle "Solo Apple Pencil".
-    4. **Barra FSRS (`Again / Hard / Good / Easy`)** tras revelar, con sugerencia destacada y fecha/intervalo real en `JetBrains Mono`.
-- **Móvil (`< 680 px`):** AppBar ultra-limpio (flecha atrás + barra de progreso fina `3 px` + contador compacto `1/5` + indicador de estado de punto), tarjeta del concepto arriba, sellos de confianza, y selector segmentado rápido `[Texto / Voz | Pizarrón]` para evitar scroll interminable.
+### 4.3 Profundidad, Separadores y Liquid Glass
+- **Superficies planas por defecto:** `surfaceRaised` sobre `surface` con borde fino `1 px` (`borderSubtle`) o separador `0.5–1 px` entre filas agrupadas, sin sombras apiladas.
+- **Sombra difusa cálida (1 nivel):** Únicamente en la tarjeta protagonista de **Hoy** y en paneles flotantes (`blurRadius: 24, offset: (0, 8), spreadRadius: -4`).
+- **Liquid Glass (con moderación):** Aplicado **únicamente** en:
+  1. Barra inferior fija de **Sesión** (contiene el CTA siempre visible sin scroll).
+  2. Tab Bar inferior en ancho compacto.
+  3. Cabecera del visor de gráfico en pantalla completa.
+  Implementación: `BackdropFilter(filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20))` + `surfaceGlass` + filete `glassBorder`. Cuando `MediaQuery.highContrastOf(context)` o la preferencia del usuario **"Reducir transparencia"** está activa, cambia automáticamente a superficie sólida `surfaceRaised` con `borderSubtle`.
 
-### 5.3 Pantalla `Resultado de Sesión` (`/session/summary`)
-Portada editorial de cierre: total de conceptos consolidados, precisión de calibración de la sesión, lista de conceptos que dispararon hipercorrección (con aviso de contraejemplo programado) y CTA pill para volver a Home o revisar Biblioteca.
-
-### 5.4 Pantalla `Biblioteca de Conceptos` (`/library`)
-Buscador instantáneo (offline en `drift`), filtros por materia (píldoras pastel), filtro por arquetipo/estado (`active`, `backlog`, `hypercorrection`), vista de lista/grilla con mini-insignia de diagrama SVG y hoja de detalle del concepto (enunciado, síntesis, historial FSRS, gráfico ampliable).
-
-### 5.5 Pantalla `Ajustes` (`/settings`)
-Página completa dedicada (reemplazando el `AlertDialog` apretado):
-- Selector de tema: **Papel Claro / Tinta Oscura / Sistema**.
-- Conexión de backend: **Mac Local (FastAPI)** vs **Supabase 24/7**, con prueba de salud (`/health`) en vivo y estado de cola de sincronización offline (`N` pendientes + botón "Sincronizar ahora").
-- Recordatorio diario: hora de notificación local (activo en macOS/iOS/iPadOS; nota honesta en Web/PWA indicando correo matutino Resend).
-- Preferencias de estudio y accesibilidad: modo "Solo Apple Pencil" por defecto, diagnóstico de caché (`drift` + Cache Storage con botón limpiar gráficos cacheados).
+### 4.4 Motion, Háptica y Accesibilidad
+- **Duración estándar:** `220 ms` con `Curves.easeOutCubic` en transiciones entre pasos de Sesión (`AnimatedSwitcher`), selección de confianza y control segmentado.
+- **Reducir movimiento:** Si `MediaQuery.disableAnimationsOf(context)` es `true`, todas las duraciones pasan a `Duration.zero` y se eliminan desplazamientos (`slideY`).
+- **Feedback háptico:**
+  - `HapticFeedback.selectionClick()`: cambio de pestaña, selector de modo (`Pencil | Voz | Texto`), nivel de confianza (`1·2·3`) y calificación al final.
+  - `HapticFeedback.lightImpact()`: pulsar CTA principal (`Empezar repaso`, `Continuar`, `Evaluar`, `Siguiente`).
+  - `HapticFeedback.mediumImpact()`: inicio de grabación de voz y activación de revisión prioritaria (hipercorrección).
+- **Objetivos táctiles y escalado:** Todo elemento interactivo garantiza `>= 44×44 pt`. Los layouts soportan `MediaQuery.textScaler` a `1.35×` y `1.5×` sin desbordamientos (`Flexible`/`Wrap` en lugar de filas rígidas).
+- **Atajos de teclado (iPad con Smart Keyboard / macOS):** `1`, `2`, `3` para nivel de confianza (fuera de campos de texto); `⌘ + Enter` o `Ctrl + Enter` para enviar la explicación en el Paso 3.
 
 ---
 
-## 6. Momentos Clave de Interacción y Movimiento (`flutter_animate`)
+## 5. Componentes Clave y Pantallas
 
-Todas las animaciones respetan `MediaQuery.disableAnimationsOf(context)` (cuando `reduce-motion` está activo, duración = `0 ms` sin desplazamientos).
+### 5.1 Componentes Base (`lib/core/widgets/`)
+- **`KandlyAdaptiveScaffold`:** Sidebar `NavigationSplitView` (`240 pt`) en `>= 900 pt` con iconos `CupertinoIcons` de línea (`house`, `bolt`, `books_vertical`, `slider_horizontal_3`) y estado activo sutil (`accentSoft` + `accentInk`); Tab Bar inferior translúcida Liquid Glass en `< 900 pt`.
+- **`KandlyGlassBar`:** Contenedor reutilizable con `BackdropFilter(sigma: 20)`, `surfaceGlass`, `glassBorder` y fallback sólido automático.
+- **`KandlySegmentedControl<T>`:** Control segmentado estilo Apple (pista `surfaceSunken`, pulgar elevado `surfaceRaised` con sombra sutil o acento en modo confianza) y altura mínima `44 pt`.
+- **`KandlyGroupedList` & `KandlySectionHeader`:** Lista agrupada estilo Ajustes de iOS con encabezados en caja normal (`Inter 15 pt SemiBold`, `inkSecondary`) y divisores internos indentados.
+- **`KandlySwitch`:** Wrapper sobre `Switch.adaptive` que fuerza el color activo a `k.accentCta` (naranja Kandly), erradicando el verde por defecto de iOS/iPadOS.
+- **`SubjectDot`:** Punto de `8 pt` + nombre de materia en `Inter` (`inkSecondary`), reemplazando a `SubjectPill` en mayúsculas mono.
 
-| Momento | Coreografía | Duración y Curva | Feedback háptico / Semántico |
-| :--- | :--- | :--- | :--- |
-| **Entrada de tarjetas (Home / Biblioteca)** | Fade + deslizamiento vertical `12 px`, escalonado `45 ms` (máx. 4 elementos) | `240 ms` · `Curves.easeOutCubic` | — |
-| **Sellos de Confianza 1–2–3** | Tres sellos circulares/ovales táctiles con doble borde tipo ex-libris. Al pulsar: compresión `0.94` → rebote `1.0` + rotación sutil (`-2°`, `0°`, `+2°`) + tinta rellena | `220 ms` · `SpringSimulation` (stiffness `380`, damping `22`) | `HapticFeedback.mediumImpact()` + `Semantics(selected: true)` |
-| **Revelado de Respuesta (Editorial Page Reveal)** | La línea naranja bajo el enunciado se expande horizontalmente (`0 → 1`), seguida del despliegue vertical + fade de Rúbrica y Síntesis Formal | `280 ms` · `Curves.easeOutCubic` | `HapticFeedback.selectionClick()` |
-| **Hypercorrection (Subrayado a mano animado)** | Al detectarse error con Confianza = 3, aparece el panel de contraejemplo y un `CustomPainter` dibuja progresivamente un **subrayado ondulado a mano en `#E65C00`** bajo la frase clave mediante `PathMetric.extractPath(0, len * t)` | `320 ms` · `Curves.easeOutCubic` | `HapticFeedback.heavyImpact()` + anuncio `SemanticsService.announce` |
-| **Morning Digest (Portada de Revista)** | Cabecera editorial con número de edición, fecha en versalitas mono, titular disciplinar del concepto estrella, tira KPI de 4 columnas con filetes `1 px`, **vista previa del diagrama principal** (PNG incrustado / CID o SVG en vista local), lista curada con etiquetas legibles en español/inglés | Estático (HTML/CSS compatible con Apple Mail, Gmail y Safari) | Contraste AA en clientes claros y soporte `@media (prefers-color-scheme: dark)` |
-
----
-
-## 7. Alineación de Gráficos Generados (`core_styles/`)
-
-Para que los diagramas compilados y la interfaz Flutter formen un único sistema editorial:
-
-1. **`core_styles/study_graphics.sty` (TikZ):**
-   - Mantener los 7 colores originales intactos para compatibilidad hacia atrás (`blackmain`, `orangeacc`, `creambg`, `orangebg`, `graymuted`, `pureblack`, `navyaccent`).
-   - Añadir los tokens pastel y estructurales nuevos:
-     - `peachbg` (`#F7E3D4`), `sageacc` (`#3E6E6A`), `sagebg` (`#DCE8E3`), `lavenderacc` (`#5A4A78`), `lavenderbg` (`#E9E3F2`), `butterbg` (`#F7ECC4`), `warmrule` (`#DDD4C6`).
-   - Refinar `editorialframe` con borde sutil `warmrule` (`0.7pt`), `rounded corners=8pt` (en armonía con radios orgánicos de la app) y `inner frame sep=12pt`.
-   - Añadir estilos semánticos reutilizables: `counterexamplebox` (marco `orangeacc` + `peachbg`), `validbox` (marco `sageacc` + `sagebg`), `highlightregion` (`butterbg`).
-
-2. **`core_styles/lab_style.py` (Matplotlib):**
-   - Exportar las constantes nuevas (`PEACH_BG`, `SAGE_ACC`, `SAGE_BG`, `LAVENDER_ACC`, `LAVENDER_BG`, `BUTTER_BG`, `WARM_RULE`, `INK_DARK_BG`, `INK_DARK_TEXT`).
-   - Actualizar `axes.prop_cycle` con `[ORANGE_ACC, NAVY_ACC, SAGE_ACC, LAVENDER_ACC, BLACK_MAIN]`.
-   - Refinar `axes.edgecolor` a `WARM_RULE`, título con peso semibold y espaciado respirable (`pad=12`), leyendas con borde suave `WARM_RULE` y fondo `CREAM_BG`/`ORANGE_BG`.
-   - Soportar parámetro opcional `theme: Literal["paper", "ink"] = "paper"` en `apply_course_style()` para generar variantes oscuras cuando se soliciten.
+### 5.2 Diseño por Pantalla
+- **Hoy:** Cabecera limpia con fecha en español llano y botón discreto de refrescar; `Large Title` ("Hoy"); fila discreta de métricas secundarias encima del protagonista (`9 días · Racha`, `86 % · Precisión`, `1 · Revisión prioritaria`); tarjeta protagonista única con `5 conceptos para hoy · ~15 min`, materia con punto, título Fraunces del próximo concepto, extracto breve y CTA cápsula **Empezar repaso**; debajo, lista agrupada **Materias** con barras proporcionales discretas y enlace a Biblioteca.
+- **Sesión (4 pasos, barra inferior fija siempre visible):**
+  - *Cabecera fija:* `< Hoy`, progreso `1 de 5` + barra fina naranja, indicador sutil `Paso X de 4`.
+  - *Paso 1 (Pregunta):* Columna de lectura centrada (`maxWidth: 760`) con punto de materia, título en Fraunces, enunciado y gráfico editorial ampliable. Barra inferior: `Continuar`.
+  - *Paso 2 (Confianza):* Pregunta como referencia a la izquierda (`48 %`); a la derecha (`52 %`), pregunta *"¿Qué tan seguro estás?"* + control segmentado grande `1 · Dudo | 2 · Probable | 3 · Seguro` + nota `Atajos: 1 · 2 · 3`. Barra inferior: `Volver` y `Responder`.
+  - *Paso 3 (Responder):* Pregunta a la izquierda (`44 %`); a la derecha (`56 %`), píldora editable de certeza + selector `[Pencil | Voz | Texto]` (**Pencil por defecto en iPad**). En modo Pencil, lienzo limpio con 3 tintas, deshacer, limpiar, switch naranja `Auto-LaTeX`, `Solo Pencil` y campo LaTeX editable. Barra inferior **siempre visible**: `⌘ + Enter` y CTA `Evaluar`. *(Si el evaluador devuelve una repregunta socrática, aparece destacada encima del área de entrada en el mismo Paso 3).*
+  - *Paso 4 (Resultado):* Izquierda (`46 %`): Síntesis formal y diagrama. Derecha (`54 %`): aviso limpio de **Revisión prioritaria** (si aplica, con subrayado orgánico naranja bajo el error clave) y lista **Qué cubriste**. Barra inferior **siempre visible**: selector rápido de dificultad (`Otra vez`, `Difícil`, `Bien`, `Fácil`) + próximo repaso en español llano (`en 13 h`) + CTA `Siguiente` / `Finalizar`.
+- **Resumen de Sesión:** Portada serena en Fraunces (`5 conceptos repasados`), fila limpia de métricas, lista agrupada de conceptos a reforzar y botones `Volver a Hoy` / `Ir a Biblioteca`.
+- **Biblioteca:** Buscador estilo iOS, filtro segmentado horizontal con puntos de materia, lista agrupada limpia y hoja modal con detalle completo del concepto y botón `Repasar ahora`.
+- **Ajustes:** Listas agrupadas estilo iOS (Apariencia, Accesibilidad con *Reducir transparencia*, Estudio con *Solo Apple Pencil por defecto*, Conexión y Sincronización con la única mención técnica necesaria).
 
 ---
 
-## 8. Checklist de Accesibilidad Obligatorio
+## 6. Reglas de Redacción y Vocabulario (Antes → Después)
 
-- [ ] **Contraste WCAG AA:** `>= 4.5:1` en todo texto normal, `>= 3.0:1` en texto grande (`>= 18 pt` o `14 pt` bold) e iconos/bordes funcionales, en ambos modos (Papel Claro y Tinta Oscura).
-- [ ] **Objetivos táctiles `>= 44 × 44 px`:** Todos los botones, sellos de confianza, selectores de color de tinta del pizarrón (envolviendo los puntos visuales de `22 px` en un hitbox de `44×44 px`), chips de filtro y controles de navegación.
-- [ ] **Escalado dinámico de texto:** Layouts verificados con `TextScaler.linear(1.35)` y `1.5` sin `RenderFlex overflow`.
-- [ ] **Semántica y lectores de pantalla:** `Semantics` explícitos en `ConfidenceStampBar`, `MathScratchpad`, `GraphicZoomViewer`, `HypercorrectionBanner` y tarjetas bento.
-- [ ] **Reduce-motion:** Desactivación automática de animaciones de movimiento cuando `MediaQuery.disableAnimationsOf(context) == true`.
-- [ ] **Atajos de teclado (macOS / iPad con teclado):** `1`/`2`/`3` para seleccionar confianza (cuando el foco no está en un `TextField`), `Cmd+Enter` para enviar respuesta.
+| Contexto | Antes (v2) | Después (v3) |
+| :--- | :--- | :--- |
+| Fecha y estado en Hoy | `12 DIC 2026 · FSRS R=0.90 · SINCRONIZADO` | `Sábado, 12 de diciembre` (y estado offline solo si no hay red) |
+| Subtítulo de Hoy | `Sesión neurocognitiva intercalada: recuerdo activo, calibración y síntesis formal.` | *(Eliminado: la UI habla sola con `5 conceptos para hoy · ~15 min`)* |
+| KPIs de Hoy | `EN COLA FSRS` / `RACHA ACTIVA` / `PRECISIÓN 7D` | `Racha` (`9 días`) · `Precisión` (`86 %`) · `Revisión prioritaria` (`1`) |
+| Tarjeta Hero | `PRÓXIMO CONCEPTO EN COLA` · `\| MATEMÁTICAS \| Sesion 1.` | `5 conceptos para hoy · ~15 min` · `● Matemáticas` |
+| CTA principal Hoy | `Iniciar sesión de consolidación` | `Empezar repaso` |
+| Progreso Sesión | `CONCEPTO 1 DE 5` + `ONLINE` | `1 de 5` + `Paso 1 de 4 · Pregunta` |
+| Metadatos tarjeta | `\| MATEMÁTICAS \| PREDICCIÓN VISUAL · ES · SESION 1.` | `● Matemáticas` (y arquetipo en caja normal solo en detalle de Biblioteca) |
+| Gráfico | `CONFIGURACIÓN INICIAL` · `TIKZ` | Gráfico limpio con solo icono de ampliar (o pie discreto en Resultado) |
+| Confianza | `1. CALIBRACIÓN METACOGNITIVA Teclas 1 · 2 · 3` | `¿Qué tan seguro estás?` (`Atajos: 1 · 2 · 3`) |
+| Hipercorrección | `HIPERCORRECCIÓN ACTIVADA (CONFIANZA ALTA)` | `Revisión prioritaria` (*"Estabas seguro, pero hubo un detalle clave. Preparamos un contraejemplo para tu próximo repaso."*) |
+| Rúbrica | `DESGLOSE DE RÚBRICA ATÓMICA` | `Qué cubriste` |
+| Calificación final | `CALIBRACIÓN FSRS` (`Again / Hard / Good / Easy`) | `¿Cómo te fue?` (`Otra vez · Sugerida`, `Difícil`, `Bien`, `Fácil`) |
+
+---
+
+## 7. Plan de Archivos para el Paso C (Implementación)
+
+> Este listado define exactamente qué se creará, modificará o eliminará **después** de que apruebes esta propuesta visual.
+
+### Archivos a crear
+- `study_app/lib/core/widgets/kandly_adaptive_scaffold.dart` (sidebar `NavigationSplitView` + tab bar inferior Liquid Glass)
+- `study_app/lib/core/widgets/kandly_glass_bar.dart` (`BackdropFilter` + fallback sólido)
+- `study_app/lib/core/widgets/kandly_segmented_control.dart` (control segmentado estilo Apple)
+- `study_app/lib/core/widgets/kandly_grouped_list.dart` (lista agrupada + `KandlySectionHeader`)
+- `study_app/lib/core/widgets/kandly_switch.dart` (switch con acento naranja Kandly)
+- `study_app/lib/core/widgets/subject_dot.dart` (punto de color + etiqueta de materia)
+- `study_app/lib/features/session/presentation/session_step_indicator.dart` (cabecera de paso y barra de progreso)
+- `study_app/lib/features/session/presentation/session_bottom_bar.dart` (barra inferior fija Liquid Glass para los 4 pasos)
+- `study_app/lib/features/session/presentation/session_mode_selector.dart` (selector `Pencil | Voz | Texto` con Pencil por defecto en iPad)
+
+### Archivos a modificar
+- `study_app/lib/core/theme/kandly_theme.dart` (nuevos tokens `surfaceSecondary`, `surfaceGlass`, `glassBorder`, contrastes AA ajustados, manteniendo API `context.kandly.*`)
+- `study_app/lib/core/theme/app_theme.dart` (escala tipográfica Apple HIG con `Inter`, `Fraunces` en display/concepto, `JetBrainsMono` solo monoData, `SwitchThemeData` naranja)
+- `study_app/lib/core/di/providers.dart` y `providers.g.dart` (preferencia opcional `reduceTransparencyProvider` y `defaultStylusOnly` si aplica, sin tocar repositorios ni Drift)
+- `study_app/lib/core/utils/discipline_labels.dart` (etiquetas y tiempos en lenguaje llano español)
+- `study_app/lib/features/home/presentation/home_screen.dart` y subcomponentes de `home/` (un solo protagonista, métricas discretas sin duplicar `86 %`, materias con punto)
+- `study_app/lib/features/session/presentation/study_session_screen.dart`, `session_responsive_body.dart`, `concept_prompt_card.dart`, `graphic_zoom_viewer.dart`, `graphic_fullscreen_dialog.dart`, `study_input_panel.dart`, `study_voice_text_card.dart`, `session_empty_queue_body.dart` (flujo progresivo de 4 pasos + barra fija inferior)
+- `study_app/lib/features/scratchpad/presentation/math_scratchpad.dart`, `scratchpad_toolbar.dart`, `scratchpad_latex_bar.dart` (encabezado limpio y `KandlySwitch` naranja)
+- `study_app/lib/features/review/presentation/confidence_stamp_bar.dart`, `formal_synthesis_card.dart`, `fsrs_rating_bar.dart`, `hypercorrection_banner.dart`, `rubric_breakdown_card.dart`, `session_summary_screen.dart`
+- `study_app/lib/features/library/presentation/library_screen.dart`, `library_card_sheet.dart`
+- `study_app/lib/features/settings/presentation/settings_screen.dart`, `settings_backend_section.dart`, `settings_sync_reminder_section.dart`
+- `study_app/test/study_session_widget_test.dart`, `study_app/test/e2e/study_session_e2e_test.dart`, `study_app/test/goldens/editorial_widgets_golden_test.dart` (actualizar textos esperados y regenerar goldens intencionalmente)
+- `DESIGN_SYSTEM.md` (actualizar/reemplazar por v3) y `README.md` (sección visual)
+
+### Archivos a eliminar (solo tras verificar que no queden referencias)
+- `study_app/lib/core/widgets/editorial_scaffold.dart` (reemplazado por `kandly_adaptive_scaffold.dart`)
+- `study_app/lib/core/widgets/editorial_chrome.dart` (reemplazado por cabecera del sidebar)
+- `study_app/lib/core/widgets/subject_pill.dart` (reemplazado por `subject_dot.dart`)
+- `study_app/lib/core/widgets/editorial_svg_accent.dart` (solo si queda sin uso al quitar blobs, retículas y starbursts decorativos)
+- `study_app/lib/features/home/presentation/home_editorial_header.dart`, `home_kpi_strip.dart`, `home_bento_panels.dart`, `home_hero_concept_card.dart`, `home_subject_map_card.dart` (si se consolidan en los nuevos módulos de `home/presentation/`)

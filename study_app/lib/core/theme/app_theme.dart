@@ -23,21 +23,6 @@ class AppTheme {
         color: color ?? context.kandly.inkPrimary,
       );
 
-  static TextStyle displayHero(BuildContext context) => TextStyle(
-        fontFamily: fontDisplay,
-        fontSize: 34,
-        height: 1.15,
-        letterSpacing: -0.6,
-        fontWeight: FontWeight.w600,
-        color: context.kandly.inkPrimary,
-      );
-
-  static TextStyle labelMeta(BuildContext context, {Color? color}) =>
-      monoData(context, color: color ?? context.kandly.inkMuted, fontSize: 13);
-
-  static TextStyle microMeta(BuildContext context, {Color? color}) =>
-      monoData(context, color: color ?? context.kandly.inkMuted, fontSize: 12);
-
   static ThemeData light() => _build(KandlyTheme.light, Brightness.light);
   static ThemeData dark() => _build(KandlyTheme.dark, Brightness.dark);
 

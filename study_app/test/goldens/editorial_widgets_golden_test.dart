@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_app/core/theme/app_theme.dart';
 import 'package:study_app/core/theme/kandly_theme.dart';
-import 'package:study_app/features/home/presentation/home_kpi_strip.dart';
+import 'package:study_app/features/home/presentation/home_hero_cta_card.dart';
 import 'package:study_app/features/review/presentation/confidence_stamp_bar.dart';
 import 'package:study_app/features/review/presentation/hypercorrection_banner.dart';
 import 'package:study_app/features/session/domain/study_models.dart';
@@ -88,8 +88,8 @@ void main() {
         'Demuestra que la preservación del producto interno implica ortogonalidad matricial.',
   );
 
-  testWidgets('HomeKpiStrip renders crisp Light Papel golden', (tester) async {
-    tester.view.physicalSize = const Size(760, 220);
+  testWidgets('HomeHeroCtaCard renders crisp Light Papel golden', (tester) async {
+    tester.view.physicalSize = const Size(780, 340);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -97,12 +97,11 @@ void main() {
     await tester.pumpWidget(
       _goldenHost(
         theme: AppTheme.light(),
-        size: const Size(760, 220),
-        child: const HomeKpiStrip(
-          dueCount: 4,
-          streakDays: 12,
-          precisionPct: 88,
-          compact: false,
+        size: const Size(780, 340),
+        child: const HomeHeroCtaCard(
+          nextCard: sampleCard,
+          dueCount: 5,
+          backlogCount: 2,
         ),
       ),
     );
@@ -110,12 +109,12 @@ void main() {
 
     await expectLater(
       find.byType(MaterialApp),
-      matchesGoldenFile('pngs/home_kpi_strip_light.png'),
+      matchesGoldenFile('pngs/home_hero_cta_light.png'),
     );
   });
 
-  testWidgets('HomeKpiStrip renders crisp Dark Tinta golden', (tester) async {
-    tester.view.physicalSize = const Size(760, 220);
+  testWidgets('HomeHeroCtaCard renders crisp Dark Tinta golden', (tester) async {
+    tester.view.physicalSize = const Size(780, 340);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -123,12 +122,11 @@ void main() {
     await tester.pumpWidget(
       _goldenHost(
         theme: AppTheme.dark(),
-        size: const Size(760, 220),
-        child: const HomeKpiStrip(
-          dueCount: 4,
-          streakDays: 12,
-          precisionPct: 88,
-          compact: false,
+        size: const Size(780, 340),
+        child: const HomeHeroCtaCard(
+          nextCard: sampleCard,
+          dueCount: 5,
+          backlogCount: 2,
         ),
       ),
     );
@@ -136,12 +134,12 @@ void main() {
 
     await expectLater(
       find.byType(MaterialApp),
-      matchesGoldenFile('pngs/home_kpi_strip_dark.png'),
+      matchesGoldenFile('pngs/home_hero_cta_dark.png'),
     );
   });
 
   testWidgets('ConfidenceStampBar Light selected=3 golden', (tester) async {
-    tester.view.physicalSize = const Size(640, 240);
+    tester.view.physicalSize = const Size(640, 350);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -149,7 +147,7 @@ void main() {
     await tester.pumpWidget(
       _goldenHost(
         theme: AppTheme.light(),
-        size: const Size(640, 240),
+        size: const Size(640, 350),
         child: ConfidenceStampBar(
           selectedConfidence: 3,
           onSelect: (_) {},
@@ -190,7 +188,7 @@ void main() {
   });
 
   testWidgets('ConceptPromptCard Dark Tinta golden', (tester) async {
-    tester.view.physicalSize = const Size(680, 340);
+    tester.view.physicalSize = const Size(680, 300);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -198,7 +196,7 @@ void main() {
     await tester.pumpWidget(
       _goldenHost(
         theme: AppTheme.dark(),
-        size: const Size(680, 340),
+        size: const Size(680, 300),
         child: const ConceptPromptCard(card: sampleCard),
       ),
     );

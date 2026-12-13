@@ -6,9 +6,9 @@ En lugar de tarjetas genéricas de memoria literal, Kandly lee tus cuadernos de 
 
 ---
 
-## Sistema Visual Editorial ("Aesthetic Editorial Cálido")
+## Sistema Visual ("Kandly × Apple HIG", v3)
 
-Inspirado en editoriales científicas (*Stripe Press / Are.na / Readwise*) y [`AngelGab3/Geometry_and_Physics`](https://github.com/AngelGab3/Geometry_and_Physics), todo el ecosistema comparte tokens semánticos en ambos modos (**Papel Claro `#FBF8F1`** y **Tinta Oscura `#141210`**), tipografía empaquetada OFL (**Fraunces**, **Inter**, **JetBrains Mono**) e ilustraciones vectoriales propias (`study_app/assets/illustrations/`).
+Diseñado para sentirse como una app nativa de iPadOS (inspirado en *Apple Human Interface Guidelines*, *Things 3* y *Craft*) conservando la identidad editorial cálida de [`AngelGab3/Geometry_and_Physics`](https://github.com/AngelGab3/Geometry_and_Physics): **Papel Claro `#FBF8F1`** y **Tinta Oscura `#141210`**, naranja Kandly como único acento de marca, tipografía empaquetada OFL (**Inter** para interfaz, **Fraunces** para títulos de concepto y display, **JetBrains Mono** para LaTeX/datos), navegación adaptable (`NavigationSplitView` en iPad horizontal y tab bar translúcida en compacto) y flujo progresivo en 4 pasos durante las sesiones de repaso. Ver [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
 
 | Diagrama TikZ (`pdflatex` → `dvisvgm`) | Retrato de Fase Matplotlib (`lab_style.py`) |
 | :---: | :---: |

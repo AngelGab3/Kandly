@@ -171,11 +171,15 @@ class _Sidebar extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    Text(
-                      'Kandly',
-                      style: textTheme.titleLarge?.copyWith(
-                        fontFamily: AppTheme.fontDisplay,
-                        fontWeight: FontWeight.w600,
+                    Expanded(
+                      child: Text(
+                        'Kandly',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.titleLarge?.copyWith(
+                          fontFamily: AppTheme.fontDisplay,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ],
