@@ -1,19 +1,21 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/kandly_theme.dart';
-import '../../../core/utils/discipline_labels.dart';
-import '../../../core/widgets/editorial_card.dart';
-import '../../../core/widgets/editorial_svg_accent.dart';
-import '../../../core/widgets/subject_pill.dart';
+import '../../../core/widgets/kandly_surface_card.dart';
+import '../../../core/widgets/subject_dot.dart';
 import '../domain/study_models.dart';
 import 'graphic_zoom_viewer.dart';
 import 'math_markdown_text.dart';
 
 class ConceptPromptCard extends StatelessWidget {
-  const ConceptPromptCard({super.key, required this.card});
+  const ConceptPromptCard({
+    super.key,
+    required this.card,
+    this.compact = false,
+  });
 
   final StudyCard card;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -21,76 +23,39 @@ class ConceptPromptCard extends StatelessWidget {
     final frontUrl = card.effectiveFrontGraphicUrl;
     final textTheme = Theme.of(context).textTheme;
 
-    return EditorialCard(
-      radius: 24,
-      floatingShadow: true,
-      child: Stack(
-        clipBehavior: Clip.none,
+    return KandlySurfaceCard(
+      padding: EdgeInsets.all(compact ? 18 : 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Positioned(
-            right: -6,
-            top: -8,
-            child: EditorialSvgAccent(
-              assetPath: 'assets/illustrations/starburst_4pt.svg',
-              width: 18,
-              height: 18,
-              opacity: 0.5,
-              tint: k.isDark ? k.inkMuted : null,
+          SubjectDot(subjectArea: card.subjectArea),
+          const SizedBox(height: 10),
+          Text(
+            card.title,
+            style: compact
+                ? textTheme.headlineLarge?.copyWith(fontSize: 24)
+                : textTheme.headlineLarge,
+          ),
+          const SizedBox(height: 12),
+          MathMarkdownText(
+            card.promptLatex,
+            textStyle: compact
+                ? textTheme.bodyMedium?.copyWith(
+                    color: k.inkPrimary,
+                    fontSize: 16,
+                    height: 1.5,
+                  )
+                : textTheme.bodyLarge,
+          ),
+          if (frontUrl != null && frontUrl.isNotEmpty) ...[
+            const SizedBox(height: 18),
+            GraphicZoomViewer(
+              graphicUrl: frontUrl,
+              engineLabel: card.graphicEngine,
+              caption: 'Diagrama del concepto',
+              maxHeight: compact ? 210 : 260,
             ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(right: 22),
-                child: Wrap(
-                  spacing: 10,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    SubjectPill(subjectArea: card.subjectArea),
-                    Container(width: 1, height: 11, color: k.borderStrong),
-                    Text(
-                      humanArchetypeLabel(card.archetype).toUpperCase(),
-                      style: AppTheme.labelMeta(context, color: k.inkSecondary),
-                    ),
-                    Text('·', style: AppTheme.labelMeta(context, color: k.inkMuted)),
-                    Text(
-                      card.language.toUpperCase(),
-                      style: AppTheme.microMeta(context, color: k.inkMuted),
-                    ),
-                  ],
-                ),
-              ),
-              if (card.notebookTitle.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  card.notebookTitle.toUpperCase(),
-                  style: AppTheme.microMeta(context, color: k.inkMuted),
-                ),
-              ],
-              const SizedBox(height: 12),
-              Text(card.title, style: textTheme.headlineLarge),
-              Container(
-                height: 2,
-                width: 56,
-                margin: const EdgeInsets.symmetric(vertical: 14),
-                decoration: BoxDecoration(
-                  color: k.accent,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
-              MathMarkdownText(card.promptLatex),
-              if (frontUrl != null && frontUrl.isNotEmpty) ...[
-                const SizedBox(height: 18),
-                GraphicZoomViewer(
-                  graphicUrl: frontUrl,
-                  engineLabel: card.graphicEngine,
-                  caption: 'Configuración Inicial',
-                ),
-              ],
-            ],
-          ),
+          ],
         ],
       ),
     );

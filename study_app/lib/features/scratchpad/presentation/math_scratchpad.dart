@@ -6,8 +6,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/di/providers.dart';
+import '../../../core/theme/appearance_prefs.dart';
 import '../../../core/theme/kandly_theme.dart';
-import '../../../core/widgets/editorial_card.dart';
 import 'scratch_models.dart';
 import 'scratchpad_canvas_box.dart';
 import 'scratchpad_latex_bar.dart';
@@ -20,14 +20,14 @@ class MathScratchpad extends ConsumerStatefulWidget {
     required this.latexController,
     this.cardId,
     this.contextHint = '',
-    this.initialStylusOnly = false,
+    this.initialStylusOnly,
     this.onLatexRecognized,
   });
 
   final TextEditingController latexController;
   final String? cardId;
   final String contextHint;
-  final bool initialStylusOnly;
+  final bool? initialStylusOnly;
   final ValueChanged<String>? onLatexRecognized;
 
   @override
@@ -41,11 +41,18 @@ class MathScratchpadState extends ConsumerState<MathScratchpad> {
   int _revision = 0;
   int _selectedColorIndex = 0;
   bool _autoConvert = true;
-  late bool _stylusOnly = widget.initialStylusOnly;
+  late bool _stylusOnly;
   bool _recognizing = false;
   double? _lastConfidence;
   String? _errorMsg;
   Timer? _debounceTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _stylusOnly =
+        widget.initialStylusOnly ?? ref.read(defaultStylusOnlyProvider);
+  }
 
   @override
   void dispose() {
@@ -89,7 +96,13 @@ class MathScratchpadState extends ConsumerState<MathScratchpad> {
     final stroke = ScratchStroke(
       color: palette[_selectedColorIndex % palette.length],
       baseWidth: 2.6,
-      points: [ScratchPoint(x: e.localPosition.dx, y: e.localPosition.dy, pressure: extractPointerPressure(e))],
+      points: [
+        ScratchPoint(
+          x: e.localPosition.dx,
+          y: e.localPosition.dy,
+          pressure: extractPointerPressure(e),
+        ),
+      ],
     );
     setState(() {
       _activeStroke = stroke;
@@ -103,7 +116,13 @@ class MathScratchpadState extends ConsumerState<MathScratchpad> {
     final active = _activeStroke;
     if (active == null) return;
     setState(() {
-      active.points.add(ScratchPoint(x: e.localPosition.dx, y: e.localPosition.dy, pressure: extractPointerPressure(e)));
+      active.points.add(
+        ScratchPoint(
+          x: e.localPosition.dx,
+          y: e.localPosition.dy,
+          pressure: extractPointerPressure(e),
+        ),
+      );
       _revision++;
     });
   }
@@ -123,10 +142,14 @@ class MathScratchpadState extends ConsumerState<MathScratchpad> {
     try {
       final ctx = _canvasBoundaryKey.currentContext;
       final boundary = ctx?.findRenderObject() as RenderRepaintBoundary?;
-      if (boundary == null) throw Exception('El lienzo aún no está listo para exportar.');
+      if (boundary == null) {
+        throw Exception('El lienzo aún no está listo para exportar.');
+      }
       final image = await boundary.toImage(pixelRatio: 2.0);
       final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (byteData == null) throw Exception('No se pudo codificar el trazo en PNG.');
+      if (byteData == null) {
+        throw Exception('No se pudo codificar el trazo en PNG.');
+      }
       final result = await ref.read(backendRepositoryProvider).recognizePencil(
             pngBytes: byteData.buffer.asUint8List(),
             contextHint: widget.contextHint,
@@ -153,46 +176,43 @@ class MathScratchpadState extends ConsumerState<MathScratchpad> {
   Widget build(BuildContext context) {
     final k = context.kandly;
     final palette = [k.inkPrimary, k.secondary, k.accent];
-    return EditorialCard(
-      radius: 22,
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ScratchpadToolbar(
-            palette: palette,
-            selectedColorIndex: _selectedColorIndex,
-            canUndoOrClear: _strokes.isNotEmpty,
-            onSelectColor: (i) => setState(() => _selectedColorIndex = i),
-            onUndo: _undo,
-            onClear: clear,
-          ),
-          const SizedBox(height: 8),
-          ScratchpadCanvasBox(
-            boundaryKey: _canvasBoundaryKey,
-            strokes: _strokes,
-            revision: _revision,
-            stylusOnly: _stylusOnly,
-            onPointerDown: (e) => _onDown(e, palette),
-            onPointerMove: _onMove,
-            onPointerEnd: _onUp,
-          ),
-          const SizedBox(height: 10),
-          ScratchpadLatexBar(
-            autoConvert: _autoConvert,
-            stylusOnly: _stylusOnly,
-            hasStrokes: _strokes.isNotEmpty,
-            recognizing: _recognizing,
-            lastConfidence: _lastConfidence,
-            errorMsg: _errorMsg,
-            latexController: widget.latexController,
-            onToggleAutoConvert: (v) => setState(() => _autoConvert = v),
-            onToggleStylusOnly: (v) => setState(() => _stylusOnly = v),
-            onConvert: convertToLatex,
-            onLatexEdited: () => setState(() {}),
-          ),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ScratchpadToolbar(
+          palette: palette,
+          selectedColorIndex: _selectedColorIndex,
+          canUndoOrClear: _strokes.isNotEmpty,
+          onSelectColor: (i) => setState(() => _selectedColorIndex = i),
+          onUndo: _undo,
+          onClear: clear,
+        ),
+        const SizedBox(height: 8),
+        ScratchpadCanvasBox(
+          boundaryKey: _canvasBoundaryKey,
+          strokes: _strokes,
+          revision: _revision,
+          stylusOnly: _stylusOnly,
+          onPointerDown: (e) => _onDown(e, palette),
+          onPointerMove: _onMove,
+          onPointerEnd: _onUp,
+        ),
+        const SizedBox(height: 12),
+        ScratchpadLatexBar(
+          autoConvert: _autoConvert,
+          stylusOnly: _stylusOnly,
+          hasStrokes: _strokes.isNotEmpty,
+          recognizing: _recognizing,
+          lastConfidence: _lastConfidence,
+          errorMsg: _errorMsg,
+          latexController: widget.latexController,
+          onToggleAutoConvert: (v) => setState(() => _autoConvert = v),
+          onToggleStylusOnly: (v) => setState(() => _stylusOnly = v),
+          onConvert: convertToLatex,
+          onLatexEdited: () => setState(() {}),
+        ),
+      ],
     );
   }
 }

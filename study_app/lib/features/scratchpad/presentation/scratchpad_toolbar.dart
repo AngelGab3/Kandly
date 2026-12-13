@@ -1,6 +1,6 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/kandly_theme.dart';
 
 class ScratchpadToolbar extends StatelessWidget {
@@ -26,14 +26,6 @@ class ScratchpadToolbar extends StatelessWidget {
     final k = context.kandly;
     return Row(
       children: [
-        Icon(Icons.draw_outlined, size: 18, color: k.secondary),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            'PIZARRÓN MATEMÁTICO',
-            style: AppTheme.labelMeta(context, color: k.secondary),
-          ),
-        ),
         for (var i = 0; i < palette.length; i++)
           Semantics(
             button: true,
@@ -64,16 +56,25 @@ class ScratchpadToolbar extends StatelessWidget {
               ),
             ),
           ),
+        const Spacer(),
         IconButton(
           tooltip: 'Deshacer trazo',
           constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-          icon: const Icon(Icons.undo_rounded, size: 19),
+          icon: Icon(
+            CupertinoIcons.arrow_uturn_left,
+            size: 18,
+            color: canUndoOrClear ? k.inkPrimary : k.inkMuted,
+          ),
           onPressed: canUndoOrClear ? onUndo : null,
         ),
         IconButton(
           tooltip: 'Limpiar pizarrón',
           constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-          icon: const Icon(Icons.delete_outline_rounded, size: 19),
+          icon: Icon(
+            CupertinoIcons.trash,
+            size: 18,
+            color: canUndoOrClear ? k.inkPrimary : k.inkMuted,
+          ),
           onPressed: canUndoOrClear ? onClear : null,
         ),
       ],

@@ -1,7 +1,9 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/kandly_theme.dart';
+import '../../../core/widgets/kandly_switch.dart';
 import '../../session/presentation/math_markdown_text.dart';
 
 class ScratchpadLatexBar extends StatelessWidget {
@@ -35,57 +37,101 @@ class ScratchpadLatexBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final k = context.kandly;
+    final textTheme = Theme.of(context).textTheme;
     final currentLatex = latexController.text.trim();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Wrap(
-          spacing: 10,
+          spacing: 12,
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           alignment: WrapAlignment.spaceBetween,
           children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Switch.adaptive(value: autoConvert, onChanged: onToggleAutoConvert),
-                Text('Auto-LaTeX', style: Theme.of(context).textTheme.bodySmall),
-                const SizedBox(width: 8),
-                FilterChip(
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    KandlySwitch(
+                      value: autoConvert,
+                      onChanged: onToggleAutoConvert,
+                      semanticLabel: 'Auto-LaTeX',
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Auto-LaTeX',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: k.inkPrimary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+                ChoiceChip(
                   label: const Text('Solo Pencil'),
                   selected: stylusOnly,
-                  selectedColor: k.surfaceTinted,
+                  selectedColor: k.accentSoft,
+                  labelStyle: textTheme.bodySmall?.copyWith(
+                    color: stylusOnly ? k.accentInk : k.inkSecondary,
+                    fontWeight: stylusOnly ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                  side: BorderSide(
+                    color: stylusOnly ? k.accent : k.borderSubtle,
+                  ),
                   onSelected: onToggleStylusOnly,
                 ),
               ],
             ),
-            FilledButton.icon(
+            OutlinedButton.icon(
               onPressed: hasStrokes && !recognizing ? onConvert : null,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(44, 44),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+              ),
               icon: recognizing
                   ? SizedBox(
                       width: 14,
                       height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: k.onAccent),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: k.accentInk,
+                      ),
                     )
-                  : const Icon(Icons.auto_fix_high_rounded, size: 16),
-              label: Text(recognizing ? 'Convirtiendo...' : 'Convertir a LaTeX'),
+                  : const Icon(CupertinoIcons.wand_stars, size: 16),
+              label: Text(
+                recognizing ? 'Convirtiendo...' : 'Convertir a LaTeX',
+              ),
             ),
           ],
         ),
         if (errorMsg != null) ...[
           const SizedBox(height: 8),
-          Text(errorMsg!, style: TextStyle(color: k.danger, fontSize: 12)),
+          Text(
+            errorMsg!,
+            style: textTheme.bodySmall?.copyWith(color: k.danger),
+          ),
         ],
         const SizedBox(height: 10),
         TextField(
           controller: latexController,
-          style: AppTheme.labelMeta(context, color: k.inkPrimary),
+          style: AppTheme.monoData(context, color: k.inkPrimary),
           onChanged: (_) => onLatexEdited(),
           decoration: InputDecoration(
-            labelText: 'LaTeX reconocido (editable)',
+            hintText: 'LaTeX reconocido (editable)',
             isDense: true,
-            suffixText: lastConfidence != null ? '${(lastConfidence! * 100).round()}%' : null,
+            suffixText: lastConfidence != null
+                ? '${(lastConfidence! * 100).round()}%'
+                : null,
+            suffixStyle: AppTheme.monoData(
+              context,
+              color: k.success,
+              fontSize: 12,
+            ),
           ),
         ),
         if (currentLatex.isNotEmpty) ...[

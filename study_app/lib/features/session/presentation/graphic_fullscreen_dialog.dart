@@ -1,7 +1,8 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/kandly_theme.dart';
+import '../../../core/widgets/kandly_glass_bar.dart';
 
 Future<void> showGraphicFullscreenDialog({
   required BuildContext context,
@@ -15,45 +16,37 @@ Future<void> showGraphicFullscreenDialog({
     builder: (ctx) => Dialog(
       backgroundColor: k.surfaceRaised,
       insetPadding: const EdgeInsets.all(20),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
+      shape: ContinuousRectangleBorder(
+        borderRadius: BorderRadius.circular(32),
         side: BorderSide(color: k.borderSubtle),
       ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 10, 10),
+          KandlyGlassBar(
+            topBorder: false,
+            bottomBorder: true,
+            padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
             child: Row(
               children: [
                 Expanded(
                   child: Text(
-                    caption ?? 'Diagrama editorial',
+                    caption ?? 'Diagrama',
                     style: Theme.of(ctx).textTheme.titleLarge,
                   ),
                 ),
-                if (engineLabel != null)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: k.surfaceSunken,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      engineLabel.toUpperCase(),
-                      style: AppTheme.microMeta(ctx, color: k.accentInk),
-                    ),
-                  ),
-                const SizedBox(width: 6),
                 IconButton(
                   tooltip: 'Cerrar vista ampliada',
-                  constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                  icon: const Icon(Icons.close_rounded),
+                  constraints: const BoxConstraints(
+                    minWidth: 44,
+                    minHeight: 44,
+                  ),
+                  icon: const Icon(CupertinoIcons.xmark, size: 18),
                   onPressed: () => Navigator.of(ctx).pop(),
                 ),
               ],
             ),
           ),
-          Divider(height: 1, color: k.borderSubtle),
           Expanded(
             child: InteractiveViewer(
               minScale: 0.6,
@@ -61,7 +54,7 @@ Future<void> showGraphicFullscreenDialog({
               boundaryMargin: const EdgeInsets.all(40),
               child: Center(
                 child: Padding(
-                  padding: const EdgeInsets.all(20),
+                  padding: const EdgeInsets.all(24),
                   child: graphicWidget,
                 ),
               ),

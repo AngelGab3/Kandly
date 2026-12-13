@@ -27,10 +27,11 @@ class ScratchpadCanvasBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final k = context.kandly;
+    final compact = MediaQuery.sizeOf(context).width < 680;
     return ClipRRect(
       borderRadius: BorderRadius.circular(16),
       child: Container(
-        height: 204,
+        height: compact ? 196 : 228,
         decoration: BoxDecoration(
           border: Border.all(color: k.borderSubtle),
           borderRadius: BorderRadius.circular(16),
@@ -56,16 +57,16 @@ class ScratchpadCanvasBox extends StatelessWidget {
                 child: strokes.isEmpty
                     ? Center(
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
                           child: Text(
                             stylusOnly
-                                ? 'Solo Apple Pencil activo: escribe ecuaciones o notación de Dirac...'
-                                : 'Escribe aquí ecuaciones, matrices o notación de Dirac...',
+                                ? 'Solo Apple Pencil activo: escribe ecuaciones o diagramas...'
+                                : 'Escribe ecuaciones, matrices o notación de Dirac...',
                             textAlign: TextAlign.center,
                             style: Theme.of(context)
                                 .textTheme
                                 .bodySmall
-                                ?.copyWith(fontStyle: FontStyle.italic),
+                                ?.copyWith(color: k.inkMuted),
                           ),
                         ),
                       )

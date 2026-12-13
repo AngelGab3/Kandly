@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 
+import '../../../core/theme/kandly_theme.dart';
 import '../../../core/utils/latex_macros.dart';
 
 /// Renders mixed Markdown/prose and LaTeX (`$...$`, `$$...$$`) using flutter_math_fork
@@ -20,10 +21,11 @@ class MathMarkdownText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final k = context.kandly;
     final baseStyle = textStyle ??
         theme.textTheme.bodyLarge ??
-        TextStyle(fontSize: 16, color: theme.colorScheme.onSurface);
-    final effectiveMathColor = mathColor ?? theme.colorScheme.secondary;
+        TextStyle(fontSize: 17, color: k.inkPrimary);
+    final effectiveMathColor = mathColor ?? baseStyle.color ?? k.inkPrimary;
     final segments = splitMathSegments(source);
 
     if (segments.isEmpty) {
@@ -69,19 +71,17 @@ class MathMarkdownText extends StatelessWidget {
               margin: const EdgeInsets.symmetric(vertical: 8),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.25),
-                ),
+                color: k.surfaceSunken,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: k.borderSubtle),
               ),
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: _buildTexWidget(
                   seg.content,
                   baseStyle.copyWith(
-                    fontSize: (baseStyle.fontSize ?? 16) + 1.5,
-                    color: theme.colorScheme.onSurface,
+                    fontSize: (baseStyle.fontSize ?? 17) + 1.5,
+                    color: k.inkPrimary,
                   ),
                   displayMode: true,
                 ),
