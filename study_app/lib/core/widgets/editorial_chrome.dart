@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
-import '../theme/app_theme.dart';
 import '../theme/kandly_theme.dart';
 
 class KandlyMonogram extends StatelessWidget {
@@ -12,38 +10,20 @@ class KandlyMonogram extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final k = context.kandly;
-    final size = compact ? 32.0 : 40.0;
+    final size = compact ? 36.0 : 48.0;
     return ExcludeSemantics(
       child: Container(
         width: size,
         height: size,
+        padding: EdgeInsets.all(compact ? 3 : 4),
         decoration: BoxDecoration(
-          color: k.surfaceTinted,
-          borderRadius: BorderRadius.circular(12),
+          color: k.isDark ? k.surfaceRaised : k.surfaceTinted.withValues(alpha: 0.65),
+          borderRadius: BorderRadius.circular(14),
           border: Border.all(color: k.borderSubtle),
         ),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Text(
-              'K',
-              style: TextStyle(
-                fontFamily: AppTheme.fontDisplay,
-                fontSize: compact ? 18 : 22,
-                fontWeight: FontWeight.w700,
-                color: k.inkPrimary,
-              ),
-            ),
-            Positioned(
-              right: 3,
-              top: 3,
-              child: SvgPicture.asset(
-                'assets/illustrations/starburst_4pt.svg',
-                width: compact ? 8 : 10,
-                height: compact ? 8 : 10,
-              ),
-            ),
-          ],
+        child: Image.asset(
+          'assets/branding/kandly_logo.png',
+          fit: BoxFit.contain,
         ),
       ),
     );

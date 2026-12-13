@@ -83,6 +83,7 @@ flutter:
   assets:
     - assets/textures/paper_grain_128.png
     - assets/illustrations/
+    - assets/branding/
   fonts:
     - family: Fraunces
       fonts:
