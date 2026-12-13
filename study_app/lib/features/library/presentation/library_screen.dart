@@ -1,14 +1,14 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/di/providers.dart';
-import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/utils/discipline_labels.dart';
-import '../../../core/widgets/editorial_card.dart';
 import '../../../core/widgets/kandly_adaptive_scaffold.dart';
-import '../../../core/widgets/editorial_svg_accent.dart';
-import '../../../core/widgets/subject_pill.dart';
+import '../../../core/widgets/kandly_grouped_list.dart';
+import '../../../core/widgets/subject_dot.dart';
 import 'library_card_sheet.dart';
 
 class LibraryScreen extends ConsumerStatefulWidget {
@@ -27,39 +27,46 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final cardsAsync = ref.watch(libraryCardsProvider);
     final k = context.kandly;
     final textTheme = Theme.of(context).textTheme;
+    final compact = MediaQuery.sizeOf(context).width < 680;
+    final hPad = compact ? 16.0 : 40.0;
 
     return KandlyAdaptiveScaffold(
       activeTab: KandlyNavTab.library,
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1020),
+            constraints: const BoxConstraints(maxWidth: 860),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+                  padding: EdgeInsets.fromLTRB(hPad, compact ? 16 : 32, hPad, 12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('ARCHIVO DISCIPLINAR', style: AppTheme.labelMeta(context, color: k.accentInk)),
-                      const SizedBox(height: 6),
-                      Text('Biblioteca de Conceptos', style: textTheme.headlineLarge),
-                      const SizedBox(height: 14),
+                      Text('Biblioteca', style: textTheme.displayLarge),
+                      const SizedBox(height: 16),
                       TextField(
-                        onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
-                        decoration: const InputDecoration(
-                          prefixIcon: Icon(Icons.search_rounded),
+                        onChanged: (v) =>
+                            setState(() => _query = v.trim().toLowerCase()),
+                        style: textTheme.bodyLarge,
+                        decoration: InputDecoration(
+                          prefixIcon: Icon(
+                            CupertinoIcons.search,
+                            size: 18,
+                            color: k.inkMuted,
+                          ),
                           hintText: 'Buscar concepto, fórmula o cuaderno...',
                         ),
                       ),
                     ],
                   ),
                 ),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 6),
-                  child: Row(
+                SizedBox(
+                  height: 52,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 4),
                     children: [
                       for (final (key, label) in const [
                         ('all', 'Todas'),
@@ -69,23 +76,36 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                       ])
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
-                          child: FilterChip(
-                            label: Text(label),
+                          child: _SubjectFilterPill(
+                            subjectKey: key,
+                            label: label,
                             selected: _subjectFilter == key,
-                            selectedColor: k.surfaceTinted,
-                            onSelected: (_) => setState(() => _subjectFilter = key),
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setState(() => _subjectFilter = key);
+                            },
                           ),
                         ),
                     ],
                   ),
                 ),
+                const SizedBox(height: 8),
                 Expanded(
                   child: cardsAsync.when(
-                    loading: () => const Center(child: CircularProgressIndicator()),
-                    error: (e, _) => Center(child: Text('Error al cargar conceptos: $e')),
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
+                    error: (e, _) => Center(
+                      child: Text(
+                        'Error al cargar conceptos: $e',
+                        style: textTheme.bodyMedium,
+                      ),
+                    ),
                     data: (res) {
                       final filtered = res.cards.where((c) {
-                        if (_subjectFilter != 'all' && c.subjectArea != _subjectFilter) return false;
+                        if (_subjectFilter != 'all' &&
+                            c.subjectArea != _subjectFilter) {
+                          return false;
+                        }
                         if (_query.isEmpty) return true;
                         return c.title.toLowerCase().contains(_query) ||
                             c.notebookTitle.toLowerCase().contains(_query) ||
@@ -94,57 +114,100 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
 
                       if (filtered.isEmpty) {
                         return Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const EditorialSvgAccent(
-                                assetPath: 'assets/illustrations/empty_desk_sketch.svg',
-                                width: 150,
-                                height: 110,
-                              ),
-                              const SizedBox(height: 12),
-                              Text('Sin conceptos coincidentes.', style: textTheme.bodyMedium),
-                            ],
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  CupertinoIcons.search,
+                                  size: 32,
+                                  color: k.inkMuted,
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  'Sin conceptos coincidentes.',
+                                  style: textTheme.bodyMedium,
+                                ),
+                              ],
+                            ),
                           ),
                         );
                       }
 
-                      return ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(24, 10, 24, 24),
-                        itemCount: filtered.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 12),
-                        itemBuilder: (ctx, i) {
-                          final card = filtered[i];
-                          return EditorialCard(
-                            radius: 22,
-                            padding: const EdgeInsets.all(18),
-                            onTap: () => showLibraryCardSheet(context, card),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
+                      return SingleChildScrollView(
+                        padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 28),
+                        child: KandlyGroupedList(
+                          children: [
+                            for (final card in filtered)
+                              KandlyGroupedRow(
+                                onTap: () => showLibraryCardSheet(context, card),
+                                leading: Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    color:
+                                        k.subject.forArea(card.subjectArea).dot,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                title: Text(
+                                  card.title,
+                                  style: textTheme.titleMedium,
+                                ),
+                                subtitle: Padding(
+                                  padding: const EdgeInsets.only(top: 3),
+                                  child: Wrap(
+                                    spacing: 8,
+                                    runSpacing: 2,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        humanSubjectLabel(card.subjectArea),
+                                        style: textTheme.bodySmall,
+                                      ),
+                                      Text('·', style: textTheme.bodySmall),
+                                      Text(
+                                        humanArchetypeLabel(card.archetype),
+                                        style: textTheme.bodySmall,
+                                      ),
+                                      Text('·', style: textTheme.bodySmall),
+                                      Text(
+                                        '${card.reps} repasos · Próximo: ${formatDueShort(card.due)}',
+                                        style: textTheme.bodySmall?.copyWith(
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    SubjectPill(subjectArea: card.subjectArea, compact: true),
-                                    const SizedBox(width: 8),
-                                    Text('·', style: AppTheme.microMeta(context)),
-                                    const SizedBox(width: 8),
-                                    Text(humanArchetypeLabel(card.archetype).toUpperCase(), style: AppTheme.microMeta(context)),
-                                    const Spacer(),
-                                    if (card.effectiveBackGraphicUrl != null)
-                                      Icon(Icons.auto_graph_rounded, size: 17, color: k.accentInk),
+                                    if (card.effectiveBackGraphicUrl != null ||
+                                        card.effectiveFrontGraphicUrl != null)
+                                      Padding(
+                                        padding:
+                                            const EdgeInsets.only(right: 8),
+                                        child: Icon(
+                                          CupertinoIcons.chart_bar_square,
+                                          size: 17,
+                                          color: k.inkMuted,
+                                        ),
+                                      ),
+                                    Icon(
+                                      CupertinoIcons.chevron_right,
+                                      size: 16,
+                                      color: k.inkMuted,
+                                    ),
                                   ],
                                 ),
-                                const SizedBox(height: 10),
-                                Text(card.title, style: textTheme.titleLarge),
-                                const SizedBox(height: 6),
-                                Text(
-                                  'Reps: ${card.reps}  ·  Próximo: ${formatDueShort(card.due)}',
-                                  style: AppTheme.labelMeta(context),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
+                              ),
+                          ],
+                        ),
                       );
                     },
                   ),
@@ -152,6 +215,66 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SubjectFilterPill extends StatelessWidget {
+  const _SubjectFilterPill({
+    required this.subjectKey,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String subjectKey;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.kandly;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: 'Filtrar por $label',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? k.accentSoft : k.surfaceRaised,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: selected ? k.accent : k.borderSubtle,
+              width: selected ? 1.4 : 1.0,
+            ),
+          ),
+          alignment: Alignment.center,
+          child: subjectKey == 'all'
+              ? Text(
+                  label,
+                  style: textTheme.bodyMedium?.copyWith(
+                    fontSize: 14,
+                    color: selected ? k.accentInk : k.inkSecondary,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                )
+              : SubjectDot(
+                  subjectArea: subjectKey,
+                  textStyle: textTheme.bodyMedium?.copyWith(
+                    fontSize: 14,
+                    color: selected ? k.accentInk : k.inkSecondary,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                ),
         ),
       ),
     );
