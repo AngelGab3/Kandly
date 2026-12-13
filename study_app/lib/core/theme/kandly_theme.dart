@@ -35,13 +35,25 @@ class SubjectTokens {
 
   SubjectTone forArea(String rawArea) {
     final s = rawArea.trim().toLowerCase();
-    if (s.contains('phys') || s.contains('fís') || s.contains('fis') || s.contains('mech') || s.contains('quant')) {
+    if (s.contains('phys') ||
+        s.contains('fís') ||
+        s.contains('fis') ||
+        s.contains('mech') ||
+        s.contains('quant')) {
       return physics;
     }
-    if (s.contains('math') || s.contains('mat') || s.contains('alg') || s.contains('geom') || s.contains('calc')) {
+    if (s.contains('math') ||
+        s.contains('mat') ||
+        s.contains('alg') ||
+        s.contains('geom') ||
+        s.contains('calc')) {
       return mathematics;
     }
-    if (s.contains('comp') || s.contains('cs') || s.contains('algo') || s.contains('prog') || s.contains('ml')) {
+    if (s.contains('comp') ||
+        s.contains('cs') ||
+        s.contains('algo') ||
+        s.contains('prog') ||
+        s.contains('ml')) {
       return computerScience;
     }
     return interdisciplinary;
@@ -61,8 +73,11 @@ class KandlyTheme extends ThemeExtension<KandlyTheme> {
     required this.isDark,
     required this.surface,
     required this.surfaceRaised,
+    required this.surfaceSecondary,
     required this.surfaceSunken,
     required this.surfaceTinted,
+    required this.surfaceGlass,
+    required this.glassBorder,
     required this.inkPrimary,
     required this.inkSecondary,
     required this.inkMuted,
@@ -92,8 +107,11 @@ class KandlyTheme extends ThemeExtension<KandlyTheme> {
   final bool isDark;
   final Color surface;
   final Color surfaceRaised;
+  final Color surfaceSecondary;
   final Color surfaceSunken;
   final Color surfaceTinted;
+  final Color surfaceGlass;
+  final Color glassBorder;
   final Color inkPrimary;
   final Color inkSecondary;
   final Color inkMuted;
@@ -131,8 +149,8 @@ class KandlyTheme extends ThemeExtension<KandlyTheme> {
   List<BoxShadow> get elevationFloating => [
         BoxShadow(
           color: shadowTint,
-          blurRadius: 36,
-          offset: const Offset(0, 14),
+          blurRadius: 30,
+          offset: const Offset(0, 10),
           spreadRadius: -6,
         ),
       ];
@@ -141,51 +159,54 @@ class KandlyTheme extends ThemeExtension<KandlyTheme> {
     isDark: false,
     surface: Color(0xFFFBF8F1),
     surfaceRaised: Color(0xFFFFFDF9),
-    surfaceSunken: Color(0xFFF3EDE1),
-    surfaceTinted: Color(0xFFF7E3D4),
-    inkPrimary: Color(0xFF1A1A1A),
-    inkSecondary: Color(0xFF4A443E),
-    inkMuted: Color(0xFF6B655F),
+    surfaceSecondary: Color(0xFFF4EFE4),
+    surfaceSunken: Color(0xFFEFE9DC),
+    surfaceTinted: Color(0xFFFCEEE3),
+    surfaceGlass: Color(0xC7FBF8F1),
+    glassBorder: Color(0x8CFFFFFF),
+    inkPrimary: Color(0xFF1A1816),
+    inkSecondary: Color(0xFF544E47),
+    inkMuted: Color(0xFF6D665E),
     accent: Color(0xFFE65C00),
-    accentCta: Color(0xFFBD4B00),
+    accentCta: Color(0xFFC44D00),
     onAccent: Color(0xFFFFFFFF),
-    accentInk: Color(0xFFBD4B00),
-    accentSoft: Color(0xFFFFF4EB),
+    accentInk: Color(0xFFB84700),
+    accentSoft: Color(0xFFFCEEE3),
     secondary: Color(0xFF1B365D),
     onSecondary: Color(0xFFFFFFFF),
-    borderSubtle: Color(0x1A1A1A1A),
-    borderStrong: Color(0x381A1A1A),
-    shadowTint: Color(0x143A2818),
-    success: Color(0xFF276348),
-    successSoft: Color(0xFFDCE8E3),
-    warning: Color(0xFF8C6208),
-    warningSoft: Color(0xFFF7ECC4),
-    danger: Color(0xFFA6241C),
-    dangerSoft: Color(0xFFFCE6E3),
+    borderSubtle: Color(0x171A1816),
+    borderStrong: Color(0x331A1816),
+    shadowTint: Color(0x123A2818),
+    success: Color(0xFF1F6B48),
+    successSoft: Color(0xFFE6F2EC),
+    warning: Color(0xFF8A5A00),
+    warningSoft: Color(0xFFF9F0D6),
+    danger: Color(0xFFB42318),
+    dangerSoft: Color(0xFFFDECEB),
     sageSurface: Color(0xFFDCE8E3),
     lavenderSurface: Color(0xFFE9E3F2),
     butterSurface: Color(0xFFF7ECC4),
-    grainOpacity: 0.035,
+    grainOpacity: 0.025,
     subject: SubjectTokens(
       physics: SubjectTone(
-        bg: Color(0xFFF7E3D4),
-        fg: Color(0xFF9E3C00),
-        dot: Color(0xFFE65C00),
+        bg: Color(0xFFFCEEE3),
+        fg: Color(0xFF544E47),
+        dot: Color(0xFFD95B16),
       ),
       mathematics: SubjectTone(
-        bg: Color(0xFFDCE8E3),
-        fg: Color(0xFF1B365D),
-        dot: Color(0xFF3E6E6A),
+        bg: Color(0xFFE6F2EC),
+        fg: Color(0xFF544E47),
+        dot: Color(0xFF2B6E68),
       ),
       computerScience: SubjectTone(
         bg: Color(0xFFE9E3F2),
-        fg: Color(0xFF4E3E6B),
-        dot: Color(0xFF6B5B8A),
+        fg: Color(0xFF544E47),
+        dot: Color(0xFF5E4FA2),
       ),
       interdisciplinary: SubjectTone(
-        bg: Color(0xFFF7ECC4),
-        fg: Color(0xFF735208),
-        dot: Color(0xFFB08418),
+        bg: Color(0xFFF9F0D6),
+        fg: Color(0xFF544E47),
+        dot: Color(0xFF966D14),
       ),
     ),
   );
@@ -193,52 +214,55 @@ class KandlyTheme extends ThemeExtension<KandlyTheme> {
   static const dark = KandlyTheme(
     isDark: true,
     surface: Color(0xFF141210),
-    surfaceRaised: Color(0xFF1D1A17),
-    surfaceSunken: Color(0xFF0E0C0B),
-    surfaceTinted: Color(0xFF281D16),
+    surfaceRaised: Color(0xFF1E1B18),
+    surfaceSecondary: Color(0xFF191614),
+    surfaceSunken: Color(0xFF100E0C),
+    surfaceTinted: Color(0xFF2B1D13),
+    surfaceGlass: Color(0xC71E1B18),
+    glassBorder: Color(0x1FF3EDE2),
     inkPrimary: Color(0xFFF3EDE2),
-    inkSecondary: Color(0xFFC7BEB4),
-    inkMuted: Color(0xFF9E968D),
+    inkSecondary: Color(0xFFBEB5AA),
+    inkMuted: Color(0xFF999086),
     accent: Color(0xFFFF7A26),
     accentCta: Color(0xFFFF7A26),
     onAccent: Color(0xFF141210),
-    accentInk: Color(0xFFFF9652),
-    accentSoft: Color(0xFF2B1D14),
+    accentInk: Color(0xFFFF944D),
+    accentSoft: Color(0xFF2B1D13),
     secondary: Color(0xFF8FB4E8),
     onSecondary: Color(0xFF141210),
-    borderSubtle: Color(0x1FF3EDE2),
-    borderStrong: Color(0x3DF3EDE2),
-    shadowTint: Color(0x59000000),
-    success: Color(0xFF74C69D),
-    successSoft: Color(0xFF182921),
-    warning: Color(0xFFE5C56B),
-    warningSoft: Color(0xFF2B2516),
-    danger: Color(0xFFF28B82),
-    dangerSoft: Color(0xFF331917),
+    borderSubtle: Color(0x1AF3EDE2),
+    borderStrong: Color(0x38F3EDE2),
+    shadowTint: Color(0x52000000),
+    success: Color(0xFF5CC48E),
+    successSoft: Color(0xFF162820),
+    warning: Color(0xFFE8BF5A),
+    warningSoft: Color(0xFF2A2313),
+    danger: Color(0xFFF47E75),
+    dangerSoft: Color(0xFF301816),
     sageSurface: Color(0xFF1A2826),
     lavenderSurface: Color(0xFF231E2D),
     butterSurface: Color(0xFF2B2516),
-    grainOpacity: 0.045,
+    grainOpacity: 0.035,
     subject: SubjectTokens(
       physics: SubjectTone(
-        bg: Color(0xFF2F1F16),
-        fg: Color(0xFFFFB082),
-        dot: Color(0xFFFF7A26),
+        bg: Color(0xFF2B1D13),
+        fg: Color(0xFFBEB5AA),
+        dot: Color(0xFFFF8A42),
       ),
       mathematics: SubjectTone(
-        bg: Color(0xFF1A2826),
-        fg: Color(0xFF85B8B2),
-        dot: Color(0xFF85B8B2),
+        bg: Color(0xFF162820),
+        fg: Color(0xFFBEB5AA),
+        dot: Color(0xFF6FC2B8),
       ),
       computerScience: SubjectTone(
         bg: Color(0xFF231E2D),
-        fg: Color(0xFFC4B5E3),
-        dot: Color(0xFFB6A6D6),
+        fg: Color(0xFFBEB5AA),
+        dot: Color(0xFFB2A4E6),
       ),
       interdisciplinary: SubjectTone(
-        bg: Color(0xFF2B2516),
-        fg: Color(0xFFE5C56B),
-        dot: Color(0xFFE5C56B),
+        bg: Color(0xFF2A2313),
+        fg: Color(0xFFBEB5AA),
+        dot: Color(0xFFE5C366),
       ),
     ),
   );
@@ -253,8 +277,12 @@ class KandlyTheme extends ThemeExtension<KandlyTheme> {
       isDark: t < 0.5 ? isDark : other.isDark,
       surface: Color.lerp(surface, other.surface, t)!,
       surfaceRaised: Color.lerp(surfaceRaised, other.surfaceRaised, t)!,
+      surfaceSecondary:
+          Color.lerp(surfaceSecondary, other.surfaceSecondary, t)!,
       surfaceSunken: Color.lerp(surfaceSunken, other.surfaceSunken, t)!,
       surfaceTinted: Color.lerp(surfaceTinted, other.surfaceTinted, t)!,
+      surfaceGlass: Color.lerp(surfaceGlass, other.surfaceGlass, t)!,
+      glassBorder: Color.lerp(glassBorder, other.glassBorder, t)!,
       inkPrimary: Color.lerp(inkPrimary, other.inkPrimary, t)!,
       inkSecondary: Color.lerp(inkSecondary, other.inkSecondary, t)!,
       inkMuted: Color.lerp(inkMuted, other.inkMuted, t)!,

@@ -1,0 +1,355 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../di/providers.dart';
+import '../theme/app_theme.dart';
+import '../theme/kandly_theme.dart';
+import 'kandly_glass_bar.dart';
+import 'paper_grain_overlay.dart';
+
+enum KandlyNavTab { home, session, library, settings }
+
+class _NavItemData {
+  const _NavItemData({
+    required this.tab,
+    required this.label,
+    required this.route,
+    required this.icon,
+    required this.activeIcon,
+  });
+
+  final KandlyNavTab tab;
+  final String label;
+  final String route;
+  final IconData icon;
+  final IconData activeIcon;
+}
+
+const _navItems = <_NavItemData>[
+  _NavItemData(
+    tab: KandlyNavTab.home,
+    label: 'Hoy',
+    route: '/',
+    icon: CupertinoIcons.book,
+    activeIcon: CupertinoIcons.book_fill,
+  ),
+  _NavItemData(
+    tab: KandlyNavTab.session,
+    label: 'Sesión',
+    route: '/session',
+    icon: CupertinoIcons.bolt,
+    activeIcon: CupertinoIcons.bolt_fill,
+  ),
+  _NavItemData(
+    tab: KandlyNavTab.library,
+    label: 'Biblioteca',
+    route: '/library',
+    icon: CupertinoIcons.square_stack_3d_up,
+    activeIcon: CupertinoIcons.square_stack_3d_up_fill,
+  ),
+  _NavItemData(
+    tab: KandlyNavTab.settings,
+    label: 'Ajustes',
+    route: '/settings',
+    icon: CupertinoIcons.slider_horizontal_3,
+    activeIcon: CupertinoIcons.slider_horizontal_3,
+  ),
+];
+
+/// Adaptive iPadOS navigation shell:
+/// - Regular width (>= 900): NavigationSplitView-style 240 pt sidebar.
+/// - Compact width (< 900): Clean bottom Liquid Glass tab bar.
+class KandlyAdaptiveScaffold extends ConsumerWidget {
+  const KandlyAdaptiveScaffold({
+    super.key,
+    required this.activeTab,
+    required this.body,
+  });
+
+  final KandlyNavTab activeTab;
+  final Widget body;
+
+  void _selectTab(BuildContext context, _NavItemData item) {
+    if (item.tab != activeTab) {
+      HapticFeedback.selectionClick();
+    }
+    context.go(item.route);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final k = context.kandly;
+    final themeMode = ref.watch(themeModeProvider);
+
+    return PaperGrainOverlay(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isRegular = constraints.maxWidth >= 900;
+          if (isRegular) {
+            return Scaffold(
+              backgroundColor: Colors.transparent,
+              body: Row(
+                children: [
+                  _Sidebar(
+                    activeTab: activeTab,
+                    themeMode: themeMode,
+                    onSelect: (item) => _selectTab(context, item),
+                    onToggleTheme: () {
+                      HapticFeedback.selectionClick();
+                      final next = k.isDark ? ThemeMode.light : ThemeMode.dark;
+                      ref.read(themeModeProvider.notifier).setMode(next);
+                    },
+                  ),
+                  VerticalDivider(width: 1, thickness: 1, color: k.borderSubtle),
+                  Expanded(child: body),
+                ],
+              ),
+            );
+          }
+
+          return Scaffold(
+            backgroundColor: Colors.transparent,
+            body: body,
+            bottomNavigationBar: _BottomTabBar(
+              activeTab: activeTab,
+              onSelect: (item) => _selectTab(context, item),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _Sidebar extends StatelessWidget {
+  const _Sidebar({
+    required this.activeTab,
+    required this.themeMode,
+    required this.onSelect,
+    required this.onToggleTheme,
+  });
+
+  final KandlyNavTab activeTab;
+  final ThemeMode themeMode;
+  final ValueChanged<_NavItemData> onSelect;
+  final VoidCallback onToggleTheme;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.kandly;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Container(
+      width: 240,
+      color: k.surfaceSecondary,
+      child: SafeArea(
+        right: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 20, 14, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 4, 10, 20),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 32,
+                      height: 32,
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: k.surfaceRaised,
+                        borderRadius: BorderRadius.circular(9),
+                        border: Border.all(color: k.borderSubtle),
+                      ),
+                      child: Image.asset(
+                        'assets/branding/kandly_logo.png',
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      'Kandly',
+                      style: textTheme.titleLarge?.copyWith(
+                        fontFamily: AppTheme.fontDisplay,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView.separated(
+                  itemCount: _navItems.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 4),
+                  itemBuilder: (context, idx) {
+                    final item = _navItems[idx];
+                    final selected = item.tab == activeTab;
+                    return Semantics(
+                      button: true,
+                      selected: selected,
+                      label: item.label,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => onSelect(item),
+                        child: Container(
+                          constraints: const BoxConstraints(minHeight: 44),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color:
+                                selected ? k.accentSoft : Colors.transparent,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                selected ? item.activeIcon : item.icon,
+                                size: 20,
+                                color:
+                                    selected ? k.accentInk : k.inkSecondary,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  item.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.bodyMedium?.copyWith(
+                                    color: selected
+                                        ? k.accentInk
+                                        : k.inkSecondary,
+                                    fontWeight: selected
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              Divider(color: k.borderSubtle),
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        k.isDark ? 'Tinta Oscura' : 'Papel Claro',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: k.inkSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: k.isDark
+                          ? 'Cambiar a Papel Claro'
+                          : 'Cambiar a Tinta Oscura',
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      icon: Icon(
+                        k.isDark
+                            ? CupertinoIcons.sun_max
+                            : CupertinoIcons.moon,
+                        size: 18,
+                        color: k.inkSecondary,
+                      ),
+                      onPressed: onToggleTheme,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BottomTabBar extends StatelessWidget {
+  const _BottomTabBar({
+    required this.activeTab,
+    required this.onSelect,
+  });
+
+  final KandlyNavTab activeTab;
+  final ValueChanged<_NavItemData> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.kandly;
+    final textTheme = Theme.of(context).textTheme;
+
+    return KandlyGlassBar(
+      padding: EdgeInsets.only(
+        left: 8,
+        right: 8,
+        top: 6,
+        bottom: 6 + MediaQuery.paddingOf(context).bottom,
+      ),
+      child: Row(
+        children: [
+          for (final item in _navItems)
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: item.tab == activeTab,
+                label: item.label,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => onSelect(item),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          item.tab == activeTab ? item.activeIcon : item.icon,
+                          size: 22,
+                          color: item.tab == activeTab
+                              ? k.accentInk
+                              : k.inkMuted,
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          item.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.labelSmall?.copyWith(
+                            color: item.tab == activeTab
+                                ? k.accentInk
+                                : k.inkMuted,
+                            fontWeight: item.tab == activeTab
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

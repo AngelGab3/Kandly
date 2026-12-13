@@ -3,9 +3,8 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/di/providers.dart';
-import '../../../core/theme/kandly_theme.dart';
 import '../../../core/widgets/editorial_card.dart';
-import '../../../core/widgets/editorial_scaffold.dart';
+import '../../../core/widgets/kandly_adaptive_scaffold.dart';
 import 'home_bento_panels.dart';
 import 'home_editorial_header.dart';
 import 'home_hero_concept_card.dart';
@@ -19,8 +18,6 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final metricsAsync = ref.watch(homeMetricsProvider);
     final dueAsync = ref.watch(dueCardsPreviewProvider);
-    final mode = ref.watch(themeModeProvider);
-    final k = context.kandly;
     final disableMotion = MediaQuery.disableAnimationsOf(context);
 
     void refreshAll() {
@@ -28,20 +25,8 @@ class HomeScreen extends ConsumerWidget {
       ref.invalidate(dueCardsPreviewProvider);
     }
 
-    return EditorialScaffold(
+    return KandlyAdaptiveScaffold(
       activeTab: KandlyNavTab.home,
-      trailingAction: IconButton(
-        tooltip: mode == ThemeMode.dark ? 'Cambiar a Papel Claro' : 'Cambiar a Tinta Oscura',
-        icon: Icon(
-          mode == ThemeMode.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-          color: k.inkSecondary,
-        ),
-        onPressed: () {
-          ref.read(themeModeProvider.notifier).setMode(
-                mode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark,
-              );
-        },
-      ),
       body: SafeArea(
         child: metricsAsync.when(
           loading: () => const Center(child: CircularProgressIndicator()),

@@ -6,7 +6,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/utils/discipline_labels.dart';
 import '../../../core/widgets/editorial_card.dart';
-import '../../../core/widgets/editorial_scaffold.dart';
+import '../../../core/widgets/kandly_adaptive_scaffold.dart';
 import '../../../core/widgets/editorial_svg_accent.dart';
 import '../../../core/widgets/subject_pill.dart';
 import 'library_card_sheet.dart';
@@ -28,7 +28,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final k = context.kandly;
     final textTheme = Theme.of(context).textTheme;
 
-    return EditorialScaffold(
+    return KandlyAdaptiveScaffold(
       activeTab: KandlyNavTab.library,
       body: SafeArea(
         child: Center(

@@ -5,7 +5,7 @@ import '../../../core/di/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/widgets/editorial_card.dart';
-import '../../../core/widgets/editorial_scaffold.dart';
+import '../../../core/widgets/kandly_adaptive_scaffold.dart';
 import '../../session/domain/study_models.dart';
 import 'settings_backend_section.dart';
 import 'settings_sync_reminder_section.dart';
@@ -117,7 +117,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final notifs = ref.read(localNotificationServiceProvider);
     final k = context.kandly;
 
-    return EditorialScaffold(
+    return KandlyAdaptiveScaffold(
       activeTab: KandlyNavTab.settings,
       body: SafeArea(
         child: Center(

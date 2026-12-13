@@ -5,7 +5,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/widgets/animated_hand_underline.dart';
 import '../../../core/widgets/editorial_card.dart';
-import '../../../core/widgets/editorial_scaffold.dart';
+import '../../../core/widgets/kandly_adaptive_scaffold.dart';
 import '../../../core/widgets/editorial_svg_accent.dart';
 import '../../session/domain/study_models.dart';
 
@@ -25,7 +25,7 @@ class SessionSummaryScreen extends StatelessWidget {
           hypercorrectionsTriggered: 0,
         );
 
-    return EditorialScaffold(
+    return KandlyAdaptiveScaffold(
       activeTab: KandlyNavTab.session,
       body: SafeArea(
         child: Center(

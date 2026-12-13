@@ -1,0 +1,54 @@
+import 'package:flutter/material.dart';
+
+import '../theme/kandly_theme.dart';
+
+/// Clean surface card with smooth continuous corners and an optional subtle warm shadow.
+class KandlySurfaceCard extends StatelessWidget {
+  const KandlySurfaceCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(24),
+    this.radius = 20,
+    this.backgroundColor,
+    this.borderColor,
+    this.elevated = false,
+    this.onTap,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final double radius;
+  final Color? backgroundColor;
+  final Color? borderColor;
+  final bool elevated;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.kandly;
+    final shape = ContinuousRectangleBorder(
+      borderRadius: BorderRadius.circular(radius * 1.4),
+      side: BorderSide(color: borderColor ?? k.borderSubtle),
+    );
+
+    return Container(
+      decoration: ShapeDecoration(
+        color: backgroundColor ?? k.surfaceRaised,
+        shape: shape,
+        shadows: elevated ? k.elevationCard : null,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        shape: shape,
+        clipBehavior: Clip.antiAlias,
+        child: onTap != null
+            ? InkWell(
+                onTap: onTap,
+                customBorder: shape,
+                child: Padding(padding: padding, child: child),
+              )
+            : Padding(padding: padding, child: child),
+      ),
+    );
+  }
+}
