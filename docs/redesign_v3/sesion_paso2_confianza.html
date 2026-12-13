@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Kandly v3 — Sesión (Paso 2: Confianza)</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="paper-grain"></div>
+  <div class="session-shell">
+    <header class="session-topbar">
+      <a class="back-link" href="hoy.html">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="15 18 9 12 15 6"/>
+        </svg>
+        Hoy
+      </a>
+      <div class="progress-cluster">
+        <span class="progress-label">1 de 5</span>
+        <div class="progress-track"><div class="progress-fill" style="width: 20%;"></div></div>
+      </div>
+      <span class="step-badge">Paso 2 de 4 · Confianza</span>
+    </header>
+
+    <main class="session-main">
+      <div class="session-split cols-48-52">
+        <!-- Columna izquierda: Pregunta de referencia -->
+        <article class="card card-scroll">
+          <span class="subject-tag">
+            <span class="subject-dot" style="background: var(--dot-math);"></span>
+            Matemáticas
+          </span>
+          <h1 class="concept-title" style="margin-top: 10px; font-size: 25px;">Invariancia Geométrica bajo Transformaciones</h1>
+          <p class="prompt-stem">
+            Considere un rectángulo plano con vértices etiquetados del <span class="math-inline">1</span> al <span class="math-inline">4</span> en sentido antihorario. Si aplicamos una rotación de <span class="math-inline">180°</span> alrededor de su centro geométrico, ¿cómo se redistribuyen espacialmente las etiquetas de los vértices en comparación con un giro de <span class="math-inline">90°</span>?
+          </p>
+          <div class="diagram-box">
+            <svg viewBox="0 0 420 220" width="100%" height="190" style="display:block; margin: 0 auto;">
+              <line x1="70" y1="110" x2="350" y2="110" stroke="var(--diagram-axis)" stroke-width="1.3"/>
+              <polyline points="344,105 352,110 344,115" fill="none" stroke="var(--diagram-axis)" stroke-width="1.3"/>
+              <line x1="210" y1="200" x2="210" y2="24" stroke="var(--diagram-axis)" stroke-width="1.3"/>
+              <polyline points="205,30 210,22 215,30" fill="none" stroke="var(--diagram-axis)" stroke-width="1.3"/>
+              <text x="360" y="114" fill="var(--ink-primary)" font-family="Fraunces, serif" font-style="italic" font-size="16">x</text>
+              <text x="206" y="16" fill="var(--ink-primary)" font-family="Fraunces, serif" font-style="italic" font-size="16">y</text>
+              <rect x="135" y="60" width="150" height="100" fill="var(--surface-raised)" stroke="var(--diagram-stroke)" stroke-width="1.8"/>
+              <text x="210" y="115" text-anchor="middle" fill="var(--ink-primary)" font-family="Fraunces, serif" font-size="16">Estado Inicial</text>
+              <circle cx="135" cy="60" r="9" fill="var(--surface)"/>
+              <text x="135" y="64" text-anchor="middle" fill="var(--ink-primary)" font-family="Inter, sans-serif" font-weight="600" font-size="13">1</text>
+              <circle cx="285" cy="60" r="9" fill="var(--surface)"/>
+              <text x="285" y="64" text-anchor="middle" fill="var(--ink-primary)" font-family="Inter, sans-serif" font-weight="600" font-size="13">2</text>
+              <circle cx="285" cy="160" r="9" fill="var(--surface)"/>
+              <text x="285" y="164" text-anchor="middle" fill="var(--ink-primary)" font-family="Inter, sans-serif" font-weight="600" font-size="13">3</text>
+              <circle cx="135" cy="160" r="9" fill="var(--surface)"/>
+              <text x="135" y="164" text-anchor="middle" fill="var(--ink-primary)" font-family="Inter, sans-serif" font-weight="600" font-size="13">4</text>
+            </svg>
+          </div>
+        </article>
+
+        <!-- Columna derecha: Selector segmentado grande de Confianza -->
+        <section class="card" style="display:flex; flex-direction:column; justify-content:center; gap: 20px;">
+          <div>
+            <h2 style="font-size: 24px; font-weight: 600; letter-spacing: -0.3px;">¿Qué tan seguro estás?</h2>
+            <p style="font-size: 15px; color: var(--ink-secondary); margin-top: 6px;">
+              Registra tu nivel de certeza antes de escribir o hablar. Esto ayuda a detectar puntos ciegos.
+            </p>
+          </div>
+
+          <div class="conf-grid" role="radiogroup" aria-label="Nivel de confianza">
+            <div class="conf-option">
+              <span class="conf-num">1</span>
+              <span class="conf-title">Dudo</span>
+              <span class="conf-sub">Tengo intuición parcial</span>
+            </div>
+            <div class="conf-option">
+              <span class="conf-num">2</span>
+              <span class="conf-title">Probable</span>
+              <span class="conf-sub">Recuerdo la idea central</span>
+            </div>
+            <div class="conf-option selected">
+              <span class="conf-num">3</span>
+              <span class="conf-title">Seguro</span>
+              <span class="conf-sub">Puedo demostrarlo</span>
+            </div>
+          </div>
+
+          <p style="font-size: 13px; color: var(--ink-muted);">
+            Atajos de teclado: pulsa <strong style="color: var(--ink-secondary);">1</strong>, <strong style="color: var(--ink-secondary);">2</strong> o <strong style="color: var(--ink-secondary);">3</strong>.
+          </p>
+        </section>
+      </div>
+    </main>
+
+    <footer class="glass-bottom-bar">
+      <a class="btn-secondary" href="sesion_paso1_pregunta.html">Volver a la pregunta</a>
+      <a class="btn-primary" href="sesion_paso3_responder.html">
+        Responder
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="9 18 15 12 9 6"/>
+        </svg>
+      </a>
+    </footer>
+  </div>
+
+  <script>
+    if (new URLSearchParams(location.search).get('theme') === 'dark') {
+      document.documentElement.setAttribute('data-theme', 'dark');
+    }
+  </script>
+</body>
+</html>

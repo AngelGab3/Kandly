@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Kandly v3 — Comparación Antes / Después</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #FBF8F1;
+      color: #1A1816;
+      font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+      padding: 36px;
+    }
+    h1 { font-size: 28px; font-weight: 700; margin-bottom: 6px; }
+    .sub { font-size: 15px; color: #544E47; margin-bottom: 28px; }
+    .pair {
+      background: #FFFDF9;
+      border: 1px solid rgba(26,24,22,0.10);
+      border-radius: 18px;
+      padding: 20px;
+      margin-bottom: 24px;
+    }
+    .pair h2 { font-size: 17px; font-weight: 600; margin-bottom: 4px; }
+    .pair p { font-size: 13px; color: #544E47; margin-bottom: 14px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .col-label { font-size: 12px; font-weight: 600; color: #6D665E; margin-bottom: 6px; }
+    .col-label.after { color: #B84700; }
+    img {
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid rgba(26,24,22,0.12);
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <h1>Kandly × Apple HIG (v3) — Comparación Antes / Después</h1>
+  <p class="sub">iPad Horizontal (1366×1024 lógico). Conserva Papel #FBF8F1 / Tinta #141210, acento naranja Kandly, Fraunces en títulos de concepto y diagramas editoriales.</p>
+
+  <section class="pair">
+    <h2>1. Pantalla Hoy — Claro ("Papel")</h2>
+    <p>Elimina el 86 % duplicado, el blob decorativo, los rótulos mono en MAYÚSCULAS y la jerga ("EN COLA FSRS", "FSRS R=0.90"). Deja un solo protagonista con "5 conceptos para hoy · ~15 min" y navegación estilo NavigationSplitView.</p>
+    <div class="grid">
+      <div><div class="col-label">Antes (v2)</div><img src="../after_screenshots/after_home_ipad.png" alt="Antes Hoy Claro"></div>
+      <div><div class="col-label after">Después (v3)</div><img src="pngs/hoy_light_ipad.png" alt="Después Hoy Claro"></div>
+    </div>
+  </section>
+
+  <section class="pair">
+    <h2>2. Pantalla Hoy — Oscuro ("Tinta")</h2>
+    <p>Contraste WCAG AA/AAA verificado en #141210, materias diferenciadas únicamente por punto de color en lugar de tarjetas tintadas.</p>
+    <div class="grid">
+      <div><div class="col-label">Antes (v2)</div><img src="../after_screenshots/after_home_dark_ipad.png" alt="Antes Hoy Oscuro"></div>
+      <div><div class="col-label after">Después (v3)</div><img src="pngs/hoy_dark_ipad.png" alt="Después Hoy Oscuro"></div>
+    </div>
+  </section>
+
+  <section class="pair">
+    <h2>3. Pantalla Sesión — Paso 3: Responder (antes todo apilado y CTA desactivado abajo)</h2>
+    <p>Progressive disclosure en 4 pasos. Aquí en Paso 3: selector [Pencil | Voz | Texto] con Pencil por defecto en iPad, switch naranja Kandly (sin verde iOS) y barra Liquid Glass fija con "Evaluar" siempre visible.</p>
+    <div class="grid">
+      <div><div class="col-label">Antes (v2)</div><img src="../after_screenshots/after_session_ipad.png" alt="Antes Sesión"></div>
+      <div><div class="col-label after">Después (v3 · Paso 3)</div><img src="pngs/sesion_paso3_light_ipad.png" alt="Después Sesión Paso 3"></div>
+    </div>
+  </section>
+
+  <section class="pair">
+    <h2>4. Pantalla Sesión — Paso 4: Resultado e Hipercorrección</h2>
+    <p>Lenguaje llano ("Revisión prioritaria", "Qué cubriste", "¿Cómo te fue?"), conserva el subrayado orgánico naranja y mantiene la calificación + CTA "Siguiente" fijos en la barra inferior.</p>
+    <div class="grid">
+      <div><div class="col-label">Antes (v2)</div><img src="../after_screenshots/after_result_hypercorrection_ipad.png" alt="Antes Resultado"></div>
+      <div><div class="col-label after">Después (v3 · Paso 4)</div><img src="pngs/sesion_paso4_light_ipad.png" alt="Después Sesión Paso 4"></div>
+    </div>
+  </section>
+</body>
+</html>

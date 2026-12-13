@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Kandly v3 — Hoy</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="paper-grain"></div>
+  <div class="ipad-shell">
+    <!-- Sidebar estilo NavigationSplitView -->
+    <aside class="sidebar">
+      <div class="brand-row">
+        <img class="brand-logo" src="../../study_app/assets/branding/kandly_logo.png" alt="Kandly">
+        <span class="brand-name">Kandly</span>
+      </div>
+
+      <nav class="nav-list">
+        <a class="nav-item active" href="hoy.html">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>
+          </svg>
+          Hoy
+        </a>
+        <a class="nav-item" href="sesion_paso1_pregunta.html">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+          </svg>
+          Sesión
+        </a>
+        <a class="nav-item" href="#">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/>
+          </svg>
+          Biblioteca
+        </a>
+        <a class="nav-item" href="#">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
+            <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
+            <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
+            <line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>
+          </svg>
+          Ajustes
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <span class="sidebar-footer-label" id="themeLabel">Papel Claro</span>
+        <button class="icon-btn" style="width:36px;height:36px;" onclick="toggleTheme()" title="Cambiar apariencia">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+          </svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <main class="main-scroll">
+      <div class="hoy-container">
+        <header class="hoy-top">
+          <div>
+            <div class="hoy-date">Sábado, 12 de diciembre</div>
+            <h1 class="large-title">Hoy</h1>
+          </div>
+          <button class="icon-btn" title="Actualizar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>
+            </svg>
+          </button>
+        </header>
+
+        <!-- Métricas secundarias discretas encima del protagonista -->
+        <div class="metrics-row">
+          <div class="metric-item">
+            <span class="metric-val">9 días</span>
+            <span class="metric-lbl">Racha</span>
+          </div>
+          <div class="metric-item">
+            <span class="metric-val">86 %</span>
+            <span class="metric-lbl">Precisión</span>
+          </div>
+          <div class="metric-item">
+            <span class="metric-val">1</span>
+            <span class="metric-lbl">Revisión prioritaria</span>
+          </div>
+        </div>
+
+        <!-- Un solo protagonista -->
+        <section class="hero-card">
+          <div class="hero-meta-row">
+            <span class="summary-pill">5 conceptos para hoy · ~15 min</span>
+            <span class="subject-tag">
+              <span class="subject-dot" style="background: var(--dot-math);"></span>
+              Matemáticas
+            </span>
+          </div>
+          <h2 class="concept-title">Invariancia Geométrica bajo Transformaciones</h2>
+          <p class="concept-excerpt">
+            Considere un rectángulo plano con vértices etiquetados del 1 al 4 en sentido antihorario. Si aplicamos una rotación de 180° alrededor de su centro geométrico, ¿cómo se redistribuyen las etiquetas en comparación con un giro de 90°?
+          </p>
+          <div class="hero-actions">
+            <a class="btn-primary" href="sesion_paso1_pregunta.html">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="6 4 20 12 6 20 6 4"/>
+              </svg>
+              Empezar repaso
+            </a>
+            <span class="hero-hint">Siguiente de 5 conceptos listos</span>
+          </div>
+        </section>
+
+        <!-- Materias con punto de color y lista agrupada limpia -->
+        <section>
+          <div class="section-header">
+            <span class="section-title">Materias</span>
+            <a class="section-link" href="#">Ver biblioteca ›</a>
+          </div>
+          <div class="grouped-list">
+            <div class="grouped-row">
+              <div class="grouped-row-left">
+                <span class="subject-dot" style="background: var(--dot-math);"></span>
+                <span>Matemáticas</span>
+              </div>
+              <div class="grouped-row-right">
+                <span>5 hoy · 12 total</span>
+                <div class="mini-bar"><div class="mini-bar-fill" style="width:68%; background: var(--dot-math);"></div></div>
+              </div>
+            </div>
+            <div class="grouped-row">
+              <div class="grouped-row-left">
+                <span class="subject-dot" style="background: var(--dot-physics);"></span>
+                <span>Física</span>
+              </div>
+              <div class="grouped-row-right">
+                <span>0 hoy · 8 total</span>
+                <div class="mini-bar"><div class="mini-bar-fill" style="width:82%; background: var(--dot-physics);"></div></div>
+              </div>
+            </div>
+            <div class="grouped-row">
+              <div class="grouped-row-left">
+                <span class="subject-dot" style="background: var(--dot-cs);"></span>
+                <span>Computación</span>
+              </div>
+              <div class="grouped-row-right">
+                <span>0 hoy · 6 total</span>
+                <div class="mini-bar"><div class="mini-bar-fill" style="width:54%; background: var(--dot-cs);"></div></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    function applyTheme(t) {
+      document.documentElement.setAttribute('data-theme', t);
+      document.getElementById('themeLabel').textContent = t === 'dark' ? 'Tinta Oscura' : 'Papel Claro';
+    }
+    if (params.get('theme') === 'dark') applyTheme('dark');
+    function toggleTheme() {
+      const cur = document.documentElement.getAttribute('data-theme');
+      applyTheme(cur === 'dark' ? 'light' : 'dark');
+    }
+  </script>
+</body>
+</html>
