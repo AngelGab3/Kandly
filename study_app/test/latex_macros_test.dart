@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:study_app/utils/latex_macros.dart';
+import 'package:study_app/core/utils/latex_macros.dart';
 
 void main() {
   group('expandStudyMacros', () {

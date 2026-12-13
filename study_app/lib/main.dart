@@ -1,29 +1,40 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import 'screens/study_session_screen.dart';
-import 'services/backend_service.dart';
-import 'services/local_cache.dart';
-import 'theme/editorial_theme.dart';
+import 'app.dart';
+import 'core/di/providers.dart';
+import 'core/storage/app_database.dart';
+import 'core/storage/graphic_cache_store.dart';
+import 'core/storage/legacy_cache_migrator.dart';
+import 'core/storage/token_store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final cache = await LocalCache.open();
-  final backend = HybridBackendService(cache: cache);
-  runApp(MyNotesStudyApp(backend: backend));
-}
 
-class MyNotesStudyApp extends StatelessWidget {
-  const MyNotesStudyApp({super.key, required this.backend});
+  final prefs = await SharedPreferences.getInstance();
+  final db = AppDatabase();
+  final graphicStore = GraphicCacheStore.create();
+  final tokenStore = TokenStore();
 
-  final StudyBackend backend;
+  await LegacyCacheMigrator(
+    prefs: prefs,
+    db: db,
+    graphicStore: graphicStore,
+  ).migrateIfNeeded();
 
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Kandly · Estudio Neurocognitivo',
-      debugShowCheckedModeBanner: false,
-      theme: buildEditorialTheme(),
-      home: StudySessionScreen(backend: backend),
-    );
-  }
+  final initialConfig = await loadInitialBackendConfig(prefs, tokenStore);
+
+  runApp(
+    ProviderScope(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        appDatabaseProvider.overrideWithValue(db),
+        graphicCacheStoreProvider.overrideWithValue(graphicStore),
+        tokenStoreProvider.overrideWithValue(tokenStore),
+        initialBackendConfigProvider.overrideWithValue(initialConfig),
+      ],
+      child: const KandlyApp(),
+    ),
+  );
 }
