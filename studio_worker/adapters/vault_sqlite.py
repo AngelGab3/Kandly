@@ -127,6 +127,17 @@ class VaultRepository:
                 reviewed_at TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS notebook_folders (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                subject_area TEXT NOT NULL DEFAULT 'interdisciplinary',
+                cover_color TEXT NOT NULL DEFAULT '#3B82C4',
+                include_in_flashcards INTEGER NOT NULL DEFAULT 1,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS notebook_ops (
                 op_seq INTEGER PRIMARY KEY AUTOINCREMENT,
                 client_op_id TEXT NOT NULL UNIQUE,
@@ -168,8 +179,12 @@ class VaultRepository:
         self._ensure_column("review_logs", "pre_review_fsrs_json", "TEXT")
 
         # Kandly Studio notebook extensions (backward-compatible migrations)
+        self._ensure_column("notebooks", "folder_id", "TEXT")
         self._ensure_column("notebooks", "folder_name", "TEXT NOT NULL DEFAULT ''")
         self._ensure_column("notebooks", "cover_color", "TEXT NOT NULL DEFAULT '#E65C00'")
+        self._ensure_column("notebooks", "cover_style", "TEXT NOT NULL DEFAULT 'classic'")
+        self._ensure_column("notebooks", "include_in_flashcards", "INTEGER NOT NULL DEFAULT 1")
+        self._ensure_column("notebooks", "structured_doc_markdown", "TEXT NOT NULL DEFAULT ''")
         self._ensure_column("notebooks", "default_template", "TEXT NOT NULL DEFAULT 'dot_grid'")
         self._ensure_column("notebooks", "page_count", "INTEGER NOT NULL DEFAULT 0")
         self._ensure_column("notebooks", "updated_at", "TEXT")
@@ -185,6 +200,7 @@ class VaultRepository:
         self._ensure_column("note_pages", "audio_asset_path", "TEXT")
         self._ensure_column("note_pages", "audio_duration_ms", "INTEGER NOT NULL DEFAULT 0")
         self._ensure_column("note_pages", "embedding_json", "TEXT")
+        self._ensure_column("note_pages", "structured_doc_markdown", "TEXT NOT NULL DEFAULT ''")
         self._ensure_column("note_pages", "updated_at", "TEXT")
 
         self._ensure_column("concepts", "anchor_bbox_json", "TEXT")
@@ -985,8 +1001,11 @@ class VaultRepository:
         language: str = "es",
         source_type: str = "kandly_native",
         source_path: str | None = None,
+        folder_id: str | None = None,
         folder_name: str = "",
         cover_color: str = "#E65C00",
+        cover_style: str = "classic",
+        include_in_flashcards: bool = True,
         default_template: str = "dot_grid",
         initial_pages: int = 1,
         orientation: str = "portrait",
@@ -1009,8 +1028,9 @@ class VaultRepository:
                 """
                 INSERT INTO notebooks (
                     id, source_type, source_path, title, subject_area, language,
-                    folder_name, cover_color, default_template, page_count, last_synced_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    folder_id, folder_name, cover_color, cover_style, include_in_flashcards,
+                    default_template, page_count, last_synced_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     nb_id,
@@ -1019,8 +1039,11 @@ class VaultRepository:
                     title,
                     subject_area,
                     language,
+                    folder_id,
                     folder_name,
                     cover_color,
+                    cover_style,
+                    1 if include_in_flashcards else 0,
                     default_template,
                     page_count_target,
                     now,
@@ -1097,8 +1120,16 @@ class VaultRepository:
                     "language": str(d["language"]),
                     "source_type": str(d["source_type"]),
                     "source_path": str(d["source_path"]),
+                    "folder_id": d.get("folder_id"),
                     "folder_name": str(d.get("folder_name") or ""),
                     "cover_color": str(d.get("cover_color") or "#E65C00"),
+                    "cover_style": str(d.get("cover_style") or "classic"),
+                    "include_in_flashcards": bool(
+                        d.get("include_in_flashcards")
+                        if d.get("include_in_flashcards") is not None
+                        else 1
+                    ),
+                    "structured_doc_markdown": str(d.get("structured_doc_markdown") or ""),
                     "default_template": str(d.get("default_template") or "dot_grid"),
                     "page_count": int(d.get("actual_pages") or d.get("page_count") or 0),
                     "updated_at": str(d.get("updated_at") or d.get("last_synced_at") or ""),
@@ -1166,6 +1197,7 @@ class VaultRepository:
                     "audio_asset_path": pd.get("audio_asset_path"),
                     "audio_duration_ms": int(pd.get("audio_duration_ms") or 0),
                     "ocr_markdown": str(pd.get("ocr_markdown") or ""),
+                    "structured_doc_markdown": str(pd.get("structured_doc_markdown") or ""),
                     "strokes": strokes if isinstance(strokes, list) else [],
                     "objects": objs_by_page.get(pid, []),
                     "updated_at": str(pd.get("updated_at") or pd.get("processed_at") or ""),
@@ -1185,14 +1217,262 @@ class VaultRepository:
             "language": str(nb["language"]),
             "source_type": str(nb["source_type"]),
             "source_path": str(nb["source_path"]),
+            "folder_id": nb.get("folder_id"),
             "folder_name": str(nb.get("folder_name") or ""),
             "cover_color": str(nb.get("cover_color") or "#E65C00"),
+            "cover_style": str(nb.get("cover_style") or "classic"),
+            "include_in_flashcards": bool(
+                nb.get("include_in_flashcards")
+                if nb.get("include_in_flashcards") is not None
+                else 1
+            ),
+            "structured_doc_markdown": str(nb.get("structured_doc_markdown") or ""),
             "default_template": str(nb.get("default_template") or "dot_grid"),
             "page_count": len(pages),
             "updated_at": str(nb.get("updated_at") or nb.get("last_synced_at") or ""),
             "pages": pages,
             "latest_op_seq": latest_seq,
         }
+
+    def list_folders(self) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            """
+            SELECT f.*,
+                   (SELECT COUNT(*) FROM notebooks n WHERE n.folder_id = f.id) AS notebook_count
+            FROM notebook_folders f
+            ORDER BY f.sort_order ASC, f.updated_at DESC
+            """
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            out.append(
+                {
+                    "id": str(d["id"]),
+                    "name": str(d["name"]),
+                    "subject_area": str(d.get("subject_area") or "interdisciplinary"),
+                    "cover_color": str(d.get("cover_color") or "#3B82C4"),
+                    "include_in_flashcards": bool(d.get("include_in_flashcards", 1)),
+                    "sort_order": int(d.get("sort_order") or 0),
+                    "notebook_count": int(d.get("notebook_count") or 0),
+                    "created_at": str(d.get("created_at") or ""),
+                    "updated_at": str(d.get("updated_at") or ""),
+                }
+            )
+        return out
+
+    def get_folder(self, folder_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            """
+            SELECT f.*,
+                   (SELECT COUNT(*) FROM notebooks n WHERE n.folder_id = f.id) AS notebook_count
+            FROM notebook_folders f
+            WHERE f.id = ?
+            """,
+            (folder_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        d = dict(row)
+        return {
+            "id": str(d["id"]),
+            "name": str(d["name"]),
+            "subject_area": str(d.get("subject_area") or "interdisciplinary"),
+            "cover_color": str(d.get("cover_color") or "#3B82C4"),
+            "include_in_flashcards": bool(d.get("include_in_flashcards", 1)),
+            "sort_order": int(d.get("sort_order") or 0),
+            "notebook_count": int(d.get("notebook_count") or 0),
+            "created_at": str(d.get("created_at") or ""),
+            "updated_at": str(d.get("updated_at") or ""),
+        }
+
+    def create_folder(
+        self,
+        name: str,
+        subject_area: str = "interdisciplinary",
+        cover_color: str = "#3B82C4",
+        include_in_flashcards: bool = True,
+        sort_order: int = 0,
+        folder_id: str | None = None,
+    ) -> dict[str, Any]:
+        fid = folder_id or str(uuid.uuid4())
+        existing = self.get_folder(fid)
+        if existing is not None:
+            return existing
+        now = _utc_now()
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO notebook_folders (
+                    id, name, subject_area, cover_color, include_in_flashcards,
+                    sort_order, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    fid,
+                    name.strip(),
+                    subject_area,
+                    cover_color,
+                    1 if include_in_flashcards else 0,
+                    sort_order,
+                    now,
+                    now,
+                ),
+            )
+        created = self.get_folder(fid)
+        assert created is not None
+        return created
+
+    def update_folder(
+        self,
+        folder_id: str,
+        *,
+        name: str | None = None,
+        subject_area: str | None = None,
+        cover_color: str | None = None,
+        include_in_flashcards: bool | None = None,
+        sort_order: int | None = None,
+    ) -> dict[str, Any] | None:
+        cur = self.get_folder(folder_id)
+        if cur is None:
+            return None
+        now = _utc_now()
+        next_name = name.strip() if name is not None else cur["name"]
+        next_subj = subject_area if subject_area is not None else cur["subject_area"]
+        next_color = cover_color if cover_color is not None else cur["cover_color"]
+        next_inc = (
+            include_in_flashcards
+            if include_in_flashcards is not None
+            else bool(cur["include_in_flashcards"])
+        )
+        next_order = sort_order if sort_order is not None else int(cur["sort_order"])
+        with self._conn:
+            self._conn.execute(
+                """
+                UPDATE notebook_folders
+                SET name = ?, subject_area = ?, cover_color = ?, include_in_flashcards = ?,
+                    sort_order = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    next_name,
+                    next_subj,
+                    next_color,
+                    1 if next_inc else 0,
+                    next_order,
+                    now,
+                    folder_id,
+                ),
+            )
+            if name is not None:
+                self._conn.execute(
+                    "UPDATE notebooks SET folder_name = ?, updated_at = ? WHERE folder_id = ?",
+                    (next_name, now, folder_id),
+                )
+        return self.get_folder(folder_id)
+
+    def delete_folder(self, folder_id: str) -> bool:
+        now = _utc_now()
+        with self._conn:
+            self._conn.execute(
+                "UPDATE notebooks SET folder_id = NULL, folder_name = '', updated_at = ? WHERE folder_id = ?",
+                (now, folder_id),
+            )
+            cur = self._conn.execute("DELETE FROM notebook_folders WHERE id = ?", (folder_id,))
+        return cur.rowcount > 0
+
+    def update_studio_notebook(
+        self,
+        notebook_id: str,
+        *,
+        title: str | None = None,
+        subject_area: str | None = None,
+        folder_id: str | None = None,
+        clear_folder: bool = False,
+        folder_name: str | None = None,
+        cover_color: str | None = None,
+        cover_style: str | None = None,
+        include_in_flashcards: bool | None = None,
+        structured_doc_markdown: str | None = None,
+    ) -> dict[str, Any] | None:
+        cur = self.get_studio_notebook(notebook_id)
+        if cur is None:
+            return None
+        now = _utc_now()
+        next_folder_id = None if clear_folder else (folder_id if folder_id is not None else cur.get("folder_id"))
+        next_folder_name = "" if clear_folder else (folder_name if folder_name is not None else cur.get("folder_name", ""))
+        if next_folder_id and not next_folder_name:
+            f = self.get_folder(str(next_folder_id))
+            if f is not None:
+                next_folder_name = str(f["name"])
+        with self._conn:
+            self._conn.execute(
+                """
+                UPDATE notebooks
+                SET title = ?, subject_area = ?, folder_id = ?, folder_name = ?,
+                    cover_color = ?, cover_style = ?, include_in_flashcards = ?,
+                    structured_doc_markdown = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    title.strip() if title is not None else cur["title"],
+                    subject_area if subject_area is not None else cur["subject_area"],
+                    next_folder_id,
+                    next_folder_name,
+                    cover_color if cover_color is not None else cur["cover_color"],
+                    cover_style if cover_style is not None else cur["cover_style"],
+                    1 if (include_in_flashcards if include_in_flashcards is not None else cur["include_in_flashcards"]) else 0,
+                    structured_doc_markdown if structured_doc_markdown is not None else cur.get("structured_doc_markdown", ""),
+                    now,
+                    notebook_id,
+                ),
+            )
+        return self.get_studio_notebook(notebook_id)
+
+    def set_page_structured_doc(self, page_id: str, markdown: str) -> None:
+        now = _utc_now()
+        with self._conn:
+            self._conn.execute(
+                "UPDATE note_pages SET structured_doc_markdown = ?, updated_at = ? WHERE id = ?",
+                (markdown, now, page_id),
+            )
+
+    def delete_cards(self, card_ids: list[str]) -> list[str]:
+        deleted: list[str] = []
+        with self._conn:
+            for cid in card_ids:
+                cur = self._conn.execute("DELETE FROM cards WHERE id = ?", (cid,))
+                if cur.rowcount > 0:
+                    deleted.append(cid)
+        return deleted
+
+    def list_notebooks_for_flashcard_generation(
+        self,
+        *,
+        folder_ids: list[str] | None = None,
+        notebook_ids: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        all_nbs = self.list_studio_notebooks()
+        folders_by_id = {f["id"]: f for f in self.list_folders()}
+        selected: list[dict[str, Any]] = []
+        folder_set = set(folder_ids or [])
+        nb_set = set(notebook_ids or [])
+        for nb in all_nbs:
+            if nb_set:
+                if nb["id"] in nb_set:
+                    selected.append(nb)
+                continue
+            if folder_set:
+                if nb.get("folder_id") in folder_set:
+                    selected.append(nb)
+                continue
+            fid = nb.get("folder_id")
+            if fid and fid in folders_by_id:
+                if folders_by_id[fid]["include_in_flashcards"] and nb.get("include_in_flashcards", True):
+                    selected.append(nb)
+            elif nb.get("include_in_flashcards", True):
+                selected.append(nb)
+        return selected
 
     def delete_studio_notebook(self, notebook_id: str) -> bool:
         with self._conn:
@@ -1503,7 +1783,7 @@ class VaultRepository:
 
         elif op_type == "page_meta" and page_id:
             row = self._conn.execute(
-                "SELECT orientation, template, is_bookmarked, ocr_markdown FROM note_pages WHERE id = ?",
+                "SELECT orientation, template, is_bookmarked, ocr_markdown, structured_doc_markdown FROM note_pages WHERE id = ?",
                 (page_id,),
             ).fetchone()
             if row is not None:
@@ -1511,16 +1791,18 @@ class VaultRepository:
                 template = str(payload.get("template", row["template"]))
                 is_bm = 1 if bool(payload.get("is_bookmarked", bool(row["is_bookmarked"]))) else 0
                 ocr = str(payload.get("ocr_markdown", row["ocr_markdown"] or ""))
+                sdoc = str(payload.get("structured_doc_markdown", row["structured_doc_markdown"] or ""))
                 w = LETTER_LANDSCAPE_WIDTH if orientation == "landscape" else LETTER_PORTRAIT_WIDTH
                 h = LETTER_LANDSCAPE_HEIGHT if orientation == "landscape" else LETTER_PORTRAIT_HEIGHT
                 self._conn.execute(
                     """
                     UPDATE note_pages
                     SET orientation = ?, template = ?, is_bookmarked = ?,
-                        page_width = ?, page_height = ?, ocr_markdown = ?, updated_at = ?
+                        page_width = ?, page_height = ?, ocr_markdown = ?,
+                        structured_doc_markdown = ?, updated_at = ?
                     WHERE id = ?
                     """,
-                    (orientation, template, is_bm, w, h, ocr, now, page_id),
+                    (orientation, template, is_bm, w, h, ocr, sdoc, now, page_id),
                 )
 
         elif op_type == "page_insert":

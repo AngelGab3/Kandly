@@ -6,11 +6,12 @@ import 'package:go_router/go_router.dart';
 
 import '../di/providers.dart';
 import '../theme/app_theme.dart';
+import '../theme/appearance_prefs.dart';
 import '../theme/kandly_theme.dart';
 import 'kandly_glass_bar.dart';
 import 'paper_grain_overlay.dart';
 
-enum KandlyNavTab { home, notebooks, session, library, settings }
+enum KandlyNavTab { home, notebooks, session, library, tutorial, settings }
 
 class _NavItemData {
   const _NavItemData({
@@ -58,6 +59,13 @@ const _navItems = <_NavItemData>[
     activeIcon: CupertinoIcons.square_stack_3d_up_fill,
   ),
   _NavItemData(
+    tab: KandlyNavTab.tutorial,
+    label: 'Guía',
+    route: '/tutorial',
+    icon: CupertinoIcons.compass,
+    activeIcon: CupertinoIcons.compass_fill,
+  ),
+  _NavItemData(
     tab: KandlyNavTab.settings,
     label: 'Ajustes',
     route: '/settings',
@@ -90,6 +98,7 @@ class KandlyAdaptiveScaffold extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final k = context.kandly;
     final themeMode = ref.watch(themeModeProvider);
+    final themeId = ref.watch(kandlyThemeIdProvider);
 
     return PaperGrainOverlay(
       child: LayoutBuilder(
@@ -103,11 +112,17 @@ class KandlyAdaptiveScaffold extends ConsumerWidget {
                   _Sidebar(
                     activeTab: activeTab,
                     themeMode: themeMode,
+                    themeLabel: themeId.label,
                     onSelect: (item) => _selectTab(context, item),
                     onToggleTheme: () {
                       HapticFeedback.selectionClick();
-                      final next = k.isDark ? ThemeMode.light : ThemeMode.dark;
-                      ref.read(themeModeProvider.notifier).setMode(next);
+                      final nextId = k.isDark
+                          ? KandlyThemeId.paperLight
+                          : KandlyThemeId.inkDark;
+                      ref.read(kandlyThemeIdProvider.notifier).setTheme(nextId);
+                      ref.read(themeModeProvider.notifier).setMode(
+                        nextId.isDark ? ThemeMode.dark : ThemeMode.light,
+                      );
                     },
                   ),
                   VerticalDivider(width: 1, thickness: 1, color: k.borderSubtle),
@@ -135,12 +150,14 @@ class _Sidebar extends StatelessWidget {
   const _Sidebar({
     required this.activeTab,
     required this.themeMode,
+    required this.themeLabel,
     required this.onSelect,
     required this.onToggleTheme,
   });
 
   final KandlyNavTab activeTab;
   final ThemeMode themeMode;
+  final String themeLabel;
   final ValueChanged<_NavItemData> onSelect;
   final VoidCallback onToggleTheme;
 
@@ -257,7 +274,7 @@ class _Sidebar extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        k.isDark ? 'Tinta Oscura' : 'Papel Claro',
+                        themeLabel,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: textTheme.bodySmall?.copyWith(

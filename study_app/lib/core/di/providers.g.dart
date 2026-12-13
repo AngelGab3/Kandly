@@ -462,7 +462,7 @@ final class NotebookRepositoryProvider
 }
 
 String _$notebookRepositoryHash() =>
-    r'154b71232ad0de49d1db01d54d054931e1fcd6e8';
+    r'38c20ee88f349b67d6ec6b58856dd0386d4a575a';
 
 @ProviderFor(ThemeModeNotifier)
 final themeModeProvider = ThemeModeNotifierProvider._();

@@ -31,6 +31,7 @@ from studio_worker.domain.contracts import (
     PencilToLatexRequest,
     PencilToLatexResponse,
 )
+from studio_worker.domain.notebook_models import BatchDeleteRequest, BatchDeleteResponse
 from studio_worker.entrypoints.notebooks_router import build_notebooks_router
 from studio_worker.services.evaluator import evaluate_answer, override_card_rating
 from studio_worker.services.pencil import recognize_handwritten_math
@@ -84,7 +85,7 @@ def create_app(
         allow_origins=_allowed_origins_from_env(),
         allow_origin_regex=r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$",
         allow_credentials=False,
-        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["authorization", "x-client-info", "apikey", "content-type"],
     )
 
@@ -147,6 +148,20 @@ def create_app(
             finally:
                 vault.close()
         return CardsListResponse(cards=[_serialize_card(c) for c in cards])
+
+    @app.post("/cards/batch-delete", response_model=BatchDeleteResponse)
+    def batch_delete_cards(body: BatchDeleteRequest) -> BatchDeleteResponse:
+        with vault_lock:
+            vault = _open_vault()
+            try:
+                deleted = vault.delete_cards(body.ids)
+            finally:
+                vault.close()
+        return BatchDeleteResponse(
+            ok=True,
+            deleted_count=len(deleted),
+            deleted_ids=deleted,
+        )
 
     @app.get("/graphics/{card_id}/{filename}")
     def get_graphic(card_id: str, filename: str) -> FileResponse:

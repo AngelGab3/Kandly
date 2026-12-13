@@ -16,6 +16,8 @@ class SettingsBackendSection extends StatelessWidget {
     required this.sbAnonCtrl,
     required this.sbEmailCtrl,
     required this.sbPassCtrl,
+    required this.geminiKeyCtrl,
+    required this.geminiModelCtrl,
     required this.healthOk,
     required this.onModeChanged,
     required this.onSignInSupabase,
@@ -28,6 +30,8 @@ class SettingsBackendSection extends StatelessWidget {
   final TextEditingController sbAnonCtrl;
   final TextEditingController sbEmailCtrl;
   final TextEditingController sbPassCtrl;
+  final TextEditingController geminiKeyCtrl;
+  final TextEditingController geminiModelCtrl;
   final bool? healthOk;
   final ValueChanged<BackendMode> onModeChanged;
   final VoidCallback onSignInSupabase;
@@ -41,7 +45,7 @@ class SettingsBackendSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const KandlySectionHeader(title: 'Conexión y servidor'),
+        const KandlySectionHeader(title: 'Conexión e IA Autónoma (BYOK)'),
         KandlyGroupedList(
           children: [
             Padding(
@@ -55,13 +59,18 @@ class SettingsBackendSection extends StatelessWidget {
                     items: const [
                       KandlySegmentItem(
                         value: BackendMode.localMac,
-                        label: 'Mac local (FastAPI)',
+                        label: 'Mac local',
                         icon: CupertinoIcons.desktopcomputer,
                       ),
                       KandlySegmentItem(
                         value: BackendMode.supabaseCloud,
                         label: 'Supabase 24/7',
                         icon: CupertinoIcons.cloud,
+                      ),
+                      KandlySegmentItem(
+                        value: BackendMode.directGemini,
+                        label: 'IA Directa',
+                        icon: CupertinoIcons.sparkles,
                       ),
                     ],
                   ),
@@ -75,7 +84,7 @@ class SettingsBackendSection extends StatelessWidget {
                         hintText: 'http://127.0.0.1:8765',
                       ),
                     )
-                  else ...[
+                  else if (mode == BackendMode.supabaseCloud) ...[
                     TextField(
                       controller: sbUrlCtrl,
                       style: AppTheme.monoData(context, color: k.inkPrimary),
@@ -116,7 +125,42 @@ class SettingsBackendSection extends StatelessWidget {
                         child: const Text('Iniciar sesión en Supabase'),
                       ),
                     ),
+                  ] else ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: k.accentSoft,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        'Modo autónomo ideal para compartir con amigos: pega una clave gratuita de Google AI Studio (aistudio.google.com) para activar OCR → LaTeX, Documento Editorial, Lazo Cognitivo y Flashcards al instante sin configurar servidores.',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: k.inkPrimary,
+                        ),
+                      ),
+                    ),
                   ],
+
+                  const SizedBox(height: 14),
+                  // Always allow saving optional Gemini BYOK fallback key (encrypted in Keychain!)
+                  TextField(
+                    controller: geminiKeyCtrl,
+                    obscureText: true,
+                    style: AppTheme.monoData(context, color: k.inkPrimary),
+                    decoration: const InputDecoration(
+                      labelText: 'Clave API de Gemini (BYOK · Keychain seguro)',
+                      hintText: 'AIzaSy… (opcional como respaldo automático)',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: geminiModelCtrl,
+                    style: AppTheme.monoData(context, color: k.inkPrimary),
+                    decoration: const InputDecoration(
+                      labelText: 'Modelo Gemini',
+                      hintText: 'gemini-2.5-flash',
+                    ),
+                  ),
                   const SizedBox(height: 16),
                   Wrap(
                     spacing: 12,

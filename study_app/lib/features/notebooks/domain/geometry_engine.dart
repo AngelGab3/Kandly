@@ -278,11 +278,14 @@ class LassoSelectionResult {
     required this.strokeIds,
     required this.objectIds,
     required this.boundingBox,
+    this.lassoPolygon = const [],
   });
 
   final Set<String> strokeIds;
   final Set<String> objectIds;
   final Rect boundingBox;
+  /// Exact closed freehand contour drawn by the user (empty when rectangular marquee was used).
+  final List<Offset> lassoPolygon;
 
   bool get isEmpty => strokeIds.isEmpty && objectIds.isEmpty;
 }
@@ -369,6 +372,7 @@ LassoSelectionResult computeLassoSelection({
     strokeIds: selectedStrokes,
     objectIds: selectedObjects,
     boundingBox: unionBox ?? Rect.zero,
+    lassoPolygon: hasPoly ? List<Offset>.unmodifiable(polygon) : const [],
   );
 }
 
@@ -500,8 +504,8 @@ List<InkPoint> _offsetsToInkPoints(List<Offset> pts, double pressure) {
   ];
 }
 
-/// Recognizes STEM Auto-Shapes (line, arrow, triangle, rectangle/theorem box, circle/ellipse, arc, 2D axes)
-/// when the user holds the Apple Pencil still (~450 ms) at the end of a stroke.
+/// Recognizes STEM Auto-Shapes (line, arrow, triangle, rectangle/theorem box, circle/ellipse, 2D/3D axes)
+/// when the user deliberately holds the Apple Pencil still (~650 ms) at the end of a stroke.
 AutoShapeMatch? recognizeHoldToSnapShape(
   InkStroke rawStroke, {
   required String Function() nextId,
@@ -514,17 +518,17 @@ AutoShapeMatch? recognizeHoldToSnapShape(
   for (var i = 0; i < offsets.length - 1; i++) {
     pathLen += (offsets[i + 1] - offsets[i]).distance;
   }
-  if (pathLen < 24.0) return null;
+  if (pathLen < 42.0) return null;
 
   final start = offsets.first;
   final end = offsets.last;
   final chord = (end - start).distance;
   final bbox = _pointsBounds(offsets);
   final diag = math.sqrt(bbox.width * bbox.width + bbox.height * bbox.height);
-  if (diag < 18.0) return null;
+  if (diag < 30.0) return null;
 
-  // 1. Straight line (very high chord / pathLen ratio)
-  if (chord / pathLen > 0.92) {
+  // 1. Straight line (strict chord / pathLen ratio so handwritten letters never snap)
+  if (chord / pathLen > 0.96 && chord >= 36.0) {
     final snapped = rawStroke.copyWith(
       id: rawStroke.id,
       tool: InkToolKind.autoShape,
@@ -540,7 +544,7 @@ AutoShapeMatch? recognizeHoldToSnapShape(
   }
 
   // 2. Closed shapes: circle, ellipse, triangle, rectangle/theorem box
-  final isClosed = chord < math.max(36.0, diag * 0.28);
+  final isClosed = chord < math.max(28.0, diag * 0.22);
   if (isClosed) {
     final center = bbox.center;
     final rx = math.max(6.0, bbox.width * 0.5);
@@ -563,7 +567,7 @@ AutoShapeMatch? recognizeHoldToSnapShape(
         ? simplified.sublist(0, simplified.length - 1)
         : simplified;
 
-    if (avgEllipseErr < 0.16 && verts.length >= 5) {
+    if (avgEllipseErr < 0.11 && verts.length >= 5 && pts.length >= 16) {
       final aspect = rx / ry;
       final isCircle = aspect > 0.80 && aspect < 1.25;
       final finalRx = isCircle ? (rx + ry) * 0.5 : rx;
@@ -593,7 +597,7 @@ AutoShapeMatch? recognizeHoldToSnapShape(
       );
     }
 
-    if (verts.length == 3) {
+    if (verts.length == 3 && diag >= 48.0) {
       final tri = [...verts, verts.first];
       return AutoShapeMatch(
         kind: AutoShapeKind.triangle,
@@ -608,30 +612,44 @@ AutoShapeMatch? recognizeHoldToSnapShape(
       );
     }
 
-    if (verts.length == 4) {
-      final rectPts = [
-        bbox.topLeft,
-        bbox.topRight,
-        bbox.bottomRight,
-        bbox.bottomLeft,
-        bbox.topLeft,
-      ];
-      return AutoShapeMatch(
-        kind: AutoShapeKind.rectangle,
-        strokes: [
-          rawStroke.copyWith(
-            tool: InkToolKind.autoShape,
-            points: _offsetsToInkPoints(rectPts, 1.0),
-          ),
-        ],
-        controlPoints: [
+    if (verts.length == 4 && bbox.width >= 36.0 && bbox.height >= 36.0) {
+      // Require genuinely orthogonal corners so curved closed handwriting doesn't snap to a box
+      var rightAngles = 0;
+      for (var i = 0; i < 4; i++) {
+        final prevV = verts[(i + 3) % 4] - verts[i];
+        final nextV = verts[(i + 1) % 4] - verts[i];
+        if (prevV.distance > 12.0 && nextV.distance > 12.0) {
+          final cosA =
+              (prevV.dx * nextV.dx + prevV.dy * nextV.dy) /
+              (prevV.distance * nextV.distance);
+          if (cosA.abs() < 0.30) rightAngles++;
+        }
+      }
+      if (rightAngles >= 3) {
+        final rectPts = [
           bbox.topLeft,
           bbox.topRight,
           bbox.bottomRight,
           bbox.bottomLeft,
-        ],
-        label: 'Caja de teorema',
-      );
+          bbox.topLeft,
+        ];
+        return AutoShapeMatch(
+          kind: AutoShapeKind.rectangle,
+          strokes: [
+            rawStroke.copyWith(
+              tool: InkToolKind.autoShape,
+              points: _offsetsToInkPoints(rectPts, 1.0),
+            ),
+          ],
+          controlPoints: [
+            bbox.topLeft,
+            bbox.topRight,
+            bbox.bottomRight,
+            bbox.bottomLeft,
+          ],
+          label: 'Caja de teorema',
+        );
+      }
     }
   }
 
@@ -762,8 +780,12 @@ AutoShapeMatch? recognizeHoldToSnapShape(
     }
   }
 
-  // 5. Open smooth arc fallback
-  if (!isClosed && chord / pathLen >= 0.45 && chord / pathLen <= 0.90) {
+  // 5. Open smooth arc fallback (only for deliberate long single-sweep arcs, never ordinary handwriting)
+  if (!isClosed &&
+      pathLen >= 135.0 &&
+      openVerts.length <= 4 &&
+      chord / pathLen >= 0.58 &&
+      chord / pathLen <= 0.88) {
     final mid = offsets[offsets.length ~/ 2];
     final arcPts = _buildQuadraticArc(start, mid, end, 28);
     return AutoShapeMatch(

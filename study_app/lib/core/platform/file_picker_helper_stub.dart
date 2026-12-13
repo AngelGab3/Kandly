@@ -44,3 +44,49 @@ Future<PickedFileBytes?> pastePlatformClipboardImageBytes() async {
     return null;
   }
 }
+
+Future<bool> savePlatformExportFileBytes({
+  required String filename,
+  required Uint8List bytes,
+  required String mimeType,
+}) async {
+  try {
+    final res = await _kandlyNativeChannel.invokeMethod<bool>(
+      'saveExportFile',
+      {
+        'filename': filename,
+        'bytes': bytes,
+        'mimeType': mimeType,
+      },
+    );
+    return res == true;
+  } on MissingPluginException {
+    return false;
+  } on PlatformException {
+    return false;
+  }
+}
+
+Future<Uint8List?> renderPlatformPdfPageLocally({
+  required Uint8List pdfBytes,
+  required int pageIndex,
+  required double width,
+  required double height,
+}) async {
+  try {
+    final res = await _kandlyNativeChannel.invokeMethod<Uint8List>(
+      'renderPdfPage',
+      {
+        'bytes': pdfBytes,
+        'pageIndex': pageIndex,
+        'width': width,
+        'height': height,
+      },
+    );
+    return res;
+  } on MissingPluginException {
+    return null;
+  } on PlatformException {
+    return null;
+  }
+}

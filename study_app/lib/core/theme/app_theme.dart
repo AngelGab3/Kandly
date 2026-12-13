@@ -26,6 +26,11 @@ class AppTheme {
   static ThemeData light() => _build(KandlyTheme.light, Brightness.light);
   static ThemeData dark() => _build(KandlyTheme.dark, Brightness.dark);
 
+  static ThemeData forThemeId(KandlyThemeId id) {
+    final k = KandlyTheme.forId(id);
+    return _build(k, k.isDark ? Brightness.dark : Brightness.light);
+  }
+
   static ThemeData _build(KandlyTheme k, Brightness brightness) {
     final scheme = ColorScheme.fromSeed(
       seedColor: k.accentCta,

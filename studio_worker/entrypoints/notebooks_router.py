@@ -28,7 +28,15 @@ from studio_worker.adapters.vault_git import VaultTimeMachine
 from studio_worker.adapters.vault_sqlite import VaultRepository
 from studio_worker.config import AppConfig
 from studio_worker.domain.notebook_models import (
+    BatchDeleteRequest,
+    BatchDeleteResponse,
+    CreateFolderRequest,
     CreateNotebookRequest,
+    FoldersListResponse,
+    GenerateFlashcardsNowRequest,
+    GenerateFlashcardsNowResponse,
+    GenerateStructuredDocRequest,
+    GenerateStructuredDocResponse,
     ImportCnoteRequest,
     ImportPdfRequest,
     LassoAuditRequest,
@@ -39,6 +47,7 @@ from studio_worker.domain.notebook_models import (
     LassoGraphicResponse,
     NotebookAnchorsResponse,
     NotebookDocumentDto,
+    NotebookFolderDto,
     NotebookSearchResponse,
     NotebooksListResponse,
     NotebookSummaryDto,
@@ -46,6 +55,8 @@ from studio_worker.domain.notebook_models import (
     PullNotebookOpsResponse,
     PushNotebookOpsRequest,
     PushNotebookOpsResponse,
+    UpdateFolderRequest,
+    UpdateNotebookRequest,
     VaultCommitDto,
     VaultHistoryResponse,
     VaultRestoreRequest,
@@ -53,6 +64,8 @@ from studio_worker.domain.notebook_models import (
     VaultSnapshotRequest,
 )
 from studio_worker.services.cognitive_lasso import (
+    generate_flashcards_now,
+    generate_structured_document,
     lasso_audit_proof,
     lasso_distill_cards,
     lasso_embed_graphic,
@@ -74,6 +87,64 @@ def build_notebooks_router(
     def _open_vault() -> VaultRepository:
         return VaultRepository(cfg.paths.vault_dir)
 
+    @api.get("/folders", response_model=FoldersListResponse)
+    def list_folders() -> FoldersListResponse:
+        with vault_lock:
+            vault = _open_vault()
+            try:
+                rows = vault.list_folders()
+            finally:
+                vault.close()
+        return FoldersListResponse(folders=[NotebookFolderDto(**r) for r in rows])
+
+    @api.post("/folders", response_model=NotebookFolderDto)
+    def create_folder(body: CreateFolderRequest) -> NotebookFolderDto:
+        with vault_lock:
+            vault = _open_vault()
+            try:
+                folder = vault.create_folder(
+                    name=body.name,
+                    subject_area=body.subject_area,
+                    cover_color=body.cover_color,
+                    include_in_flashcards=body.include_in_flashcards,
+                    sort_order=body.sort_order,
+                    folder_id=body.folder_id,
+                )
+            finally:
+                vault.close()
+        return NotebookFolderDto(**folder)
+
+    @api.patch("/folders/{folder_id}", response_model=NotebookFolderDto)
+    def update_folder(folder_id: str, body: UpdateFolderRequest) -> NotebookFolderDto:
+        with vault_lock:
+            vault = _open_vault()
+            try:
+                folder = vault.update_folder(
+                    folder_id,
+                    name=body.name,
+                    subject_area=body.subject_area,
+                    cover_color=body.cover_color,
+                    include_in_flashcards=body.include_in_flashcards,
+                    sort_order=body.sort_order,
+                )
+            finally:
+                vault.close()
+        if folder is None:
+            raise HTTPException(status_code=404, detail="Folder not found")
+        return NotebookFolderDto(**folder)
+
+    @api.delete("/folders/{folder_id}")
+    def delete_folder(folder_id: str) -> dict[str, Any]:
+        with vault_lock:
+            vault = _open_vault()
+            try:
+                ok = vault.delete_folder(folder_id)
+            finally:
+                vault.close()
+        if not ok:
+            raise HTTPException(status_code=404, detail="Folder not found")
+        return {"ok": True, "deleted_folder_id": folder_id}
+
     @api.get("/notebooks", response_model=NotebooksListResponse)
     def list_notebooks(subject: str | None = Query(default=None)) -> NotebooksListResponse:
         with vault_lock:
@@ -93,8 +164,11 @@ def build_notebooks_router(
                     title=body.title,
                     subject_area=body.subject_area,
                     language=body.language,
+                    folder_id=body.folder_id,
                     folder_name=body.folder_name,
                     cover_color=body.cover_color,
+                    cover_style=body.cover_style,
+                    include_in_flashcards=body.include_in_flashcards,
                     default_template=body.default_template,
                     initial_pages=body.initial_pages,
                     orientation=body.orientation,
@@ -120,6 +194,113 @@ def build_notebooks_router(
         if doc is None:
             raise HTTPException(status_code=404, detail="Notebook not found")
         return NotebookDocumentDto(**doc)
+
+    @api.patch("/notebooks/{notebook_id}", response_model=NotebookDocumentDto)
+    def update_notebook(notebook_id: str, body: UpdateNotebookRequest) -> NotebookDocumentDto:
+        with vault_lock:
+            vault = _open_vault()
+            try:
+                doc = vault.update_studio_notebook(
+                    notebook_id,
+                    title=body.title,
+                    subject_area=body.subject_area,
+                    folder_id=body.folder_id,
+                    clear_folder=body.clear_folder,
+                    folder_name=body.folder_name,
+                    cover_color=body.cover_color,
+                    cover_style=body.cover_style,
+                    include_in_flashcards=body.include_in_flashcards,
+                    structured_doc_markdown=body.structured_doc_markdown,
+                )
+            finally:
+                vault.close()
+        if doc is None:
+            raise HTTPException(status_code=404, detail="Notebook not found")
+        return NotebookDocumentDto(**doc)
+
+    @api.post("/notebooks/batch-delete", response_model=BatchDeleteResponse)
+    def batch_delete_notebooks(body: BatchDeleteRequest) -> BatchDeleteResponse:
+        if not body.ids:
+            return BatchDeleteResponse(ok=True, deleted_count=0, deleted_ids=[])
+        deleted: list[str] = []
+        backup_hash: str | None = None
+        with vault_lock:
+            vault = _open_vault()
+            try:
+                tm = VaultTimeMachine(cfg.paths.vault_dir)
+                tm.ensure_initialized()
+                backup = tm.snapshot(f"backup(batch-delete): before deleting {len(body.ids)} notebook(s)")
+                backup_hash = backup.commit_hash if backup else None
+                if backup_hash is None:
+                    latest = tm.list_history(limit=1)
+                    backup_hash = latest[0].commit_hash if latest else None
+                for nb_id in body.ids:
+                    doc = vault.get_studio_notebook(nb_id)
+                    if doc is None:
+                        continue
+                    nb_dir = notebook_vault_dir(cfg.paths.vault_dir, doc["subject_area"], doc["title"])
+                    if vault.delete_studio_notebook(nb_id):
+                        deleted.append(nb_id)
+                        if nb_dir.exists() and nb_dir.resolve().is_relative_to(cfg.paths.vault_dir.resolve()):
+                            shutil.rmtree(nb_dir)
+                if deleted:
+                    tm.snapshot(f"chore(batch-delete): removed {len(deleted)} notebook(s)")
+            finally:
+                vault.close()
+        return BatchDeleteResponse(
+            ok=True,
+            deleted_count=len(deleted),
+            deleted_ids=deleted,
+            backup_commit=backup_hash,
+        )
+
+    @api.post("/notebooks/{notebook_id}/structured-doc", response_model=GenerateStructuredDocResponse)
+    def generate_structured_doc_endpoint(
+        notebook_id: str,
+        body: GenerateStructuredDocRequest,
+    ) -> GenerateStructuredDocResponse:
+        with vault_lock:
+            vault = _open_vault()
+            try:
+                try:
+                    res = generate_structured_document(
+                        notebook_id=notebook_id,
+                        page_id=body.page_id,
+                        page_images_base64=body.page_images_base64,
+                        language=body.language,
+                        router=router_llm,
+                        vault=vault,
+                    )
+                except LookupError as exc:
+                    raise HTTPException(status_code=404, detail=str(exc)) from exc
+            finally:
+                vault.close()
+        return res
+
+    @api.post("/flashcards/generate-now", response_model=GenerateFlashcardsNowResponse)
+    def generate_flashcards_now_endpoint(
+        body: GenerateFlashcardsNowRequest,
+    ) -> GenerateFlashcardsNowResponse:
+        with vault_lock:
+            vault = _open_vault()
+            try:
+                res = generate_flashcards_now(
+                    folder_ids=body.folder_ids,
+                    notebook_ids=body.notebook_ids,
+                    max_cards_per_notebook=body.max_cards_per_notebook,
+                    language=body.language,
+                    router=router_llm,
+                    vault=vault,
+                )
+                if res.created_cards > 0:
+                    tm = VaultTimeMachine(cfg.paths.vault_dir)
+                    tm.ensure_initialized()
+                    tm.snapshot(
+                        f"feat(flashcards): on-demand generated {res.created_cards} card(s)"
+                    )
+                return res
+            finally:
+                vault.close()
 
     @api.delete("/notebooks/{notebook_id}")
     def delete_notebook(notebook_id: str) -> dict[str, Any]:

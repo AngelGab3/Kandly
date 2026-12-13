@@ -22,9 +22,176 @@ class LaserTrailPoint {
   final int createdMs;
 }
 
+/// Mutable ChangeNotifier backing the 120 Hz active overlay layer.
+/// Allows O(1) point appends, freehand lasso tracking, laser trail, and selection drags
+/// with ZERO widget rebuilds (`setState`) during pointer move events.
+class _ActiveOverlayController extends ChangeNotifier {
+  InkStroke? activeStrokeMeta;
+  final List<InkPoint> activePoints = <InkPoint>[];
+  AutoShapeMatch? snappedMatch;
+  AutoShapeMatch? editingAutoShape;
+  final List<LaserTrailPoint> laserTrail = <LaserTrailPoint>[];
+  final List<Offset> lassoPoly = <Offset>[];
+  Offset? lassoRectStart;
+  Offset? lassoRectEnd;
+  Offset selectionDragAccum = Offset.zero;
+
+  InkStroke? buildActiveStrokeSnapshot() {
+    final meta = activeStrokeMeta;
+    if (meta == null || activePoints.isEmpty) return null;
+    return meta.copyWith(points: List<InkPoint>.from(activePoints));
+  }
+
+  void clearActiveStroke() {
+    activeStrokeMeta = null;
+    activePoints.clear();
+  }
+
+  void notify() => notifyListeners();
+}
+
+/// Custom GestureArena participant that immediately claims Apple Pencil (stylus) pointers
+/// and single-pointer drawing gestures so ancestor ListView / InteractiveViewer
+/// NEVER scroll or pan the page while writing.
+class CanvasDrawingArenaRecognizer extends OneSequenceGestureRecognizer {
+  CanvasDrawingArenaRecognizer({
+    required this.shouldClaimPointer,
+  });
+
+  bool Function(PointerDownEvent event) shouldClaimPointer;
+  int? _claimedPointer;
+
+  @override
+  bool isPointerAllowed(PointerDownEvent event) {
+    return shouldClaimPointer(event);
+  }
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    startTrackingPointer(event.pointer, event.transform);
+    _claimedPointer = event.pointer;
+    resolve(GestureDisposition.accepted);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event is PointerUpEvent || event is PointerCancelEvent) {
+      if (_claimedPointer == event.pointer) {
+        _claimedPointer = null;
+      }
+      stopTrackingPointer(event.pointer);
+    }
+  }
+
+  @override
+  String get debugDescription => 'kandlyCanvasDrawingArena';
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    if (_claimedPointer == pointer) {
+      _claimedPointer = null;
+    }
+  }
+}
+
+/// Widget-independent rasterizer for any [NotebookPage] (works even when the page is off-screen
+/// or when the editor is currently displaying the Structured Editorial Document view).
+/// Renders paper/PDF background, highlighters, ink strokes, and text/LaTeX/socratic objects.
+Future<Uint8List> rasterizeNotebookPageToPng(
+  NotebookPage page, {
+  required KandlyTheme theme,
+  Uint8List? pdfBackgroundBytes,
+  Rect? region,
+  double scale = 2.0,
+}) async {
+  ui.Image? decodedPdf;
+  if (pdfBackgroundBytes != null && pdfBackgroundBytes.isNotEmpty) {
+    try {
+      final codec = await ui.instantiateImageCodec(pdfBackgroundBytes);
+      final frame = await codec.getNextFrame();
+      decodedPdf = frame.image;
+    } catch (_) {}
+  }
+
+  try {
+    final targetRect = region ?? Rect.fromLTWH(0, 0, page.width, page.height);
+    final pad = region != null ? 16.0 : 0.0;
+    final clamped = Rect.fromLTRB(
+      (targetRect.left - pad).clamp(0.0, page.width),
+      (targetRect.top - pad).clamp(0.0, page.height),
+      (targetRect.right + pad).clamp(1.0, page.width),
+      (targetRect.bottom + pad).clamp(1.0, page.height),
+    );
+    final outW = math.max(32, (clamped.width * scale).round());
+    final outH = math.max(32, (clamped.height * scale).round());
+
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, outW.toDouble(), outH.toDouble()),
+      Paint()..color = theme.surfaceRaised,
+    );
+    canvas.scale(scale, scale);
+    canvas.translate(-clamped.left, -clamped.top);
+
+    if (decodedPdf != null) {
+      canvas.drawImageRect(
+        decodedPdf,
+        Rect.fromLTWH(
+          0,
+          0,
+          decodedPdf.width.toDouble(),
+          decodedPdf.height.toDouble(),
+        ),
+        Rect.fromLTWH(0, 0, page.width, page.height),
+        Paint()..filterQuality = FilterQuality.high,
+      );
+    }
+
+    final strokes = page.strokes
+        .where((s) => s.bounds.overlaps(clamped))
+        .toList();
+    for (final s in strokes.where((st) => st.isHighlighter)) {
+      _paintInkStroke(canvas, s, theme: theme);
+    }
+    for (final s in strokes.where((st) => !st.isHighlighter)) {
+      _paintInkStroke(canvas, s, theme: theme);
+    }
+
+    // Also paint text/LaTeX/socratic objects onto the OCR snapshot so nothing is lost
+    for (final ob in page.objects) {
+      if (!ob.rect.overlaps(clamped)) continue;
+      final label = (ob.data['text'] ??
+              ob.data['latex'] ??
+              ob.data['marginal_note'] ??
+              '')
+          .toString()
+          .trim();
+      if (label.isEmpty) continue;
+      final tp = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: TextStyle(color: theme.inkPrimary, fontSize: 14),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: math.max(80.0, ob.width));
+      tp.paint(canvas, Offset(ob.x + 6, ob.y + 6));
+    }
+
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(outW, outH);
+    final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+    picture.dispose();
+    image.dispose();
+    return byteData!.buffer.asUint8List();
+  } finally {
+    decodedPdf?.dispose();
+  }
+}
+
 /// Dual-layer 120 Hz US Letter page renderer:
 /// 1) Committed layer backed by a cached [ui.Picture] + [SpatialStrokeIndex]
-/// 2) Isolated [RepaintBoundary] Active layer for live strokes, laser, lasso, ruler & auto-shapes.
+/// 2) Isolated [RepaintBoundary] Active layer driven by [_ActiveOverlayController] (zero setState during drawing).
 class PageCanvasView extends StatefulWidget {
   const PageCanvasView({
     super.key,
@@ -33,6 +200,7 @@ class PageCanvasView extends StatefulWidget {
     required this.inkColor,
     required this.strokeWidth,
     required this.stylusOnly,
+    this.autoShapeEnabled = true,
     required this.highlighterStraightLine,
     required this.eraserHighlighterOnly,
     required this.ruler,
@@ -46,6 +214,7 @@ class PageCanvasView extends StatefulWidget {
     required this.selectedStrokeIds,
     required this.selectedObjectIds,
     required this.selectionBbox,
+    this.selectionPolygon = const [],
     required this.onStrokeCommitted,
     required this.onAutoShapeCommitted,
     required this.onVectorErase,
@@ -67,6 +236,7 @@ class PageCanvasView extends StatefulWidget {
   final Color inkColor;
   final double strokeWidth;
   final bool stylusOnly;
+  final bool autoShapeEnabled;
   final bool highlighterStraightLine;
   final bool eraserHighlighterOnly;
   final RulerOverlayState ruler;
@@ -80,6 +250,7 @@ class PageCanvasView extends StatefulWidget {
   final Set<String> selectedStrokeIds;
   final Set<String> selectedObjectIds;
   final Rect? selectionBbox;
+  final List<Offset> selectionPolygon;
 
   final ValueChanged<InkStroke> onStrokeCommitted;
   final ValueChanged<List<InkStroke>> onAutoShapeCommitted;
@@ -102,22 +273,22 @@ class PageCanvasView extends StatefulWidget {
 
 class PageCanvasViewState extends State<PageCanvasView> {
   final SpatialStrokeIndex _spatialIndex = SpatialStrokeIndex();
+  final _ActiveOverlayController _overlayCtrl = _ActiveOverlayController();
   ui.Picture? _committedPicture;
   bool? _committedIsDark;
+  Color? _committedSurfaceColor;
   int _committedCacheKey = 0;
   ui.Image? _pdfBgImage;
   Uint8List? _lastPdfBytes;
 
   // Active 120 Hz stroke & interactive Auto-Shape control-point state
-  InkStroke? _activeStroke;
-  AutoShapeMatch? _snappedMatch;
-  AutoShapeMatch? _editingAutoShape;
   int? _draggingControlPointIndex;
   Timer? _holdToSnapTimer;
   Offset? _lastStylusPos;
   int _lastPointMs = 0;
-  int _activePointerCount = 0;
+  final Set<int> _activeTouchPointers = <int>{};
   int? _drawingPointerId;
+  bool _drawingPointerIsStylus = false;
 
   // Batched Eraser drag state (emits 1 atomic Undo command & 1 delta op per swipe)
   bool _isErasingDrag = false;
@@ -126,16 +297,11 @@ class PageCanvasViewState extends State<PageCanvasView> {
   final Set<String> _eraserOrigIds = {};
   final Set<String> _eraserTouchedOrigIds = {};
 
-  // Laser pointer ephemeral trail
-  final List<LaserTrailPoint> _laserTrail = [];
+  // Laser pointer ephemeral fade timer
   Timer? _laserFadeTimer;
 
-  // Lasso path / rect / drag
-  final List<Offset> _lassoPoly = [];
-  Offset? _lassoRectStart;
-  Offset? _lassoRectEnd;
+  // Lasso selection drag flag
   bool _draggingSelection = false;
-  Offset _selectionDragAccum = Offset.zero;
 
   // Ruler drag state
   bool _draggingRuler = false;
@@ -154,7 +320,8 @@ class PageCanvasViewState extends State<PageCanvasView> {
   @override
   void didUpdateWidget(covariant PageCanvasView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.toolMode != widget.toolMode && _editingAutoShape != null) {
+    if (oldWidget.toolMode != widget.toolMode &&
+        _overlayCtrl.editingAutoShape != null) {
       _commitEditingAutoShape();
     }
     if (!identical(oldWidget.page.strokes, widget.page.strokes) ||
@@ -170,10 +337,11 @@ class PageCanvasViewState extends State<PageCanvasView> {
   }
 
   void _commitEditingAutoShape() {
-    final shape = _editingAutoShape;
+    final shape = _overlayCtrl.editingAutoShape;
     if (shape == null) return;
-    _editingAutoShape = null;
+    _overlayCtrl.editingAutoShape = null;
     _draggingControlPointIndex = null;
+    _overlayCtrl.notify();
     if (shape.strokes.isNotEmpty) {
       widget.onAutoShapeCommitted(shape.strokes);
     }
@@ -183,9 +351,19 @@ class PageCanvasViewState extends State<PageCanvasView> {
   void dispose() {
     _holdToSnapTimer?.cancel();
     _laserFadeTimer?.cancel();
+    _overlayCtrl.dispose();
     _committedPicture?.dispose();
     _pdfBgImage?.dispose();
     super.dispose();
+  }
+
+  /// Rasterizes the full US Letter page to PNG bytes for Handwritten -> Structured Editorial Document OCR.
+  Future<Uint8List> captureFullPagePng({required KandlyTheme theme}) {
+    return rasterizeNotebookPageToPng(
+      widget.page,
+      theme: theme,
+      pdfBackgroundBytes: widget.pdfBackgroundBytes,
+    );
   }
 
   void _invalidateCommittedCache() {
@@ -247,6 +425,20 @@ class PageCanvasViewState extends State<PageCanvasView> {
     canvas.scale(scale, scale);
     canvas.translate(-clamped.left, -clamped.top);
 
+    if (_pdfBgImage != null) {
+      canvas.drawImageRect(
+        _pdfBgImage!,
+        Rect.fromLTWH(
+          0,
+          0,
+          _pdfBgImage!.width.toDouble(),
+          _pdfBgImage!.height.toDouble(),
+        ),
+        Rect.fromLTWH(0, 0, widget.page.width, widget.page.height),
+        Paint()..filterQuality = FilterQuality.high,
+      );
+    }
+
     final strokes = widget.page.strokes
         .where((s) => s.bounds.overlaps(clamped))
         .toList();
@@ -265,11 +457,36 @@ class PageCanvasViewState extends State<PageCanvasView> {
     return byteData!.buffer.asUint8List();
   }
 
+  bool _isStylusKind(PointerDeviceKind kind) =>
+      kind == PointerDeviceKind.stylus ||
+      kind == PointerDeviceKind.invertedStylus;
+
   bool _acceptsDrawingPointer(PointerEvent e) {
+    if (widget.toolMode == CanvasToolMode.pan) return false;
     if (!widget.stylusOnly) return true;
-    return e.kind == PointerDeviceKind.stylus ||
-        e.kind == PointerDeviceKind.invertedStylus ||
-        e.kind == PointerDeviceKind.mouse;
+    return _isStylusKind(e.kind) || e.kind == PointerDeviceKind.mouse;
+  }
+
+  bool _shouldClaimGestureArena(PointerDownEvent e) {
+    if (widget.toolMode == CanvasToolMode.pan) return false;
+    // Apple Pencil NEVER scrolls/pans the page!
+    if (_isStylusKind(e.kind)) return true;
+    if (!widget.stylusOnly && _activeTouchPointers.isEmpty) return true;
+    return false;
+  }
+
+  bool _isPointInsideSelection(Offset pos) {
+    if (widget.selectionPolygon.length >= 3) {
+      if (pointInPolygon(pos, widget.selectionPolygon)) return true;
+      for (var i = 0; i < widget.selectionPolygon.length; i++) {
+        final a = widget.selectionPolygon[i];
+        final b = widget.selectionPolygon[(i + 1) % widget.selectionPolygon.length];
+        if (distancePointToSegment(pos, a, b) <= 14.0) return true;
+      }
+      return false;
+    }
+    final selBox = widget.selectionBbox;
+    return selBox != null && !selBox.isEmpty && selBox.inflate(10).contains(pos);
   }
 
   bool _isNearRulerCenter(Offset p) {
@@ -285,11 +502,22 @@ class PageCanvasViewState extends State<PageCanvasView> {
   }
 
   void _onPointerDown(PointerDownEvent e) {
-    _activePointerCount++;
-    if (_activePointerCount > 1) {
-      // Multi-touch gesture (two-finger pinch-zoom / pan) cancels active single-finger drawing cleanly
+    final isStylus = _isStylusKind(e.kind);
+    if (e.kind == PointerDeviceKind.touch) {
+      _activeTouchPointers.add(e.pointer);
+      // Two-finger pinch-zoom / pan cancels any active stroke cleanly.
+      // A single resting palm touch MUST NOT cancel an active Apple Pencil stroke!
+      if (_activeTouchPointers.length >= 2) {
+        _cancelActiveGesture();
+        return;
+      }
+      if (_drawingPointerIsStylus && _drawingPointerId != null) {
+        // Ignore resting palm while Apple Pencil is actively writing
+        return;
+      }
+    } else if (isStylus && _drawingPointerId != null && !_drawingPointerIsStylus) {
+      // Apple Pencil takes priority over an accidental single-finger touch
       _cancelActiveGesture();
-      return;
     }
 
     final pos = e.localPosition;
@@ -312,8 +540,8 @@ class PageCanvasViewState extends State<PageCanvasView> {
     }
 
     // Check if user grabbed an editable control point of a recently snapped STEM auto-shape
-    if (_editingAutoShape != null) {
-      final cps = _editingAutoShape!.controlPoints;
+    if (_overlayCtrl.editingAutoShape != null) {
+      final cps = _overlayCtrl.editingAutoShape!.controlPoints;
       var hitIdx = -1;
       var bestDist = 20.0;
       for (var i = 0; i < cps.length; i++) {
@@ -343,6 +571,7 @@ class PageCanvasViewState extends State<PageCanvasView> {
 
     if (!_acceptsDrawingPointer(e)) return;
     _drawingPointerId = e.pointer;
+    _drawingPointerIsStylus = isStylus;
 
     // Eyedropper samples ink color from nearest stroke
     if (widget.toolMode == CanvasToolMode.eyedropper) {
@@ -389,25 +618,28 @@ class PageCanvasViewState extends State<PageCanvasView> {
     // Lasso selection or dragging existing selection
     if (widget.toolMode == CanvasToolMode.lassoFreehand ||
         widget.toolMode == CanvasToolMode.lassoRect) {
-      final selBox = widget.selectionBbox;
-      if (selBox != null &&
-          !selBox.isEmpty &&
-          selBox.inflate(10).contains(pos)) {
+      if (_isPointInsideSelection(pos)) {
         _draggingSelection = true;
-        _selectionDragAccum = Offset.zero;
+        _overlayCtrl.selectionDragAccum = Offset.zero;
         _lastStylusPos = pos;
         return;
       }
-      _lassoPoly
-        ..clear()
-        ..add(pos);
-      _lassoRectStart = pos;
-      _lassoRectEnd = pos;
-      setState(() {});
+      if (widget.toolMode == CanvasToolMode.lassoFreehand) {
+        _overlayCtrl.lassoPoly
+          ..clear()
+          ..add(pos);
+        _overlayCtrl.lassoRectStart = null;
+        _overlayCtrl.lassoRectEnd = null;
+      } else {
+        _overlayCtrl.lassoPoly.clear();
+        _overlayCtrl.lassoRectStart = pos;
+        _overlayCtrl.lassoRectEnd = pos;
+      }
+      _overlayCtrl.notify();
       return;
     }
 
-    // Ink tools (fountainPen, technicalPen, brush, highlighter)
+    // Ink tools (fountainPen, technicalPen, brush, highlighter) — zero setState 120 Hz path
     final snappedPos = widget.ruler.snapPointIfNearEdge(pos);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     _lastPointMs = nowMs;
@@ -426,40 +658,42 @@ class PageCanvasViewState extends State<PageCanvasView> {
       audioOffsetMs: widget.isRecordingAudio ? widget.recordingElapsedMs : null,
     );
 
-    setState(() {
-      _snappedMatch = null;
-      _activeStroke = InkStroke(
-        id: _nextId('st'),
-        tool: toolKind,
-        colorArgb: widget.inkColor.toARGB32(),
-        baseWidth: widget.strokeWidth,
-        opacity: opacity,
-        isStraightLine:
-            toolKind == InkToolKind.highlighter && widget.highlighterStraightLine,
-        audioStartMs: widget.isRecordingAudio ? widget.recordingElapsedMs : null,
-        points: [firstPt],
-      );
-    });
+    _overlayCtrl.snappedMatch = null;
+    _overlayCtrl.activeStrokeMeta = InkStroke(
+      id: _nextId('st'),
+      tool: toolKind,
+      colorArgb: widget.inkColor.toARGB32(),
+      baseWidth: widget.strokeWidth,
+      opacity: opacity,
+      isStraightLine:
+          toolKind == InkToolKind.highlighter && widget.highlighterStraightLine,
+      audioStartMs: widget.isRecordingAudio ? widget.recordingElapsedMs : null,
+      points: const [],
+    );
+    _overlayCtrl.activePoints
+      ..clear()
+      ..add(firstPt);
+    _overlayCtrl.notify();
   }
 
   void _onPointerMove(PointerMoveEvent e) {
-    if (_drawingPointerId != e.pointer || _activePointerCount > 1) return;
+    if (_drawingPointerId != e.pointer || _activeTouchPointers.length >= 2) return;
     final pos = e.localPosition;
 
-    if (_draggingControlPointIndex != null && _editingAutoShape != null) {
-      setState(() {
-        _editingAutoShape = rebuildAutoShapeFromControlPoints(
-          _editingAutoShape!,
-          _draggingControlPointIndex!,
-          pos,
-        );
-      });
+    if (_draggingControlPointIndex != null &&
+        _overlayCtrl.editingAutoShape != null) {
+      _overlayCtrl.editingAutoShape = rebuildAutoShapeFromControlPoints(
+        _overlayCtrl.editingAutoShape!,
+        _draggingControlPointIndex!,
+        pos,
+      );
+      _overlayCtrl.notify();
       return;
     }
 
     if (_draggingRuler) {
       widget.onRulerChanged(
-        widget.ruler.copyWith(center: widget.ruler.center + e.delta),
+        widget.ruler.copyWith(center: widget.ruler.center + e.localDelta),
       );
       return;
     }
@@ -480,23 +714,24 @@ class PageCanvasViewState extends State<PageCanvasView> {
     if (widget.toolMode == CanvasToolMode.lassoFreehand ||
         widget.toolMode == CanvasToolMode.lassoRect) {
       if (_draggingSelection) {
-        _selectionDragAccum += e.delta;
-        setState(() {});
+        _overlayCtrl.selectionDragAccum += e.localDelta;
+        _overlayCtrl.notify();
         return;
       }
       if (widget.toolMode == CanvasToolMode.lassoFreehand) {
-        if (_lassoPoly.isEmpty || (_lassoPoly.last - pos).distance > 3.0) {
-          _lassoPoly.add(pos);
+        if (_overlayCtrl.lassoPoly.isEmpty ||
+            (_overlayCtrl.lassoPoly.last - pos).distance > 2.5) {
+          _overlayCtrl.lassoPoly.add(pos);
         }
       } else {
-        _lassoRectEnd = pos;
+        _overlayCtrl.lassoRectEnd = pos;
       }
-      setState(() {});
+      _overlayCtrl.notify();
       return;
     }
 
-    final active = _activeStroke;
-    if (active == null) return;
+    final meta = _overlayCtrl.activeStrokeMeta;
+    if (meta == null) return;
 
     final snappedPos = widget.ruler.snapPointIfNearEdge(pos);
     final prev = _lastStylusPos ?? snappedPos;
@@ -511,7 +746,7 @@ class PageCanvasViewState extends State<PageCanvasView> {
 
     // Velocity-modulated pressure smoothing for fountain pen feel
     final rawP = _extractPressure(e);
-    final effP = active.tool == InkToolKind.technicalPen
+    final effP = meta.tool == InkToolKind.technicalPen
         ? 1.0
         : (rawP * (1.08 - velocity * 0.08).clamp(0.75, 1.12)).clamp(0.35, 1.85);
 
@@ -520,43 +755,50 @@ class PageCanvasViewState extends State<PageCanvasView> {
       y: snappedPos.dy,
       pressure: effP,
       tilt: e.tilt,
-      timestampMs: active.points.length * 8,
+      timestampMs: _overlayCtrl.activePoints.length * 8,
       audioOffsetMs: widget.isRecordingAudio ? widget.recordingElapsedMs : null,
     );
 
-    final nextPoints = active.isStraightLine
-        ? [active.points.first, pt]
-        : [...active.points, pt];
+    if (meta.isStraightLine && _overlayCtrl.activePoints.length >= 2) {
+      _overlayCtrl.activePoints[1] = pt;
+    } else {
+      _overlayCtrl.activePoints.add(pt);
+    }
+    _overlayCtrl.snappedMatch = null;
+    _overlayCtrl.notify();
 
-    setState(() {
-      _snappedMatch = null;
-      _activeStroke = active.copyWith(points: nextPoints);
-    });
-
-    // Reset Hold-to-Snap (~450 ms) timer when pen is moving
+    // Reset Hold-to-Snap (~650 ms deliberate hold + stillness check) when Auto-Shapes is enabled
     _holdToSnapTimer?.cancel();
-    if (active.tool != InkToolKind.highlighter && !widget.ruler.visible) {
-      _holdToSnapTimer = Timer(const Duration(milliseconds: 450), () {
-        final st = _activeStroke;
-        if (!mounted || st == null) return;
+    if (widget.autoShapeEnabled &&
+        meta.tool != InkToolKind.highlighter &&
+        !widget.ruler.visible) {
+      final anchorSnapshot = snappedPos;
+      _holdToSnapTimer = Timer(const Duration(milliseconds: 650), () {
+        if (!mounted || _overlayCtrl.activeStrokeMeta == null) return;
+        final curPos = _lastStylusPos;
+        if (curPos != null && (curPos - anchorSnapshot).distance > 4.0) {
+          return;
+        }
+        final st = _overlayCtrl.buildActiveStrokeSnapshot();
+        if (st == null) return;
         final match = recognizeHoldToSnapShape(
           st,
           nextId: () => _nextId('shape'),
         );
         if (match != null) {
           HapticFeedback.mediumImpact();
-          setState(() {
-            _snappedMatch = match;
-          });
+          _overlayCtrl.snappedMatch = match;
+          _overlayCtrl.notify();
         }
       });
     }
   }
 
   void _onPointerUp(PointerUpEvent e) {
-    _activePointerCount = math.max(0, _activePointerCount - 1);
+    _activeTouchPointers.remove(e.pointer);
     if (_drawingPointerId != e.pointer) return;
     _drawingPointerId = null;
+    _drawingPointerIsStylus = false;
     _holdToSnapTimer?.cancel();
 
     if (_draggingControlPointIndex != null) {
@@ -577,50 +819,51 @@ class PageCanvasViewState extends State<PageCanvasView> {
     if (widget.toolMode == CanvasToolMode.lassoFreehand ||
         widget.toolMode == CanvasToolMode.lassoRect) {
       if (_draggingSelection) {
-        final delta = _selectionDragAccum;
+        final delta = _overlayCtrl.selectionDragAccum;
         _draggingSelection = false;
-        _selectionDragAccum = Offset.zero;
+        _overlayCtrl.selectionDragAccum = Offset.zero;
+        _overlayCtrl.notify();
         if (delta.distance > 1.5) {
           widget.onLassoDragged(delta);
         }
-        setState(() {});
         return;
       }
 
       LassoSelectionResult result;
       if (widget.toolMode == CanvasToolMode.lassoRect &&
-          _lassoRectStart != null &&
-          _lassoRectEnd != null) {
+          _overlayCtrl.lassoRectStart != null &&
+          _overlayCtrl.lassoRectEnd != null) {
         result = computeLassoSelection(
           strokes: widget.page.strokes,
           objects: widget.page.objects,
-          rect: Rect.fromPoints(_lassoRectStart!, _lassoRectEnd!),
+          rect: Rect.fromPoints(
+            _overlayCtrl.lassoRectStart!,
+            _overlayCtrl.lassoRectEnd!,
+          ),
         );
       } else {
         result = computeLassoSelection(
           strokes: widget.page.strokes,
           objects: widget.page.objects,
-          polygon: List<Offset>.from(_lassoPoly),
+          polygon: List<Offset>.from(_overlayCtrl.lassoPoly),
         );
       }
-      _lassoPoly.clear();
-      _lassoRectStart = null;
-      _lassoRectEnd = null;
+      _overlayCtrl.lassoPoly.clear();
+      _overlayCtrl.lassoRectStart = null;
+      _overlayCtrl.lassoRectEnd = null;
+      _overlayCtrl.notify();
       widget.onLassoSelected(result);
-      setState(() {});
       return;
     }
 
-    final snapped = _snappedMatch;
-    final active = _activeStroke;
-    setState(() {
-      _activeStroke = null;
-      _snappedMatch = null;
-      if (snapped != null && snapped.strokes.isNotEmpty) {
-        // Keep snapped auto-shape editable via its control points until user taps/draws elsewhere
-        _editingAutoShape = snapped;
-      }
-    });
+    final snapped = _overlayCtrl.snappedMatch;
+    final active = _overlayCtrl.buildActiveStrokeSnapshot();
+    _overlayCtrl.clearActiveStroke();
+    _overlayCtrl.snappedMatch = null;
+    if (snapped != null && snapped.strokes.isNotEmpty) {
+      _overlayCtrl.editingAutoShape = snapped;
+    }
+    _overlayCtrl.notify();
 
     if (snapped == null && active != null && active.points.isNotEmpty) {
       widget.onStrokeCommitted(active);
@@ -628,7 +871,7 @@ class PageCanvasViewState extends State<PageCanvasView> {
   }
 
   void _onPointerCancel(PointerCancelEvent e) {
-    _activePointerCount = math.max(0, _activePointerCount - 1);
+    _activeTouchPointers.remove(e.pointer);
     if (_drawingPointerId == e.pointer) {
       _cancelActiveGesture();
     }
@@ -636,28 +879,25 @@ class PageCanvasViewState extends State<PageCanvasView> {
 
   void _cancelActiveGesture() {
     _drawingPointerId = null;
+    _drawingPointerIsStylus = false;
     _draggingRuler = false;
     _draggingControlPointIndex = null;
     _draggingSelection = false;
-    _selectionDragAccum = Offset.zero;
+    _overlayCtrl.selectionDragAccum = Offset.zero;
     _holdToSnapTimer?.cancel();
-    _lassoPoly.clear();
-    _lassoRectStart = null;
-    _lassoRectEnd = null;
+    _overlayCtrl.lassoPoly.clear();
+    _overlayCtrl.lassoRectStart = null;
+    _overlayCtrl.lassoRectEnd = null;
+    _overlayCtrl.clearActiveStroke();
+    _overlayCtrl.snappedMatch = null;
+    _overlayCtrl.notify();
     if (_isErasingDrag) {
       _isErasingDrag = false;
       _eraserWorkingStrokes = null;
       _eraserOrigIds.clear();
       _eraserTouchedOrigIds.clear();
       _invalidateCommittedCache();
-    }
-    if (_activeStroke != null || _snappedMatch != null) {
-      setState(() {
-        _activeStroke = null;
-        _snappedMatch = null;
-      });
-    } else if (mounted) {
-      setState(() {});
+      if (mounted) setState(() {});
     }
   }
 
@@ -744,17 +984,17 @@ class PageCanvasViewState extends State<PageCanvasView> {
 
   void _addLaserPoint(Offset pos) {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    _laserTrail.add(LaserTrailPoint(offset: pos, createdMs: nowMs));
+    _overlayCtrl.laserTrail.add(LaserTrailPoint(offset: pos, createdMs: nowMs));
     _laserFadeTimer ??= Timer.periodic(const Duration(milliseconds: 33), (_) {
       final cut = DateTime.now().millisecondsSinceEpoch - 1500;
-      _laserTrail.removeWhere((p) => p.createdMs < cut);
-      if (_laserTrail.isEmpty) {
+      _overlayCtrl.laserTrail.removeWhere((p) => p.createdMs < cut);
+      if (_overlayCtrl.laserTrail.isEmpty) {
         _laserFadeTimer?.cancel();
         _laserFadeTimer = null;
       }
-      if (mounted) setState(() {});
+      if (mounted) _overlayCtrl.notify();
     });
-    setState(() {});
+    _overlayCtrl.notify();
   }
 
   double _extractPressure(PointerEvent e) {
@@ -774,12 +1014,15 @@ class PageCanvasViewState extends State<PageCanvasView> {
   }
 
   ui.Picture _getOrBuildCommittedPicture(KandlyTheme k) {
-    if (_committedPicture != null && _committedIsDark == k.isDark) {
+    if (_committedPicture != null &&
+        _committedIsDark == k.isDark &&
+        _committedSurfaceColor == k.surfaceRaised) {
       return _committedPicture!;
     }
     _committedPicture?.dispose();
     _committedPicture = null;
     _committedIsDark = k.isDark;
+    _committedSurfaceColor = k.surfaceRaised;
     _committedCacheKey++;
 
     final recorder = ui.PictureRecorder();
@@ -841,6 +1084,15 @@ class PageCanvasViewState extends State<PageCanvasView> {
     final pageH = widget.page.height;
     final committedPic = _getOrBuildCommittedPicture(k);
 
+    final isInkOrEraseTool =
+        widget.toolMode == CanvasToolMode.fountainPen ||
+        widget.toolMode == CanvasToolMode.technicalPen ||
+        widget.toolMode == CanvasToolMode.brush ||
+        widget.toolMode == CanvasToolMode.highlighter ||
+        widget.toolMode == CanvasToolMode.eraserVector ||
+        widget.toolMode == CanvasToolMode.eraserPartial ||
+        widget.toolMode == CanvasToolMode.laser;
+
     return Container(
       width: pageW,
       height: pageH,
@@ -852,103 +1104,117 @@ class PageCanvasViewState extends State<PageCanvasView> {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(6),
-        child: Listener(
-          behavior: HitTestBehavior.opaque,
-          onPointerDown: _onPointerDown,
-          onPointerMove: _onPointerMove,
-          onPointerUp: _onPointerUp,
-          onPointerCancel: _onPointerCancel,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              // LAYER 1: Committed cached picture (zero per-frame stroke rebuilds!)
-              RepaintBoundary(
-                child: CustomPaint(
-                  size: Size(pageW, pageH),
-                  painter: _CommittedPicturePainter(
-                    picture: committedPic,
-                    cacheKey: _committedCacheKey,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            // LAYER 1: Committed cached picture + Stylus/Drawing Gesture Arena (underneath interactive pins/objects)
+            Positioned.fill(
+              child: RawGestureDetector(
+                behavior: HitTestBehavior.opaque,
+                gestures: <Type, GestureRecognizerFactory>{
+                  CanvasDrawingArenaRecognizer:
+                      GestureRecognizerFactoryWithHandlers<
+                        CanvasDrawingArenaRecognizer
+                      >(
+                        () => CanvasDrawingArenaRecognizer(
+                          shouldClaimPointer: _shouldClaimGestureArena,
+                        ),
+                        (instance) {
+                          instance.shouldClaimPointer = _shouldClaimGestureArena;
+                        },
+                      ),
+                },
+                child: Listener(
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: _onPointerDown,
+                  onPointerMove: _onPointerMove,
+                  onPointerUp: _onPointerUp,
+                  onPointerCancel: _onPointerCancel,
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      size: Size(pageW, pageH),
+                      painter: _CommittedPicturePainter(
+                        picture: committedPic,
+                        cacheKey: _committedCacheKey,
+                      ),
+                    ),
                   ),
                 ),
               ),
+            ),
 
-              // LAYER 2: Rich Canvas Objects (Text, LaTeX, Images, SVGs, Socratic marginal notes)
-              for (final obj in widget.page.objects)
-                _CanvasObjectOverlay(
-                  key: ValueKey(obj.id),
-                  object: obj,
-                  pageWidth: pageW,
-                  pageHeight: pageH,
-                  isSelected: widget.selectedObjectIds.contains(obj.id),
-                  onUpdate: widget.onUpdateObject,
-                  onEdit: () => widget.onEditObject(obj),
-                  onDelete: () => widget.onDeleteObject(obj),
-                ),
+            // LAYER 2: Rich Canvas Objects (Text, LaTeX, Images, SVGs, Socratic marginal notes)
+            // Always interactive in pan/lasso/object/selected modes and for Socratic note actions;
+            // passes ink straight through unselected non-socratic objects while actively writing.
+            for (final obj in widget.page.objects)
+              _CanvasObjectOverlay(
+                key: ValueKey(obj.id),
+                object: obj,
+                pageWidth: pageW,
+                pageHeight: pageH,
+                isSelected: widget.selectedObjectIds.contains(obj.id),
+                passThroughInk:
+                    isInkOrEraseTool &&
+                    !widget.selectedObjectIds.contains(obj.id) &&
+                    obj.objectType != CanvasObjectType.socraticNote,
+                onUpdate: widget.onUpdateObject,
+                onEdit: () => widget.onEditObject(obj),
+                onDelete: () => widget.onDeleteObject(obj),
+              ),
 
-              // LAYER 3: Isolated 120 Hz Active Stroke / Laser / Lasso / Ruler / Focus Highlight
-              RepaintBoundary(
+            // LAYER 3: Isolated 120 Hz Active Stroke / Laser / Freehand Lasso / Ruler / Focus Highlight
+            IgnorePointer(
+              child: RepaintBoundary(
                 child: CustomPaint(
                   size: Size(pageW, pageH),
                   painter: _ActiveOverlayPainter(
+                    controller: _overlayCtrl,
                     theme: k,
-                    activeStroke: _activeStroke,
-                    snappedPreviewStrokes:
-                        _snappedMatch?.strokes ?? _editingAutoShape?.strokes,
-                    snappedControlPoints:
-                        _snappedMatch?.controlPoints ??
-                        _editingAutoShape?.controlPoints ??
-                        const [],
-                    snappedLabel: _snappedMatch?.label ?? _editingAutoShape?.label,
-                    laserTrail: _laserTrail,
-                    lassoPoly: _lassoPoly,
-                    lassoRect:
-                        _lassoRectStart != null && _lassoRectEnd != null
-                            ? Rect.fromPoints(_lassoRectStart!, _lassoRectEnd!)
-                            : null,
-                    selectionBbox: widget.selectionBbox?.shift(_selectionDragAccum),
+                    selectionBbox: widget.selectionBbox,
+                    selectionPolygon: widget.selectionPolygon,
                     highlightBbox: widget.highlightBbox,
                     ruler: widget.ruler,
                   ),
                 ),
               ),
+            ),
 
-              // LAYER 4: Outer Margin Bidirectional FSRS Mastery Indicators
-              for (final anc in widget.anchors)
-                _FsrsMarginPin(
-                  anchor: anc,
-                  pageHeight: pageH,
-                  onTap: () => widget.onAnchorTapped(anc),
-                ),
+            // LAYER 4: Outer Margin Bidirectional FSRS Mastery Indicators (always tappable!)
+            for (final anc in widget.anchors)
+              _FsrsMarginPin(
+                anchor: anc,
+                pageHeight: pageH,
+                onTap: () => widget.onAnchorTapped(anc),
+              ),
 
-              // Page footer watermark (discreet page number + bookmark icon)
-              Positioned(
-                right: 16,
-                bottom: 10,
-                child: IgnorePointer(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (widget.page.isBookmarked) ...[
-                        Icon(
-                          CupertinoIcons.bookmark_fill,
-                          size: 13,
-                          color: k.accent,
-                        ),
-                        const SizedBox(width: 4),
-                      ],
-                      Text(
-                        'Pág. ${widget.page.pageIndex + 1}',
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: k.inkMuted,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
+            // Page footer watermark (discreet page number + bookmark icon)
+            Positioned(
+              right: 16,
+              bottom: 10,
+              child: IgnorePointer(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.page.isBookmarked) ...[
+                      Icon(
+                        CupertinoIcons.bookmark_fill,
+                        size: 13,
+                        color: k.accent,
                       ),
+                      const SizedBox(width: 4),
                     ],
-                  ),
+                    Text(
+                      'Pág. ${widget.page.pageIndex + 1}',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: k.inkMuted,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -1165,34 +1431,54 @@ class _CommittedPicturePainter extends CustomPainter {
 
 class _ActiveOverlayPainter extends CustomPainter {
   _ActiveOverlayPainter({
+    required this.controller,
     required this.theme,
-    required this.activeStroke,
-    required this.snappedPreviewStrokes,
-    required this.snappedControlPoints,
-    required this.snappedLabel,
-    required this.laserTrail,
-    required this.lassoPoly,
-    required this.lassoRect,
     required this.selectionBbox,
+    required this.selectionPolygon,
     required this.highlightBbox,
     required this.ruler,
-  });
+  }) : super(repaint: controller);
 
+  final _ActiveOverlayController controller;
   final KandlyTheme theme;
-  final InkStroke? activeStroke;
-  final List<InkStroke>? snappedPreviewStrokes;
-  final List<Offset> snappedControlPoints;
-  final String? snappedLabel;
-  final List<LaserTrailPoint> laserTrail;
-  final List<Offset> lassoPoly;
-  final Rect? lassoRect;
   final Rect? selectionBbox;
+  final List<Offset> selectionPolygon;
   final AnchorBBox? highlightBbox;
   final RulerOverlayState ruler;
+
+  void _drawDashedPath(Canvas canvas, Path path, Paint paint) {
+    const dashLen = 7.0;
+    const gapLen = 5.0;
+    for (final metric in path.computeMetrics()) {
+      var dist = 0.0;
+      while (dist < metric.length) {
+        final end = math.min(dist + dashLen, metric.length);
+        canvas.drawPath(metric.extractPath(dist, end), paint);
+        dist += dashLen + gapLen;
+      }
+    }
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
     final accentColor = theme.accent;
+    final snappedPreviewStrokes =
+        controller.snappedMatch?.strokes ?? controller.editingAutoShape?.strokes;
+    final snappedControlPoints =
+        controller.snappedMatch?.controlPoints ??
+        controller.editingAutoShape?.controlPoints ??
+        const <Offset>[];
+    final laserTrail = controller.laserTrail;
+    final lassoPoly = controller.lassoPoly;
+    final lassoRect =
+        controller.lassoRectStart != null && controller.lassoRectEnd != null
+            ? Rect.fromPoints(
+                controller.lassoRectStart!,
+                controller.lassoRectEnd!,
+              )
+            : null;
+    final dragAccum = controller.selectionDragAccum;
+
     // 1. Focus highlight from "Abrir en mi cuaderno" or Semantic Search
     if (highlightBbox != null) {
       final r = highlightBbox!.toRect().inflate(8);
@@ -1210,8 +1496,8 @@ class _ActiveOverlayPainter extends CustomPainter {
     }
 
     // 2. Active stroke OR Hold-to-Snap auto-shape preview / editable control points
-    if (snappedPreviewStrokes != null && snappedPreviewStrokes!.isNotEmpty) {
-      for (final st in snappedPreviewStrokes!) {
+    if (snappedPreviewStrokes != null && snappedPreviewStrokes.isNotEmpty) {
+      for (final st in snappedPreviewStrokes) {
         _paintInkStroke(canvas, st, theme: theme);
       }
       for (final cp in snappedControlPoints) {
@@ -1225,8 +1511,12 @@ class _ActiveOverlayPainter extends CustomPainter {
             ..strokeWidth = 2.0,
         );
       }
-    } else if (activeStroke != null) {
-      _paintInkStroke(canvas, activeStroke!, theme: theme);
+    } else if (controller.activeStrokeMeta != null &&
+        controller.activePoints.isNotEmpty) {
+      final liveStroke = controller.activeStrokeMeta!.copyWith(
+        points: controller.activePoints,
+      );
+      _paintInkStroke(canvas, liveStroke, theme: theme);
     }
 
     // 3. Ephemeral glowing laser pointer trail (~1.5 s fade)
@@ -1257,38 +1547,66 @@ class _ActiveOverlayPainter extends CustomPainter {
       }
     }
 
-    // 4. Active Lasso polygon / rectangle marquee
-    if (lassoRect != null) {
+    // 4. Live Lasso drawing contour (freehand dashed curve or rectangular marquee)
+    if (lassoPoly.length >= 2) {
+      final p = Path()..moveTo(lassoPoly.first.dx, lassoPoly.first.dy);
+      for (var i = 1; i < lassoPoly.length; i++) {
+        p.lineTo(lassoPoly[i].dx, lassoPoly[i].dy);
+      }
+      _drawDashedPath(
+        canvas,
+        p,
+        Paint()
+          ..color = accentColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0
+          ..strokeCap = StrokeCap.round,
+      );
+    } else if (lassoRect != null) {
       canvas.drawRect(
-        lassoRect!,
+        lassoRect,
         Paint()..color = accentColor.withValues(alpha: 0.08),
       );
       canvas.drawRect(
-        lassoRect!,
+        lassoRect,
         Paint()
           ..color = accentColor
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.6,
       );
-    } else if (lassoPoly.length >= 2) {
-      final p = Path()..moveTo(lassoPoly.first.dx, lassoPoly.first.dy);
-      for (var i = 1; i < lassoPoly.length; i++) {
-        p.lineTo(lassoPoly[i].dx, lassoPoly[i].dy);
+    }
+
+    // 5. Committed Lasso selection: PRESERVES exact freehand contour (never turns into a rectangle!)
+    if (selectionPolygon.length >= 3) {
+      final p = Path()
+        ..moveTo(
+          selectionPolygon.first.dx + dragAccum.dx,
+          selectionPolygon.first.dy + dragAccum.dy,
+        );
+      for (var i = 1; i < selectionPolygon.length; i++) {
+        p.lineTo(
+          selectionPolygon[i].dx + dragAccum.dx,
+          selectionPolygon[i].dy + dragAccum.dy,
+        );
       }
+      p.close();
       canvas.drawPath(
+        p,
+        Paint()..color = accentColor.withValues(alpha: 0.08),
+      );
+      _drawDashedPath(
+        canvas,
         p,
         Paint()
           ..color = accentColor
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.8
+          ..strokeWidth = 2.0
           ..strokeCap = StrokeCap.round,
       );
-    }
-
-    // 5. Current Lasso selection bounding box
-    if (selectionBbox != null && !selectionBbox!.isEmpty) {
+    } else if (selectionBbox != null && !selectionBbox!.isEmpty) {
+      final shifted = selectionBbox!.shift(dragAccum);
       final rr = RRect.fromRectAndRadius(
-        selectionBbox!.inflate(6),
+        shifted.inflate(6),
         const Radius.circular(8),
       );
       canvas.drawRRect(
@@ -1367,6 +1685,7 @@ class _CanvasObjectOverlay extends StatefulWidget {
     required this.pageWidth,
     required this.pageHeight,
     required this.isSelected,
+    this.passThroughInk = false,
     required this.onUpdate,
     required this.onEdit,
     required this.onDelete,
@@ -1376,6 +1695,7 @@ class _CanvasObjectOverlay extends StatefulWidget {
   final double pageWidth;
   final double pageHeight;
   final bool isSelected;
+  final bool passThroughInk;
   final ValueChanged<CanvasObject> onUpdate;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
@@ -1547,53 +1867,49 @@ class _CanvasObjectOverlayState extends State<_CanvasObjectOverlay> {
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: k.accent.withValues(alpha: 0.45)),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Icon(CupertinoIcons.sparkles, size: 14, color: k.accentInk),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      'Nota socrática',
-                      style: textTheme.labelSmall?.copyWith(
-                        color: k.accentInk,
-                        fontWeight: FontWeight.w600,
+          child: SingleChildScrollView(
+            physics: const ClampingScrollPhysics(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Icon(CupertinoIcons.sparkles, size: 14, color: k.accentInk),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        'Nota socrática',
+                        style: textTheme.labelSmall?.copyWith(
+                          color: k.accentInk,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                  ),
-                  GestureDetector(
-                    onTap: widget.onDelete,
-                    child: Icon(
-                      CupertinoIcons.xmark_circle_fill,
-                      size: 15,
-                      color: k.inkMuted,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                note,
-                style: textTheme.bodySmall?.copyWith(color: k.inkPrimary),
-                maxLines: 4,
-                overflow: TextOverflow.ellipsis,
-              ),
-              if (q.isNotEmpty) ...[
+                    const SizedBox(width: 22),
+                  ],
+                ),
                 const SizedBox(height: 4),
                 Text(
-                  q,
-                  style: textTheme.labelSmall?.copyWith(
-                    color: k.accentInk,
-                    fontStyle: FontStyle.italic,
-                  ),
-                  maxLines: 3,
+                  note,
+                  style: textTheme.bodySmall?.copyWith(color: k.inkPrimary),
+                  maxLines: 4,
                   overflow: TextOverflow.ellipsis,
                 ),
+                if (q.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    q,
+                    style: textTheme.labelSmall?.copyWith(
+                      color: k.accentInk,
+                      fontStyle: FontStyle.italic,
+                    ),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         );
         break;
@@ -1609,9 +1925,12 @@ class _CanvasObjectOverlayState extends State<_CanvasObjectOverlay> {
               width: isSelected ? 1.5 : 0.8,
             ),
           ),
-          child: Text(
-            txt,
-            style: textTheme.bodyMedium?.copyWith(color: k.inkPrimary),
+          child: SingleChildScrollView(
+            physics: const ClampingScrollPhysics(),
+            child: Text(
+              txt,
+              style: textTheme.bodyMedium?.copyWith(color: k.inkPrimary),
+            ),
           ),
         );
     }
@@ -1621,23 +1940,45 @@ class _CanvasObjectOverlayState extends State<_CanvasObjectOverlay> {
       top: top,
       width: width,
       height: height,
-      child: Transform.rotate(
-        angle: object.rotation,
-        child: GestureDetector(
-          onDoubleTap: widget.onEdit,
-          onPanUpdate: (details) {
-            setState(() => _dragDelta += details.delta);
-          },
-          onPanEnd: (_) {
-            if (_dragDelta.distance > 1.0) {
-              widget.onUpdate(object.copyWith(x: left, y: top));
-            }
-            setState(() => _dragDelta = Offset.zero);
-          },
+      child: IgnorePointer(
+        ignoring: widget.passThroughInk,
+        child: Transform.rotate(
+          angle: object.rotation,
           child: Stack(
             clipBehavior: Clip.none,
             children: [
-              Positioned.fill(child: inner),
+              Positioned.fill(
+                child: GestureDetector(
+                  onDoubleTap: widget.onEdit,
+                  onPanUpdate: (details) {
+                    setState(() => _dragDelta += details.delta);
+                  },
+                  onPanEnd: (_) {
+                    if (_dragDelta.distance > 1.0) {
+                      widget.onUpdate(object.copyWith(x: left, y: top));
+                    }
+                    setState(() => _dragDelta = Offset.zero);
+                  },
+                  child: inner,
+                ),
+              ),
+              if (object.objectType == CanvasObjectType.socraticNote)
+                Positioned(
+                  right: 6,
+                  top: 6,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onDelete,
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        CupertinoIcons.xmark_circle_fill,
+                        size: 16,
+                        color: k.inkMuted,
+                      ),
+                    ),
+                  ),
+                ),
               if (isSelected)
                 Positioned(
                   right: -10,

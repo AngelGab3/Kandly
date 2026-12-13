@@ -4,11 +4,15 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../../../core/ai/direct_gemini_client.dart';
+import '../../../core/platform/file_picker_helper.dart';
 import '../../../core/storage/app_database.dart';
 import '../../../core/storage/graphic_cache_store.dart';
 import '../../session/data/local_mirror_repository.dart';
 import '../../session/domain/study_models.dart';
 import '../domain/notebook_models.dart';
+import 'local_cnote_parser.dart';
+import 'notebook_exporter.dart';
 
 /// Infers audio MIME type from file header magic bytes for cached offline playback.
 String detectAudioMimeType(Uint8List bytes) {
@@ -60,7 +64,7 @@ String generateStudioUuid() {
       '${h(b[10])}${h(b[11])}${h(b[12])}${h(b[13])}${h(b[14])}${h(b[15])}';
 }
 
-enum StudioTransport { localMacLan, supabaseCloud, offline }
+enum StudioTransport { localMacLan, supabaseCloud, directGemini, offline }
 
 class NotebookSyncState {
   const NotebookSyncState({
@@ -81,15 +85,18 @@ class NotebookRepository {
     required http.Client client,
     required BackendConfig Function() readConfig,
     GraphicCacheStore? cacheStore,
+    DirectGeminiClient? directGeminiClient,
   }) : _db = db,
        _client = client,
        _readConfig = readConfig,
-       _cacheStore = cacheStore ?? GraphicCacheStore.create();
+       _cacheStore = cacheStore ?? GraphicCacheStore.create(),
+       _directGemini = directGeminiClient ?? DirectGeminiClient(client: client);
 
   final AppDatabase _db;
   final http.Client _client;
   final BackendConfig Function() _readConfig;
   final GraphicCacheStore _cacheStore;
+  final DirectGeminiClient _directGemini;
 
   static String pdfBackgroundCacheKey(
     String notebookId, {
@@ -166,6 +173,9 @@ class NotebookRepository {
     if (cfg.supabaseUrl.isNotEmpty && cfg.supabaseAnonKey.isNotEmpty) {
       return StudioTransport.supabaseCloud;
     }
+    if (cfg.hasGeminiByok) {
+      return StudioTransport.directGemini;
+    }
     return StudioTransport.offline;
   }
 
@@ -234,8 +244,11 @@ class NotebookRepository {
     required String title,
     required String subjectArea,
     String language = 'es',
+    String? folderId,
     String folderName = '',
     String coverColor = '#E65C00',
+    NotebookCoverStyle coverStyle = NotebookCoverStyle.classic,
+    bool includeInFlashcards = true,
     PaperTemplate defaultTemplate = PaperTemplate.dotGrid,
     PageOrientation orientation = PageOrientation.portrait,
     int initialPages = 1,
@@ -253,8 +266,11 @@ class NotebookRepository {
                 'title': title,
                 'subject_area': subjectArea,
                 'language': language,
+                if (folderId != null && folderId.isNotEmpty) 'folder_id': folderId,
                 'folder_name': folderName,
                 'cover_color': coverColor,
+                'cover_style': coverStyle.wire,
+                'include_in_flashcards': includeInFlashcards,
                 'default_template': defaultTemplate.wire,
                 'initial_pages': initialPages,
                 'orientation': orientation.wire,
@@ -265,8 +281,10 @@ class NotebookRepository {
           final doc = StudioNotebook.fromJson(
             jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
           );
-          await _db.upsertLocalNotebook(doc);
-          return doc;
+          if (doc.id.isNotEmpty) {
+            await _db.upsertLocalNotebook(doc);
+            return doc;
+          }
         }
       } catch (_) {}
     }
@@ -290,8 +308,11 @@ class NotebookRepository {
       title: title,
       subjectArea: subjectArea,
       language: language,
+      folderId: folderId,
       folderName: folderName,
       coverColor: coverColor,
+      coverStyle: coverStyle,
+      includeInFlashcards: includeInFlashcards,
       defaultTemplate: defaultTemplate,
       pageCount: pages.length,
       updatedAt: nowIso,
@@ -302,6 +323,272 @@ class NotebookRepository {
       await _ensureNotebookExistsInSupabase(cfg, localDoc);
     }
     return localDoc;
+  }
+
+  // ---------------- Folders CRUD & Notebook Organization ----------------
+
+  Future<List<NotebookFolder>> listFolders() async {
+    final transport = await detectTransport();
+    final cfg = _readConfig();
+    if (transport == StudioTransport.localMacLan) {
+      try {
+        final resp = await _client
+            .get(Uri.parse('${_localBaseUrl(cfg)}/folders'))
+            .timeout(const Duration(seconds: 6));
+        if (resp.statusCode == 200) {
+          final decoded =
+              jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+          final list = (decoded['folders'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .map(NotebookFolder.fromJson)
+              .toList();
+          for (final f in list) {
+            await _db.upsertLocalFolder(f);
+          }
+        }
+      } catch (_) {}
+    } else if (transport == StudioTransport.supabaseCloud) {
+      try {
+        final resp = await _client
+            .get(
+              Uri.parse(
+                '${_supabaseBaseUrl(cfg)}/rest/v1/notebook_folders?select=*&order=sort_order.asc',
+              ),
+              headers: _supabaseHeaders(cfg),
+            )
+            .timeout(const Duration(seconds: 8));
+        if (resp.statusCode == 200) {
+          final list = (jsonDecode(utf8.decode(resp.bodyBytes)) as List<dynamic>)
+              .whereType<Map<String, dynamic>>()
+              .map(NotebookFolder.fromJson)
+              .toList();
+          for (final f in list) {
+            await _db.upsertLocalFolder(f);
+          }
+        }
+      } catch (_) {}
+    }
+    return _db.loadLocalFolders();
+  }
+
+  Future<NotebookFolder> createFolder({
+    required String name,
+    String subjectArea = 'interdisciplinary',
+    String coverColor = '#3B82C4',
+    bool includeInFlashcards = true,
+  }) async {
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final folder = NotebookFolder(
+      id: generateStudioUuid(),
+      name: name.trim(),
+      subjectArea: subjectArea,
+      coverColor: coverColor,
+      includeInFlashcards: includeInFlashcards,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    );
+    await _db.upsertLocalFolder(folder);
+
+    final transport = await detectTransport();
+    final cfg = _readConfig();
+    if (transport == StudioTransport.localMacLan) {
+      try {
+        await _client
+            .post(
+              Uri.parse('${_localBaseUrl(cfg)}/folders'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'folder_id': folder.id,
+                'name': folder.name,
+                'subject_area': folder.subjectArea,
+                'cover_color': folder.coverColor,
+                'include_in_flashcards': folder.includeInFlashcards,
+              }),
+            )
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {}
+    } else if (transport == StudioTransport.supabaseCloud) {
+      try {
+        await _client
+            .post(
+              Uri.parse(
+                '${_supabaseBaseUrl(cfg)}/rest/v1/notebook_folders?on_conflict=id',
+              ),
+              headers: {
+                ..._supabaseHeaders(cfg),
+                'Prefer': 'resolution=merge-duplicates,return=minimal',
+              },
+              body: jsonEncode([
+                {
+                  'id': folder.id,
+                  'name': folder.name,
+                  'subject_area': folder.subjectArea,
+                  'cover_color': folder.coverColor,
+                  'include_in_flashcards': folder.includeInFlashcards,
+                  'sort_order': folder.sortOrder,
+                },
+              ]),
+            )
+            .timeout(const Duration(seconds: 8));
+      } catch (_) {}
+    }
+    return folder;
+  }
+
+  Future<NotebookFolder> updateFolder(NotebookFolder folder) async {
+    final updated = folder.copyWith(
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    await _db.upsertLocalFolder(updated);
+
+    final transport = await detectTransport();
+    final cfg = _readConfig();
+    if (transport == StudioTransport.localMacLan) {
+      try {
+        await _client
+            .patch(
+              Uri.parse('${_localBaseUrl(cfg)}/folders/${updated.id}'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'name': updated.name,
+                'subject_area': updated.subjectArea,
+                'cover_color': updated.coverColor,
+                'include_in_flashcards': updated.includeInFlashcards,
+                'sort_order': updated.sortOrder,
+              }),
+            )
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {}
+    } else if (transport == StudioTransport.supabaseCloud) {
+      try {
+        await _client
+            .patch(
+              Uri.parse(
+                '${_supabaseBaseUrl(cfg)}/rest/v1/notebook_folders?id=eq.${updated.id}',
+              ),
+              headers: _supabaseHeaders(cfg),
+              body: jsonEncode({
+                'name': updated.name,
+                'subject_area': updated.subjectArea,
+                'cover_color': updated.coverColor,
+                'include_in_flashcards': updated.includeInFlashcards,
+                'updated_at': updated.updatedAt,
+              }),
+            )
+            .timeout(const Duration(seconds: 8));
+      } catch (_) {}
+    }
+    return updated;
+  }
+
+  Future<void> deleteFolder(String folderId) async {
+    await _db.deleteLocalFolder(folderId);
+    final transport = await detectTransport();
+    final cfg = _readConfig();
+    if (transport == StudioTransport.localMacLan) {
+      try {
+        await _client
+            .delete(Uri.parse('${_localBaseUrl(cfg)}/folders/$folderId'))
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {}
+    } else if (transport == StudioTransport.supabaseCloud) {
+      try {
+        await _client
+            .delete(
+              Uri.parse(
+                '${_supabaseBaseUrl(cfg)}/rest/v1/notebook_folders?id=eq.$folderId',
+              ),
+              headers: _supabaseHeaders(cfg),
+            )
+            .timeout(const Duration(seconds: 8));
+      } catch (_) {}
+    }
+  }
+
+  Future<StudioNotebook> updateNotebookMetadata(StudioNotebook updated) async {
+    final stamped = updated.copyWith(
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    await _db.upsertLocalNotebook(stamped);
+
+    final transport = await detectTransport();
+    final cfg = _readConfig();
+    if (transport == StudioTransport.localMacLan) {
+      try {
+        await _client
+            .patch(
+              Uri.parse('${_localBaseUrl(cfg)}/notebooks/${stamped.id}'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'title': stamped.title,
+                'subject_area': stamped.subjectArea,
+                'folder_id': stamped.folderId,
+                'clear_folder': stamped.folderId == null,
+                'folder_name': stamped.folderName,
+                'cover_color': stamped.coverColor,
+                'cover_style': stamped.coverStyle.wire,
+                'include_in_flashcards': stamped.includeInFlashcards,
+                'structured_doc_markdown': stamped.structuredDocMarkdown,
+              }),
+            )
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {}
+    } else if (transport == StudioTransport.supabaseCloud) {
+      try {
+        await _client
+            .patch(
+              Uri.parse(
+                '${_supabaseBaseUrl(cfg)}/rest/v1/notebooks?id=eq.${stamped.id}',
+              ),
+              headers: _supabaseHeaders(cfg),
+              body: jsonEncode({
+                'title': stamped.title,
+                'subject_area': stamped.subjectArea,
+                'folder_id': stamped.folderId,
+                'folder_name': stamped.folderName,
+                'cover_color': stamped.coverColor,
+                'cover_style': stamped.coverStyle.wire,
+                'include_in_flashcards': stamped.includeInFlashcards,
+                'structured_doc_markdown': stamped.structuredDocMarkdown,
+                'updated_at': stamped.updatedAt,
+              }),
+            )
+            .timeout(const Duration(seconds: 8));
+      } catch (_) {}
+    }
+    return stamped;
+  }
+
+  Future<void> batchDeleteNotebooks(List<String> notebookIds) async {
+    if (notebookIds.isEmpty) return;
+    final transport = await detectTransport();
+    final cfg = _readConfig();
+    if (transport == StudioTransport.localMacLan) {
+      try {
+        await _client
+            .post(
+              Uri.parse('${_localBaseUrl(cfg)}/notebooks/batch-delete'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({'ids': notebookIds}),
+            )
+            .timeout(const Duration(seconds: 10));
+      } catch (_) {}
+    } else if (transport == StudioTransport.supabaseCloud) {
+      try {
+        final idList = notebookIds.map(Uri.encodeComponent).join(',');
+        await _client
+            .delete(
+              Uri.parse(
+                '${_supabaseBaseUrl(cfg)}/rest/v1/notebooks?id=in.($idList)',
+              ),
+              headers: _supabaseHeaders(cfg),
+            )
+            .timeout(const Duration(seconds: 10));
+      } catch (_) {}
+    }
+    for (final id in notebookIds) {
+      await _db.deleteLocalNotebook(id);
+    }
   }
 
   Future<bool> _ensureNotebookExistsOnMac(
@@ -358,8 +645,13 @@ class NotebookRepository {
                 'title': localDoc.title,
                 'subject_area': localDoc.subjectArea,
                 'language': localDoc.language,
+                if (localDoc.folderId != null && localDoc.folderId!.isNotEmpty)
+                  'folder_id': localDoc.folderId,
                 'folder_name': localDoc.folderName,
                 'cover_color': localDoc.coverColor,
+                'cover_style': localDoc.coverStyle.wire,
+                'include_in_flashcards': localDoc.includeInFlashcards,
+                'structured_doc_markdown': localDoc.structuredDocMarkdown,
                 'default_template': localDoc.defaultTemplate.wire,
                 'page_count': localDoc.pages.length,
                 'last_synced_at': nowIso,
@@ -383,6 +675,7 @@ class NotebookRepository {
               'content_hash': 'studio_${p.strokes.length}',
               'stroke_count': p.strokes.length,
               'ocr_markdown': p.ocrMarkdown,
+              'structured_doc_markdown': p.structuredDocMarkdown,
               'processed_at': nowIso,
               'orientation': p.orientation.wire,
               'template': p.template.wire,
@@ -575,6 +868,10 @@ class NotebookRepository {
                     lp?.audioAssetPath,
                 audioDurationMs: mergedAudioDur,
                 ocrMarkdown: rp['ocr_markdown']?.toString() ?? '',
+                structuredDocMarkdown:
+                    rp['structured_doc_markdown']?.toString() ??
+                    lp?.structuredDocMarkdown ??
+                    '',
                 strokes: lp?.strokes ?? const <InkStroke>[],
                 objects: mergedObjs.values.toList(),
                 updatedAt: rp['updated_at']?.toString() ?? '',
@@ -820,6 +1117,9 @@ class NotebookRepository {
               ocrMarkdown: payload.containsKey('ocr_markdown')
                   ? payload['ocr_markdown']?.toString() ?? ''
                   : cur.ocrMarkdown,
+              structuredDocMarkdown: payload.containsKey('structured_doc_markdown')
+                  ? payload['structured_doc_markdown']?.toString() ?? ''
+                  : cur.structuredDocMarkdown,
             );
           }
           break;
@@ -954,6 +1254,17 @@ class NotebookRepository {
       try {
         await _client
             .delete(Uri.parse('${_localBaseUrl(cfg)}/notebooks/$notebookId'))
+            .timeout(const Duration(seconds: 8));
+      } catch (_) {}
+    } else if (transport == StudioTransport.supabaseCloud) {
+      try {
+        await _client
+            .delete(
+              Uri.parse(
+                '${_supabaseBaseUrl(cfg)}/rest/v1/notebooks?id=eq.$notebookId',
+              ),
+              headers: _supabaseHeaders(cfg),
+            )
             .timeout(const Duration(seconds: 8));
       } catch (_) {}
     }
@@ -1155,6 +1466,25 @@ class NotebookRepository {
       return cached;
     }
 
+    // Check if the raw PDF bytes were imported locally on-device -> rasterize via native PDFKit!
+    final pdfRel = page.pdfAssetPath;
+    if (pdfRel != null && pdfRel.startsWith('local_pdf://')) {
+      final rawPdfKey = pdfRel.substring('local_pdf://'.length);
+      final rawPdfBytes = await _cacheStore.read(rawPdfKey);
+      if (rawPdfBytes != null && rawPdfBytes.isNotEmpty) {
+        final rendered = await renderPdfPageLocally(
+          pdfBytes: rawPdfBytes,
+          pageIndex: page.pdfPageIndex ?? page.pageIndex,
+          width: page.width * 1.5,
+          height: page.height * 1.5,
+        );
+        if (rendered != null && rendered.isNotEmpty) {
+          await _cacheStore.write(cacheKey, rendered);
+          return rendered;
+        }
+      }
+    }
+
     final transport = await detectTransport();
     if (transport != StudioTransport.localMacLan) return null;
     final cfg = _readConfig();
@@ -1189,28 +1519,64 @@ class NotebookRepository {
     required String filename,
     String? title,
     String? subjectArea,
+    String? folderId,
+    String folderName = '',
   }) async {
+    final transport = await detectTransport();
     final cfg = _readConfig();
-    final resp = await _client
-        .post(
-          Uri.parse('${_localBaseUrl(cfg)}/notebooks/import-cnote'),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'cnote_base64': base64Encode(bytes),
-            'filename': filename,
-            if (title != null && title.isNotEmpty) 'title': title,
-            'subject_area': ?subjectArea,
-          }),
-        )
-        .timeout(const Duration(seconds: 45));
-    if (resp.statusCode < 200 || resp.statusCode >= 300) {
-      throw StateError('Error importando .cnote (${resp.statusCode}): ${resp.body}');
+
+    // Fast-path to Mac LAN server ONLY when actually reachable (never throws Connection refused on iPad!)
+    if (transport == StudioTransport.localMacLan &&
+        !filename.toLowerCase().endsWith('.json')) {
+      try {
+        final resp = await _client
+            .post(
+              Uri.parse('${_localBaseUrl(cfg)}/notebooks/import-cnote'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'cnote_base64': base64Encode(bytes),
+                'filename': filename,
+                if (title != null && title.isNotEmpty) 'title': title,
+                'subject_area': ?subjectArea,
+              }),
+            )
+            .timeout(const Duration(seconds: 45));
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          var doc = StudioNotebook.fromJson(
+            jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+          );
+          if (folderId != null && folderId.isNotEmpty) {
+            doc = doc.copyWith(folderId: folderId, folderName: folderName);
+          }
+          await _db.upsertLocalNotebook(doc);
+          return doc;
+        }
+      } catch (_) {
+        // Fall through cleanly to 100% on-device pure-Dart parser!
+      }
     }
-    final doc = StudioNotebook.fromJson(
-      jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+
+    // 100% On-device pure-Dart `.cnote` / `.knote.json` parser (works offline on iPad, Mac & Web)
+    final embeddedPdfKey = 'rawpdf_cnote_${generateStudioUuid()}';
+    final parsedResult = LocalCnoteParser.parseCnoteWithAssets(
+      bytes: bytes,
+      filename: filename,
+      titleOverride: title,
+      subjectAreaOverride: subjectArea,
+      folderId: folderId,
+      folderName: folderName,
+      embeddedPdfAssetRef: 'local_pdf://$embeddedPdfKey',
     );
-    await _db.upsertLocalNotebook(doc);
-    return doc;
+    if (parsedResult.embeddedPdfBytes != null &&
+        parsedResult.embeddedPdfBytes!.isNotEmpty) {
+      await _cacheStore.write(embeddedPdfKey, parsedResult.embeddedPdfBytes!);
+    }
+    final parsed = parsedResult.notebook;
+    await _db.upsertLocalNotebook(parsed);
+    if (transport == StudioTransport.supabaseCloud) {
+      await _ensureNotebookExistsInSupabase(cfg, parsed);
+    }
+    return parsed;
   }
 
   Future<StudioNotebook> importPdf({
@@ -1218,32 +1584,122 @@ class NotebookRepository {
     required String filename,
     String? title,
     String subjectArea = 'mathematics',
+    String? folderId,
+    String folderName = '',
     String? targetNotebookId,
     int? insertAfterPageIndex,
   }) async {
+    final transport = await detectTransport();
     final cfg = _readConfig();
-    final resp = await _client
-        .post(
-          Uri.parse('${_localBaseUrl(cfg)}/notebooks/import-pdf'),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'pdf_base64': base64Encode(bytes),
-            'filename': filename,
-            if (title != null && title.isNotEmpty) 'title': title,
-            'subject_area': subjectArea,
-            'target_notebook_id': ?targetNotebookId,
-            'insert_after_page_index': ?insertAfterPageIndex,
-          }),
-        )
-        .timeout(const Duration(seconds: 45));
-    if (resp.statusCode < 200 || resp.statusCode >= 300) {
-      throw StateError('Error importando PDF (${resp.statusCode}): ${resp.body}');
+
+    if (transport == StudioTransport.localMacLan) {
+      try {
+        final resp = await _client
+            .post(
+              Uri.parse('${_localBaseUrl(cfg)}/notebooks/import-pdf'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'pdf_base64': base64Encode(bytes),
+                'filename': filename,
+                if (title != null && title.isNotEmpty) 'title': title,
+                'subject_area': subjectArea,
+                'target_notebook_id': ?targetNotebookId,
+                'insert_after_page_index': ?insertAfterPageIndex,
+              }),
+            )
+            .timeout(const Duration(seconds: 45));
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          var doc = StudioNotebook.fromJson(
+            jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+          );
+          if (folderId != null && folderId.isNotEmpty) {
+            doc = doc.copyWith(folderId: folderId, folderName: folderName);
+          }
+          await _db.upsertLocalNotebook(doc);
+          return doc;
+        }
+      } catch (_) {
+        // Fall through cleanly to local on-device PDF importer!
+      }
     }
-    final doc = StudioNotebook.fromJson(
-      jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+
+    // 100% On-device PDF importer (works offline on iPad, Mac & Web)
+    final pageCount = LocalCnoteParser.estimatePdfPageCount(bytes).clamp(1, 300);
+    final rawPdfKey = 'rawpdf_${generateStudioUuid()}';
+    await _cacheStore.write(rawPdfKey, bytes);
+    final pdfAssetRef = 'local_pdf://$rawPdfKey';
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+
+    if (targetNotebookId != null && targetNotebookId.isNotEmpty) {
+      final existing = await _db.loadLocalNotebookDocument(targetNotebookId);
+      if (existing != null) {
+        final insertAt = ((insertAfterPageIndex ?? existing.pages.length - 1) + 1)
+            .clamp(0, existing.pages.length);
+        final nextPages = List<NotebookPage>.from(existing.pages);
+        for (var i = 0; i < pageCount; i++) {
+          nextPages.insert(
+            insertAt + i,
+            NotebookPage(
+              id: generateStudioUuid(),
+              notebookId: existing.id,
+              pageIndex: insertAt + i,
+              template: PaperTemplate.blank,
+              pdfAssetPath: pdfAssetRef,
+              pdfPageIndex: i,
+              updatedAt: nowIso,
+            ),
+          );
+        }
+        final reindexed = [
+          for (var i = 0; i < nextPages.length; i++)
+            nextPages[i].copyWith(pageIndex: i),
+        ];
+        final updated = existing.copyWith(
+          pages: reindexed,
+          pageCount: reindexed.length,
+          updatedAt: nowIso,
+        );
+        await _db.upsertLocalNotebook(updated);
+        return updated;
+      }
+    }
+
+    final nbId = generateStudioUuid();
+    final cleanTitle = (title != null && title.trim().isNotEmpty)
+        ? title.trim()
+        : filename
+            .split('/')
+            .last
+            .replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '')
+            .replaceAll('_', ' ')
+            .trim();
+    final pages = [
+      for (var i = 0; i < pageCount; i++)
+        NotebookPage(
+          id: generateStudioUuid(),
+          notebookId: nbId,
+          pageIndex: i,
+          template: PaperTemplate.blank,
+          pdfAssetPath: pdfAssetRef,
+          pdfPageIndex: i,
+          updatedAt: nowIso,
+        ),
+    ];
+    final localDoc = StudioNotebook(
+      id: nbId,
+      title: cleanTitle.isEmpty ? 'Documento PDF' : cleanTitle,
+      subjectArea: subjectArea,
+      sourceType: 'pdf_reading',
+      folderId: folderId,
+      folderName: folderName,
+      coverColor: '#1B365D',
+      defaultTemplate: PaperTemplate.blank,
+      pageCount: pages.length,
+      updatedAt: nowIso,
+      pages: pages,
     );
-    await _db.upsertLocalNotebook(doc);
-    return doc;
+    await _db.upsertLocalNotebook(localDoc);
+    return localDoc;
   }
 
   Future<void> uploadPageAudio({
@@ -1406,34 +1862,58 @@ class NotebookRepository {
     };
 
     if (transport == StudioTransport.localMacLan) {
-      final resp = await _client
-          .post(
-            Uri.parse('${_localBaseUrl(cfg)}/lasso/audit-proof'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode(payload),
-          )
-          .timeout(const Duration(seconds: 35));
-      if (resp.statusCode >= 200 && resp.statusCode < 300) {
-        return LassoAuditResult.fromJson(
-          jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
-        );
+      try {
+        final resp = await _client
+            .post(
+              Uri.parse('${_localBaseUrl(cfg)}/lasso/audit-proof'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode(payload),
+            )
+            .timeout(const Duration(seconds: 35));
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          return LassoAuditResult.fromJson(
+            jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+          );
+        }
+        if (!cfg.hasGeminiByok) {
+          throw StateError('Error auditando demostración (${resp.statusCode})');
+        }
+      } catch (_) {
+        if (!cfg.hasGeminiByok) rethrow;
       }
-      throw StateError('Error auditando demostración (${resp.statusCode})');
     }
 
-    final resp = await _client
-        .post(
-          Uri.parse('${_supabaseBaseUrl(cfg)}/functions/v1/lasso-action'),
-          headers: _supabaseHeaders(cfg),
-          body: jsonEncode(payload),
-        )
-        .timeout(const Duration(seconds: 35));
-    if (resp.statusCode >= 200 && resp.statusCode < 300) {
-      return LassoAuditResult.fromJson(
-        jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+    if (transport == StudioTransport.supabaseCloud) {
+      try {
+        final resp = await _client
+            .post(
+              Uri.parse('${_supabaseBaseUrl(cfg)}/functions/v1/lasso-action'),
+              headers: _supabaseHeaders(cfg),
+              body: jsonEncode(payload),
+            )
+            .timeout(const Duration(seconds: 35));
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          return LassoAuditResult.fromJson(
+            jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+          );
+        }
+      } catch (_) {
+        if (!cfg.hasGeminiByok) rethrow;
+      }
+    }
+
+    if (cfg.hasGeminiByok) {
+      return _directGemini.auditProof(
+        apiKey: cfg.geminiApiKey,
+        model: cfg.geminiModel,
+        pngBytes: pngBytes,
+        latexHint: latexHint,
+        language: language,
       );
     }
-    throw StateError('Error auditando demostración Cloud (${resp.statusCode})');
+    throw StateError(
+      'Configura tu clave gratuita de Gemini en Ajustes o conecta tu Mac/Supabase para auditar demostraciones.',
+    );
   }
 
   Future<LassoGraphicResult> compileGraphicForLasso({
@@ -1444,28 +1924,44 @@ class NotebookRepository {
     String themeMode = 'paper',
     String language = 'es',
   }) async {
+    final transport = await detectTransport();
     final cfg = _readConfig();
-    final resp = await _client
-        .post(
-          Uri.parse('${_localBaseUrl(cfg)}/lasso/embed-graphic'),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'notebook_id': notebookId,
-            'page_id': pageId,
-            'prompt_or_latex': promptOrLatex,
-            'engine': engine,
-            'theme_mode': themeMode,
-            'language': language,
-          }),
-        )
-        .timeout(const Duration(seconds: 60));
-    if (resp.statusCode >= 200 && resp.statusCode < 300) {
-      return LassoGraphicResult.fromJson(
-        jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+    if (transport == StudioTransport.localMacLan) {
+      try {
+        final resp = await _client
+            .post(
+              Uri.parse('${_localBaseUrl(cfg)}/lasso/embed-graphic'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'notebook_id': notebookId,
+                'page_id': pageId,
+                'prompt_or_latex': promptOrLatex,
+                'engine': engine,
+                'theme_mode': themeMode,
+                'language': language,
+              }),
+            )
+            .timeout(const Duration(seconds: 60));
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          return LassoGraphicResult.fromJson(
+            jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+          );
+        }
+      } catch (_) {
+        if (!cfg.hasGeminiByok) rethrow;
+      }
+    }
+    if (cfg.hasGeminiByok) {
+      return _directGemini.generateSvgDiagram(
+        apiKey: cfg.geminiApiKey,
+        model: cfg.geminiModel,
+        promptOrLatex: promptOrLatex,
+        themeMode: themeMode,
+        language: language,
       );
     }
     throw StateError(
-      'Compilar TikZ/Matplotlib requiere conexión con la Mac en red local (${resp.statusCode}).',
+      'Compilar gráficos requiere conexión con tu Mac en red local o una clave gratuita de Gemini en Ajustes.',
     );
   }
 
@@ -1495,34 +1991,338 @@ class NotebookRepository {
     };
 
     if (transport == StudioTransport.localMacLan) {
-      final resp = await _client
-          .post(
-            Uri.parse('${_localBaseUrl(cfg)}/lasso/distill-cards'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode(payload),
-          )
-          .timeout(const Duration(seconds: 45));
-      if (resp.statusCode >= 200 && resp.statusCode < 300) {
-        return LassoDistillResult.fromJson(
-          jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
-        );
+      try {
+        final resp = await _client
+            .post(
+              Uri.parse('${_localBaseUrl(cfg)}/lasso/distill-cards'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode(payload),
+            )
+            .timeout(const Duration(seconds: 45));
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          return LassoDistillResult.fromJson(
+            jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+          );
+        }
+      } catch (_) {
+        if (!cfg.hasGeminiByok) rethrow;
       }
-      throw StateError('Error destilando tarjeta FSRS (${resp.statusCode})');
+    } else if (transport == StudioTransport.supabaseCloud) {
+      try {
+        final resp = await _client
+            .post(
+              Uri.parse('${_supabaseBaseUrl(cfg)}/functions/v1/lasso-action'),
+              headers: _supabaseHeaders(cfg),
+              body: jsonEncode(payload),
+            )
+            .timeout(const Duration(seconds: 45));
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          return LassoDistillResult.fromJson(
+            jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+          );
+        }
+      } catch (_) {
+        if (!cfg.hasGeminiByok) rethrow;
+      }
     }
 
-    final resp = await _client
-        .post(
-          Uri.parse('${_supabaseBaseUrl(cfg)}/functions/v1/lasso-action'),
-          headers: _supabaseHeaders(cfg),
-          body: jsonEncode(payload),
-        )
-        .timeout(const Duration(seconds: 45));
-    if (resp.statusCode >= 200 && resp.statusCode < 300) {
-      return LassoDistillResult.fromJson(
-        jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+    if (cfg.hasGeminiByok) {
+      final localNb = await _db.loadLocalNotebookDocument(notebookId);
+      final nb = localNb ??
+          StudioNotebook(
+            id: notebookId,
+            title: 'Cuaderno',
+            subjectArea: subjectArea,
+            language: language,
+          );
+      final cards = await _directGemini.generateFlashcardsFromContent(
+        apiKey: cfg.geminiApiKey,
+        model: cfg.geminiModel,
+        notebook: nb,
+        corpus: latexHint.isNotEmpty ? latexHint : nb.title,
+        pagePngs: [pngBytes],
+        anchorPageId: pageId,
+        anchorPageIndex: pageIndex,
+        anchorBbox: bbox.toJson().map((k, v) => MapEntry(k, (v as num).toDouble())),
+        maxCards: 2,
+        language: language,
+      );
+      for (final c in cards) {
+        await _db.upsertSingleCard(c);
+      }
+      return LassoDistillResult(
+        conceptId: cards.firstOrNull?.id ?? generateStudioUuid(),
+        conceptTitle: cards.firstOrNull?.title ?? nb.title,
+        cardIds: cards.map((c) => c.id).toList(),
       );
     }
-    throw StateError('Error destilando tarjeta Cloud (${resp.statusCode})');
+
+    throw StateError(
+      'Configura tu clave gratuita de Gemini en Ajustes o conecta tu Mac/Supabase para destilar tarjetas FSRS.',
+    );
+  }
+
+  // ---------------- Structured Editorial Document & On-Demand Flashcards ----------------
+
+  Future<GenerateStructuredDocResult> generateStructuredDocument({
+    required StudioNotebook notebook,
+    String? pageId,
+    List<Uint8List> pagePngs = const [],
+    String themeMode = 'paper',
+  }) async {
+    final transport = await detectTransport();
+    final cfg = _readConfig();
+
+    // 1. Mac LAN fast-path
+    if (transport == StudioTransport.localMacLan) {
+      try {
+        final resp = await _client
+            .post(
+              Uri.parse(
+                '${_localBaseUrl(cfg)}/notebooks/${notebook.id}/structured-doc',
+              ),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'page_id': ?pageId,
+                'page_images_base64': pagePngs.map(base64Encode).toList(),
+                'theme_mode': themeMode,
+                'language': notebook.language,
+              }),
+            )
+            .timeout(const Duration(seconds: 60));
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          final decoded =
+              jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+          final md = decoded['markdown']?.toString() ?? '';
+          final tex = decoded['latex_document']?.toString() ??
+              NotebookExporter.toLatex(notebook, overrideMarkdown: md);
+          final updatedAt = decoded['updated_at']?.toString() ??
+              DateTime.now().toUtc().toIso8601String();
+          await _persistStructuredDocLocally(notebook, pageId: pageId, markdown: md);
+          return GenerateStructuredDocResult(
+            markdown: md,
+            latexDocument: tex,
+            updatedAt: updatedAt,
+            source: 'mac_lan',
+          );
+        }
+      } catch (_) {}
+    }
+
+    // 2. Direct Gemini BYOK mode (works on iPad/Web with zero server!)
+    if (cfg.hasGeminiByok) {
+      final res = await _directGemini.generateStructuredDocument(
+        apiKey: cfg.geminiApiKey,
+        model: cfg.geminiModel,
+        notebook: notebook,
+        pageId: pageId,
+        pagePngs: pagePngs,
+        language: notebook.language,
+      );
+      await _persistStructuredDocLocally(
+        notebook,
+        pageId: pageId,
+        markdown: res.markdown,
+      );
+      return res;
+    }
+
+    // 3. Offline deterministic editorial structurer (never crashes!)
+    final targetNb = pageId == null
+        ? notebook
+        : notebook.copyWith(
+            pages: notebook.pages.where((p) => p.id == pageId).toList(),
+          );
+    var md = NotebookExporter.toMarkdown(targetNb);
+    if (md.trim().isEmpty || !md.contains('\n\n')) {
+      final strokesCount = targetNb.pages.fold<int>(
+        0,
+        (acc, p) => acc + p.strokes.length,
+      );
+      md = '# ${notebook.title}\n\n'
+          '> **Nota editorial:** Se detectaron $strokesCount trazos manuscritos. '
+          'Agrega tu clave gratuita de Gemini en **Ajustes → IA Directa** o conecta tu Mac '
+          'para transcribir manuscrito completo a LaTeX y diagramas vectoriales.\n\n$md';
+    }
+    await _persistStructuredDocLocally(notebook, pageId: pageId, markdown: md);
+    return GenerateStructuredDocResult(
+      markdown: md,
+      latexDocument: NotebookExporter.toLatex(notebook, overrideMarkdown: md),
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+      source: 'offline_local',
+    );
+  }
+
+  Future<void> _persistStructuredDocLocally(
+    StudioNotebook notebook, {
+    String? pageId,
+    required String markdown,
+  }) async {
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    if (pageId != null) {
+      final updatedPages = [
+        for (final p in notebook.pages)
+          p.id == pageId
+              ? p.copyWith(structuredDocMarkdown: markdown, updatedAt: nowIso)
+              : p,
+      ];
+      await _db.upsertLocalNotebook(
+        notebook.copyWith(
+          pages: updatedPages,
+          structuredDocMarkdown: notebook.structuredDocMarkdown.isEmpty
+              ? markdown
+              : notebook.structuredDocMarkdown,
+          updatedAt: nowIso,
+        ),
+      );
+    } else {
+      await _db.upsertLocalNotebook(
+        notebook.copyWith(structuredDocMarkdown: markdown, updatedAt: nowIso),
+      );
+    }
+  }
+
+  Future<GenerateFlashcardsResult> generateFlashcardsNow({
+    List<String> folderIds = const [],
+    List<String> notebookIds = const [],
+    int maxCardsPerNotebook = 4,
+    String themeMode = 'paper',
+  }) async {
+    final transport = await detectTransport();
+    final cfg = _readConfig();
+
+    // 1. Mac LAN fast-path
+    if (transport == StudioTransport.localMacLan) {
+      try {
+        final resp = await _client
+            .post(
+              Uri.parse('${_localBaseUrl(cfg)}/flashcards/generate-now'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'folder_ids': folderIds,
+                'notebook_ids': notebookIds,
+                'max_cards_per_notebook': maxCardsPerNotebook,
+                'theme_mode': themeMode,
+              }),
+            )
+            .timeout(const Duration(seconds: 60));
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          final decoded =
+              jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+          return GenerateFlashcardsResult(
+            processedNotebooks:
+                (decoded['processed_notebooks'] as num?)?.toInt() ?? 0,
+            createdCards: (decoded['created_cards'] as num?)?.toInt() ?? 0,
+            cardIds: (decoded['card_ids'] as List<dynamic>? ?? const [])
+                .map((e) => e.toString())
+                .toList(),
+            message: decoded['message']?.toString() ?? 'Flashcards generadas.',
+          );
+        }
+      } catch (_) {}
+    }
+
+    // 2. Local + Direct Gemini BYOK instant generation
+    final allNbs = await _db.loadLocalNotebooks();
+    final folders = await _db.loadLocalFolders();
+    final folderMap = {for (final f in folders) f.id: f};
+    final nbSet = notebookIds.toSet();
+    final folderSet = folderIds.toSet();
+
+    final targets = <StudioNotebook>[];
+    for (final nb in allNbs) {
+      if (nbSet.isNotEmpty) {
+        if (nbSet.contains(nb.id)) targets.add(nb);
+      } else if (folderSet.isNotEmpty) {
+        if (nb.folderId != null && folderSet.contains(nb.folderId)) {
+          targets.add(nb);
+        }
+      } else {
+        final f = nb.folderId != null ? folderMap[nb.folderId] : null;
+        final folderAllows = f?.includeInFlashcards ?? true;
+        if (folderAllows && nb.includeInFlashcards) {
+          targets.add(nb);
+        }
+      }
+    }
+
+    if (targets.isEmpty) {
+      return const GenerateFlashcardsResult(
+        processedNotebooks: 0,
+        createdCards: 0,
+        cardIds: [],
+        message: 'No hay carpetas o cuadernos marcados para generar flashcards.',
+      );
+    }
+
+    final createdIds = <String>[];
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+
+    for (final summary in targets) {
+      final full = await _db.loadLocalNotebookDocument(summary.id) ?? summary;
+      final corpus = NotebookExporter.toMarkdown(full);
+      List<StudyCard> cards = const [];
+      if (cfg.hasGeminiByok) {
+        try {
+          cards = await _directGemini.generateFlashcardsFromContent(
+            apiKey: cfg.geminiApiKey,
+            model: cfg.geminiModel,
+            notebook: full,
+            corpus: corpus,
+            maxCards: maxCardsPerNotebook,
+            language: full.language,
+          );
+        } catch (_) {}
+      }
+      if (cards.isEmpty) {
+        // Offline fallback card so user immediately gets a reviewable card
+        cards = [
+          StudyCard(
+            id: generateStudioUuid(),
+            title: 'Síntesis · ${full.title}',
+            archetype: 'oral_synthesis',
+            language: full.language,
+            subjectArea: full.subjectArea,
+            notebookTitle: full.title,
+            promptLatex:
+                'Explica las definiciones, ecuaciones y resultados principales de ${full.title}.',
+            formalSynthesisLatex: corpus.length > 500
+                ? '${corpus.substring(0, 500)}…'
+                : corpus,
+            atomicRubric: AtomicRubric(
+              propositions: [
+                RubricProposition(
+                  id: 'p1',
+                  statement:
+                      'Articula con precisión los conceptos centrales de ${full.title}.',
+                  required: true,
+                  weight: 1.0,
+                ),
+              ],
+            ),
+            status: 'active',
+            due: nowIso,
+            stability: 1.0,
+            difficulty: 5.0,
+            notebookId: full.id,
+            pageId: full.pages.firstOrNull?.id,
+            pageIndex: 0,
+          ),
+        ];
+      }
+      for (final c in cards) {
+        await _db.upsertSingleCard(c);
+        createdIds.add(c.id);
+      }
+    }
+
+    return GenerateFlashcardsResult(
+      processedNotebooks: targets.length,
+      createdCards: createdIds.length,
+      cardIds: createdIds,
+      message:
+          'Generadas ${createdIds.length} flashcard(s) desde ${targets.length} cuaderno(s).',
+    );
   }
 
   // ---------------- Semantic Search & Git Time Machine ----------------

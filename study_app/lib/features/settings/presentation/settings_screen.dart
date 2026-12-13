@@ -1,15 +1,17 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/di/providers.dart';
 import '../../../core/theme/appearance_prefs.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/widgets/kandly_adaptive_scaffold.dart';
 import '../../../core/widgets/kandly_grouped_list.dart';
-import '../../../core/widgets/kandly_segmented_control.dart';
 import '../../../core/widgets/kandly_switch.dart';
 import '../../session/domain/study_models.dart';
+import '../../tutorial/tutorial_screen.dart';
 import 'settings_backend_section.dart';
 import 'settings_sync_reminder_section.dart';
 
@@ -25,6 +27,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   late TextEditingController _sbUrlCtrl;
   late TextEditingController _sbAnonCtrl;
   late TextEditingController _sbEmailCtrl;
+  late TextEditingController _geminiKeyCtrl;
+  late TextEditingController _geminiModelCtrl;
   final _sbPassCtrl = TextEditingController();
 
   late BackendMode _mode;
@@ -44,6 +48,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _sbUrlCtrl = TextEditingController(text: cfg.supabaseUrl);
     _sbAnonCtrl = TextEditingController(text: cfg.supabaseAnonKey);
     _sbEmailCtrl = TextEditingController(text: cfg.supabaseUserEmail);
+    _geminiKeyCtrl = TextEditingController(text: cfg.geminiApiKey);
+    _geminiModelCtrl = TextEditingController(
+      text: cfg.geminiModel.isEmpty ? 'gemini-2.5-flash' : cfg.geminiModel,
+    );
     Future.microtask(_loadDiagnostics);
   }
 
@@ -69,6 +77,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _sbUrlCtrl.dispose();
     _sbAnonCtrl.dispose();
     _sbEmailCtrl.dispose();
+    _geminiKeyCtrl.dispose();
+    _geminiModelCtrl.dispose();
     _sbPassCtrl.dispose();
     super.dispose();
   }
@@ -82,6 +92,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         supabaseUrl: _sbUrlCtrl.text.trim(),
         supabaseAnonKey: _sbAnonCtrl.text.trim(),
         supabaseUserEmail: _sbEmailCtrl.text.trim(),
+        geminiApiKey: _geminiKeyCtrl.text.trim(),
+        geminiModel: _geminiModelCtrl.text.trim().isEmpty
+            ? 'gemini-2.5-flash'
+            : _geminiModelCtrl.text.trim(),
       ),
     );
     final ok = await repo.checkHealth();
@@ -89,8 +103,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     setState(() {
       _healthOk = ok;
       _statusMsg = ok
-          ? 'Conexión guardada y verificada.'
-          : 'Configuración guardada (servidor no accesible ahora).';
+          ? 'Conexión guardada y verificada correctamente.'
+          : 'Configuración guardada (servidor o clave no accesible ahora).';
     });
     ref.invalidate(homeMetricsProvider);
   }
@@ -118,9 +132,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final themeMode = ref.watch(themeModeProvider);
+    final activeThemeId = ref.watch(kandlyThemeIdProvider);
+    final syncGraphics = ref.watch(syncGraphicsWithUiThemeProvider);
+    final graphicsThemeId = ref.watch(graphicsThemeIdProvider);
     final reduceTransparency = ref.watch(reduceTransparencyProvider);
     final defaultStylusOnly = ref.watch(defaultStylusOnlyProvider);
+    final autoShapeEnabled = ref.watch(autoShapeEnabledProvider);
     final notifs = ref.read(localNotificationServiceProvider);
     final k = context.kandly;
     final textTheme = Theme.of(context).textTheme;
@@ -132,7 +149,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 740),
+            constraints: const BoxConstraints(maxWidth: 760),
             child: ListView(
               padding: EdgeInsets.symmetric(
                 horizontal: hPad,
@@ -142,35 +159,88 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 Text('Ajustes', style: textTheme.displayLarge),
                 const SizedBox(height: 24),
 
-                // Apariencia y accesibilidad
-                const KandlySectionHeader(title: 'Apariencia'),
+                // 6-Theme Editorial Picker + Graphics Palette Sync
+                const KandlySectionHeader(
+                  title: 'Temas de interfaz y gráficos',
+                ),
                 KandlyGroupedList(
                   children: [
                     Padding(
                       padding: const EdgeInsets.all(16),
-                      child: KandlySegmentedControl<ThemeMode>(
-                        selected: themeMode,
-                        onSelected: (m) =>
-                            ref.read(themeModeProvider.notifier).setMode(m),
-                        items: const [
-                          KandlySegmentItem(
-                            value: ThemeMode.light,
-                            label: 'Claro',
-                            icon: CupertinoIcons.sun_max,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'Tema de la aplicación',
+                            style: textTheme.titleSmall,
                           ),
-                          KandlySegmentItem(
-                            value: ThemeMode.dark,
-                            label: 'Oscuro',
-                            icon: CupertinoIcons.moon,
-                          ),
-                          KandlySegmentItem(
-                            value: ThemeMode.system,
-                            label: 'Sistema',
-                            icon: CupertinoIcons.device_laptop,
+                          const SizedBox(height: 10),
+                          _ThemePaletteGrid(
+                            selected: activeThemeId,
+                            onSelect: (id) {
+                              HapticFeedback.selectionClick();
+                              ref
+                                  .read(kandlyThemeIdProvider.notifier)
+                                  .setTheme(id);
+                              ref
+                                  .read(themeModeProvider.notifier)
+                                  .setMode(
+                                    id.isDark
+                                        ? ThemeMode.dark
+                                        : ThemeMode.light,
+                                  );
+                            },
                           ),
                         ],
                       ),
                     ),
+                    KandlyGroupedRow(
+                      leading: Icon(
+                        CupertinoIcons.chart_bar_square,
+                        size: 20,
+                        color: k.inkSecondary,
+                      ),
+                      title: Text(
+                        'Sincronizar paleta de gráficos (TikZ y Matplotlib)',
+                        style: textTheme.bodyLarge?.copyWith(fontSize: 16),
+                      ),
+                      subtitle: Text(
+                        syncGraphics
+                            ? 'Los diagramas generados usan automáticamente "${activeThemeId.label}".'
+                            : 'Paleta independiente seleccionada para gráficos: "${graphicsThemeId.label}".',
+                        style: textTheme.bodySmall,
+                      ),
+                      trailing: KandlySwitch(
+                        value: syncGraphics,
+                        onChanged: (v) => ref
+                            .read(syncGraphicsWithUiThemeProvider.notifier)
+                            .setSynced(v),
+                        semanticLabel: 'Sincronizar paleta de gráficos',
+                      ),
+                    ),
+                    if (!syncGraphics)
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'Paleta independiente para gráficos generados',
+                              style: textTheme.titleSmall,
+                            ),
+                            const SizedBox(height: 10),
+                            _ThemePaletteGrid(
+                              selected: graphicsThemeId,
+                              onSelect: (id) {
+                                HapticFeedback.selectionClick();
+                                ref
+                                    .read(graphicsThemeIdProvider.notifier)
+                                    .setTheme(id);
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
                     KandlyGroupedRow(
                       leading: Icon(
                         CupertinoIcons.square_on_square,
@@ -197,8 +267,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 const SizedBox(height: 24),
 
-                // Estudio
-                const KandlySectionHeader(title: 'Estudio'),
+                // Estudio & Apple Pencil
+                const KandlySectionHeader(title: 'Estudio y Apple Pencil'),
                 KandlyGroupedList(
                   children: [
                     KandlyGroupedRow(
@@ -212,7 +282,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         style: textTheme.bodyLarge?.copyWith(fontSize: 16),
                       ),
                       subtitle: Text(
-                        'Ignora toques con el dedo al escribir en el pizarrón.',
+                        'El lápiz nunca desplaza la hoja; tus dedos navegan y hacen zoom.',
                         style: textTheme.bodySmall,
                       ),
                       trailing: KandlySwitch(
@@ -223,11 +293,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         semanticLabel: 'Solo Apple Pencil por defecto',
                       ),
                     ),
+                    KandlyGroupedRow(
+                      leading: Icon(
+                        CupertinoIcons.skew,
+                        size: 20,
+                        color: k.inkSecondary,
+                      ),
+                      title: Text(
+                        'Auto-Formas al mantener quieto (650 ms)',
+                        style: textTheme.bodyLarge?.copyWith(fontSize: 16),
+                      ),
+                      subtitle: Text(
+                        'Ajusta rectas, círculos y ejes solo cuando sostienes el lápiz deliberadamente.',
+                        style: textTheme.bodySmall,
+                      ),
+                      trailing: KandlySwitch(
+                        value: autoShapeEnabled,
+                        onChanged: (v) => ref
+                            .read(autoShapeEnabledProvider.notifier)
+                            .setEnabled(v),
+                        semanticLabel: 'Auto-Formas al mantener quieto',
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 24),
 
-                // Conexión
+                // Conexión & Direct Gemini BYOK
                 SettingsBackendSection(
                   mode: _mode,
                   localUrlCtrl: _localUrlCtrl,
@@ -235,6 +327,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   sbAnonCtrl: _sbAnonCtrl,
                   sbEmailCtrl: _sbEmailCtrl,
                   sbPassCtrl: _sbPassCtrl,
+                  geminiKeyCtrl: _geminiKeyCtrl,
+                  geminiModelCtrl: _geminiModelCtrl,
                   healthOk: _healthOk,
                   onModeChanged: (m) => setState(() => _mode = m),
                   onSignInSupabase: _signInSupabase,
@@ -275,6 +369,52 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     if (mounted) setState(() => _notifEnabled = u.enabled);
                   },
                 ),
+                const SizedBox(height: 24),
+
+                // Tutorial y Guía para amigos
+                const KandlySectionHeader(title: 'Ayuda y Bienvenida'),
+                KandlyGroupedList(
+                  children: [
+                    KandlyGroupedRow(
+                      onTap: () => context.go('/tutorial'),
+                      leading: Icon(
+                        CupertinoIcons.compass,
+                        size: 20,
+                        color: k.accentInk,
+                      ),
+                      title: Text(
+                        'Abrir Tutorial y Guía de Uso',
+                        style: textTheme.bodyLarge?.copyWith(fontSize: 16),
+                      ),
+                      subtitle: Text(
+                        'Manual paso a paso, Cuaderno de Bienvenida e instrucciones para compartir.',
+                        style: textTheme.bodySmall,
+                      ),
+                      trailing: Icon(
+                        CupertinoIcons.chevron_right,
+                        size: 16,
+                        color: k.inkMuted,
+                      ),
+                    ),
+                    KandlyGroupedRow(
+                      onTap: () => showOnboardingWalkthrough(context, ref),
+                      leading: Icon(
+                        CupertinoIcons.play_circle,
+                        size: 20,
+                        color: k.inkSecondary,
+                      ),
+                      title: Text(
+                        'Volver a ver recorrido de bienvenida',
+                        style: textTheme.bodyLarge?.copyWith(fontSize: 16),
+                      ),
+                      trailing: Icon(
+                        CupertinoIcons.chevron_right,
+                        size: 16,
+                        color: k.inkMuted,
+                      ),
+                    ),
+                  ],
+                ),
 
                 if (_statusMsg != null) ...[
                   const SizedBox(height: 16),
@@ -291,11 +431,110 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     child: Text(_statusMsg!, style: textTheme.bodyMedium),
                   ),
                 ],
+                const SizedBox(height: 32),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ThemePaletteGrid extends StatelessWidget {
+  const _ThemePaletteGrid({
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final KandlyThemeId selected;
+  final ValueChanged<KandlyThemeId> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return GridView.count(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      crossAxisCount: MediaQuery.sizeOf(context).width >= 600 ? 3 : 2,
+      mainAxisSpacing: 10,
+      crossAxisSpacing: 10,
+      childAspectRatio: 1.95,
+      children: [
+        for (final id in KandlyThemeId.values)
+          () {
+            final t = KandlyTheme.forId(id);
+            final isSel = id == selected;
+            return GestureDetector(
+              onTap: () => onSelect(id),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: t.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: isSel ? t.accent : t.borderStrong,
+                    width: isSel ? 2.4 : 1.0,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 14,
+                          height: 14,
+                          decoration: BoxDecoration(
+                            color: t.accent,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        Container(
+                          width: 14,
+                          height: 14,
+                          decoration: BoxDecoration(
+                            color: t.secondary,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        Container(
+                          width: 14,
+                          height: 14,
+                          decoration: BoxDecoration(
+                            color: t.surfaceRaised,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: t.borderStrong),
+                          ),
+                        ),
+                        const Spacer(),
+                        if (isSel)
+                          Icon(
+                            CupertinoIcons.checkmark_circle_fill,
+                            size: 16,
+                            color: t.accent,
+                          ),
+                      ],
+                    ),
+                    Text(
+                      id.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.labelMedium?.copyWith(
+                        color: t.inkPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }(),
+      ],
     );
   }
 }

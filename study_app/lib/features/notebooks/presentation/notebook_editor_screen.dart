@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -10,18 +11,22 @@ import 'package:go_router/go_router.dart';
 import '../../../core/di/providers.dart';
 import '../../../core/platform/device_input_defaults.dart';
 import '../../../core/platform/file_picker_helper.dart';
+import '../../../core/theme/appearance_prefs.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/widgets/kandly_glass_bar.dart';
 import '../../../core/widgets/subject_dot.dart';
+import '../../pomodoro/pomodoro_controller.dart';
+import '../../pomodoro/pomodoro_widgets.dart';
 import '../data/lecture_audio_player.dart';
+import '../data/notebook_exporter.dart';
 import '../data/notebook_repository.dart';
 import '../domain/command_stack.dart';
 import '../domain/geometry_engine.dart';
 import '../domain/notebook_models.dart';
 import 'cognitive_lasso_menu.dart';
-import 'editorial_floating_toolbar.dart';
 import 'page_canvas_view.dart';
 import 'page_thumbnails_sheet.dart';
+import 'structured_document_view.dart';
 import 'time_machine_sheet.dart';
 
 /// Computes the exact vertical scroll offset for [targetIndex] summing each preceding
@@ -40,10 +45,24 @@ double computePageScrollOffset(
   return offset;
 }
 
-/// Full Kandly Studio US Letter Notebook Editor:
-/// - Continuous vertical scroll of US Letter pages inside smooth 2-finger pinch-zoom/pan
-/// - Strict Apple Pencil palm rejection (stylusOnly)
-/// - Full floating editorial toolbar + Cognitive Lasso + Lecture Audio Sync + Git Time Machine
+/// Custom ScrollBehavior that explicitly EXCLUDES Apple Pencil (`stylus` / `invertedStylus`)
+/// from scroll drag devices so writing with Apple Pencil NEVER scrolls the sheet.
+class _NoStylusScrollBehavior extends MaterialScrollBehavior {
+  const _NoStylusScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => const {
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.trackpad,
+  };
+}
+
+/// Kandly Studio v2 Notebook Editor (CollaNote × Kandly HIG):
+/// - Full-bleed US Letter paper with ZERO bottom toolbar (wrist rests freely)
+/// - Compact top writing bar + collapsible slim left vertical rail
+/// - Dual view: "Manuscrito" <-> "Documento Editorial" (OCR + LaTeX + export)
+/// - Strict Apple Pencil no-scroll + 120 Hz zero-setState ink + exact Freehand Lasso contour
 class NotebookEditorScreen extends ConsumerStatefulWidget {
   const NotebookEditorScreen({
     super.key,
@@ -72,12 +91,16 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
   List<PageAnchorMarker> _anchors = const [];
   bool _loading = true;
   bool _cognitiveBusy = false;
+  bool _docBusy = false;
+  bool _showStructuredDoc = false;
+  bool _leftRailExpanded = true;
 
   int _activePageIndex = 0;
   AnchorBBox? _highlightBbox;
 
   // Tool & Ink state
   CanvasToolMode _toolMode = CanvasToolMode.fountainPen;
+  CanvasToolMode _lastPenTool = CanvasToolMode.fountainPen;
   Color _inkColor = const Color(0xFF1A1816);
   double _strokeWidth = 2.8;
   final List<Color> _favoriteColors = [
@@ -85,6 +108,8 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
     const Color(0xFF1B365D),
     const Color(0xFFE65C00),
     const Color(0xFF1F6B48),
+    const Color(0xFF2563EB),
+    const Color(0xFFBE123C),
     const Color(0xFFF2C94C),
   ];
   bool _stylusOnly = false;
@@ -93,11 +118,12 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
   bool _eraserHighlighterOnly = false;
   RulerOverlayState _ruler = const RulerOverlayState();
 
-  // Lasso selection & clipboard
+  // Lasso selection & clipboard (preserves exact freehand contour!)
   String? _selectionPageId;
   Set<String> _selectedStrokeIds = const {};
   Set<String> _selectedObjectIds = const {};
   Rect? _selectionBbox;
+  List<Offset> _selectionPolygon = const [];
   List<InkStroke> _clipboardStrokes = const [];
   List<CanvasObject> _clipboardObjects = const [];
 
@@ -162,7 +188,8 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
     super.didChangeDependencies();
     if (!_didInitDeviceDefault) {
       _didInitDeviceDefault = true;
-      _stylusOnly = shouldDefaultToPencil(context);
+      final prefStylus = ref.read(defaultStylusOnlyProvider);
+      _stylusOnly = prefStylus || shouldDefaultToPencil(context);
     }
   }
 
@@ -197,7 +224,8 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
     if (doc != null) {
       _preloadPdfBackgrounds(doc);
       if (doc.pages.isNotEmpty) {
-        final active = doc.pages[_activePageIndex.clamp(0, doc.pages.length - 1)];
+        final active =
+            doc.pages[_activePageIndex.clamp(0, doc.pages.length - 1)];
         if (_pageHasSavedAudio(active)) {
           _ensureAudioLoadedForPage(active);
         }
@@ -235,6 +263,23 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
     if (nb == null || nb.pages.isEmpty) return null;
     final idx = _activePageIndex.clamp(0, nb.pages.length - 1);
     return nb.pages[idx];
+  }
+
+  String get _currentStructuredDocMarkdown {
+    final nb = _notebook;
+    if (nb == null) return '';
+    if (nb.structuredDocMarkdown.trim().isNotEmpty) {
+      return nb.structuredDocMarkdown;
+    }
+    final active = _activePage;
+    if (active != null && active.structuredDocMarkdown.trim().isNotEmpty) {
+      return active.structuredDocMarkdown;
+    }
+    final pageDocs = nb.pages
+        .map((p) => p.structuredDocMarkdown.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    return pageDocs.join('\n\n---\n\n');
   }
 
   void _jumpToPage(int index) {
@@ -321,7 +366,237 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
         );
   }
 
-  // ---------------- Page Management (Insert, PDF, Duplicate, Reorder, Delete) ----------------
+  // ---------------- Structured Editorial Document Conversion & Export ----------------
+
+  Future<void> _convertToStructuredDocument({required bool fullNotebook}) async {
+    final nb = _notebook;
+    final active = _activePage;
+    if (nb == null || active == null) return;
+
+    setState(() {
+      _showStructuredDoc = true;
+      _docBusy = true;
+    });
+    try {
+      final theme = context.kandly;
+      final pngs = <Uint8List>[];
+      final targetPages = fullNotebook ? nb.pages.take(6).toList() : [active];
+      for (final p in targetPages) {
+        pngs.add(
+          await rasterizeNotebookPageToPng(
+            p,
+            theme: theme,
+            pdfBackgroundBytes: _pdfPageCache[p.id],
+          ),
+        );
+      }
+
+      final graphicTheme = ref.read(effectiveGraphicsThemeIdProvider).wire;
+      final res = await ref
+          .read(notebookRepositoryProvider)
+          .generateStructuredDocument(
+            notebook: nb,
+            pageId: fullNotebook ? null : active.id,
+            pagePngs: pngs,
+            themeMode: graphicTheme,
+          );
+      if (!mounted) return;
+      final updatedPages = fullNotebook
+          ? nb.pages
+          : [
+              for (final p in nb.pages)
+                p.id == active.id
+                    ? p.copyWith(structuredDocMarkdown: res.markdown)
+                    : p,
+            ];
+      setState(() {
+        _notebook = nb.copyWith(
+          structuredDocMarkdown: res.markdown,
+          pages: updatedPages,
+        );
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            res.source == 'offline_local'
+                ? 'Documento estructurado creado localmente. Añade una clave gratuita de Gemini en Ajustes para OCR manuscrito completo.'
+                : 'Documento editorial con LaTeX generado correctamente.',
+          ),
+        ),
+      );
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error al generar Documento Editorial: $err')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _docBusy = false);
+    }
+  }
+
+  Future<void> _saveEditedStructuredDoc(String markdown) async {
+    final nb = _notebook;
+    if (nb == null) return;
+    final updated = nb.copyWith(structuredDocMarkdown: markdown);
+    setState(() => _notebook = updated);
+    await ref.read(notebookRepositoryProvider).updateNotebookMetadata(updated);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Documento editorial guardado.')),
+      );
+    }
+  }
+
+  Future<void> _generateFlashcardsNowForNotebook() async {
+    final nb = _notebook;
+    if (nb == null) return;
+    setState(() => _cognitiveBusy = true);
+    try {
+      final graphicTheme = ref.read(effectiveGraphicsThemeIdProvider).wire;
+      final res = await ref
+          .read(notebookRepositoryProvider)
+          .generateFlashcardsNow(
+            notebookIds: [nb.id],
+            themeMode: graphicTheme,
+          );
+      ref.invalidate(libraryCardsProvider);
+      ref.invalidate(homeMetricsProvider);
+      ref.invalidate(dueCardsPreviewProvider);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(res.message)),
+        );
+      }
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error generando flashcards: $err')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _cognitiveBusy = false);
+    }
+  }
+
+  Future<void> _showExportSheet() async {
+    final nb = _notebook;
+    if (nb == null) return;
+    final k = context.kandly;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: k.surfaceRaised,
+      shape: const ContinuousRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: k.borderStrong,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text('Exportar "${nb.title}"', style: Theme.of(ctx).textTheme.titleLarge),
+              const SizedBox(height: 12),
+              ListTile(
+                leading: const Icon(CupertinoIcons.doc_fill),
+                title: const Text('PDF Vectorial Tamaño Carta (.pdf)'),
+                subtitle: const Text('100% offline con tus trazos y objetos'),
+                onTap: () async {
+                  Navigator.of(ctx).pop();
+                  final bytes = NotebookExporter.toVectorPdfBytes(nb);
+                  final name = NotebookExporter.safeFilename(nb.title, 'pdf');
+                  final ok = await saveExportFileBytes(
+                    filename: name,
+                    bytes: bytes,
+                    mimeType: 'application/pdf',
+                  );
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(ok ? 'Exportado $name' : 'Exportación cancelada.')),
+                    );
+                  }
+                },
+              ),
+              ListTile(
+                leading: const Icon(CupertinoIcons.doc_plaintext),
+                title: const Text('Documento Markdown + LaTeX (.md)'),
+                subtitle: const Text('Compatible con Obsidian y Notion'),
+                onTap: () async {
+                  Navigator.of(ctx).pop();
+                  final md = NotebookExporter.toMarkdown(nb);
+                  final name = NotebookExporter.safeFilename(nb.title, 'md');
+                  final ok = await saveExportFileBytes(
+                    filename: name,
+                    bytes: Uint8List.fromList(utf8.encode(md)),
+                    mimeType: 'text/markdown',
+                  );
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(ok ? 'Exportado $name' : 'Exportación cancelada.')),
+                    );
+                  }
+                },
+              ),
+              ListTile(
+                leading: const Icon(CupertinoIcons.chevron_left_slash_chevron_right),
+                title: const Text('Documento LaTeX compilable (.tex)'),
+                subtitle: const Text('Listo para pdflatex / Overleaf'),
+                onTap: () async {
+                  Navigator.of(ctx).pop();
+                  final tex = NotebookExporter.toLatex(nb);
+                  final name = NotebookExporter.safeFilename(nb.title, 'tex');
+                  final ok = await saveExportFileBytes(
+                    filename: name,
+                    bytes: Uint8List.fromList(utf8.encode(tex)),
+                    mimeType: 'application/x-tex',
+                  );
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(ok ? 'Exportado $name' : 'Exportación cancelada.')),
+                    );
+                  }
+                },
+              ),
+              ListTile(
+                leading: const Icon(CupertinoIcons.share),
+                title: const Text('Paquete Kandly editable (.knote.json)'),
+                subtitle: const Text('Comparte este cuaderno con amigos sin perder trazos'),
+                onTap: () async {
+                  Navigator.of(ctx).pop();
+                  final bytes = NotebookExporter.toKnoteJsonBytes(nb);
+                  final name = NotebookExporter.safeFilename(nb.title, 'knote.json');
+                  final ok = await saveExportFileBytes(
+                    filename: name,
+                    bytes: bytes,
+                    mimeType: 'application/json',
+                  );
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(ok ? 'Exportado $name' : 'Exportación cancelada.')),
+                    );
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ---------------- Page Management ----------------
 
   Future<void> _insertBlankPage(int afterIndex) async {
     final nb = _notebook;
@@ -375,16 +650,7 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
     final nb = _notebook;
     if (nb == null) return;
     final picked = await pickFileBytes(extensions: ['.pdf']);
-    if (picked == null) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Selecciona un archivo PDF para intercalarlo aquí.'),
-          ),
-        );
-      }
-      return;
-    }
+    if (picked == null) return;
     try {
       final updated = await ref
           .read(notebookRepositoryProvider)
@@ -433,9 +699,7 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
     );
     final cachedPdf = _pdfPageCache[src.id];
     setState(() {
-      if (cachedPdf != null) {
-        _pdfPageCache[dupId] = cachedPdf;
-      }
+      if (cachedPdf != null) _pdfPageCache[dupId] = cachedPdf;
       _notebook = updatedNb;
     });
     await ref
@@ -500,6 +764,50 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
         );
   }
 
+  Future<void> _deletePages(Set<String> pageIds) async {
+    final nb = _notebook;
+    if (nb == null || pageIds.isEmpty || nb.pages.length <= 1) return;
+    final remaining = nb.pages.where((p) => !pageIds.contains(p.id)).toList();
+    if (remaining.isEmpty) return;
+    final deletedIds = nb.pages
+        .where((p) => pageIds.contains(p.id))
+        .map((p) => p.id)
+        .toList();
+    if (deletedIds.isEmpty) return;
+
+    final reindexed = [
+      for (var i = 0; i < remaining.length; i++)
+        remaining[i].copyWith(pageIndex: i),
+    ];
+    final updatedNb = nb.copyWith(
+      pages: reindexed,
+      pageCount: reindexed.length,
+    );
+    setState(() {
+      for (final id in deletedIds) {
+        _pdfPageCache.remove(id);
+      }
+      _notebook = updatedNb;
+      _activePageIndex = _activePageIndex.clamp(0, reindexed.length - 1);
+    });
+    await ref
+        .read(notebookRepositoryProvider)
+        .saveWholeNotebookAndEnqueueOps(
+          notebook: updatedNb,
+          createSnapshot: true,
+          ops: [
+            for (final id in deletedIds)
+              NotebookOp(
+                clientOpId: _uid('op_pdel'),
+                notebookId: nb.id,
+                pageId: id,
+                opType: 'page_delete',
+                payload: {'page_id': id},
+              ),
+          ],
+        );
+  }
+
   Future<void> _movePage(int oldIndex, int newIndex) async {
     final nb = _notebook;
     if (nb == null || newIndex < 0 || newIndex >= nb.pages.length) return;
@@ -544,7 +852,10 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
       isBookmarked: isBookmarked ?? p.isBookmarked,
     );
     final updatedNb = nb.copyWith(
-      pages: [for (var i = 0; i < nb.pages.length; i++) i == index ? updated : nb.pages[i]],
+      pages: [
+        for (var i = 0; i < nb.pages.length; i++)
+          i == index ? updated : nb.pages[i],
+      ],
     );
     setState(() => _notebook = updatedNb);
     await ref
@@ -594,7 +905,7 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
             OutlinedButton.icon(
               onPressed: () => Navigator.of(ctx).pop('clipboard'),
               icon: const Icon(CupertinoIcons.doc_on_clipboard, size: 16),
-              label: const Text('Pegar del portapapeles'),
+              label: const Text('Portapapeles'),
             ),
             FilledButton.icon(
               onPressed: () => Navigator.of(ctx).pop('file'),
@@ -610,16 +921,7 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
           : await pickFileBytes(
               extensions: ['.png', '.jpg', '.jpeg', '.webp'],
             );
-      if (picked == null) {
-        if (mounted && source == 'clipboard') {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('No hay ninguna imagen en el portapapeles.'),
-            ),
-          );
-        }
-        return;
-      }
+      if (picked == null) return;
       final obj = CanvasObject(
         id: generateStudioUuid(),
         pageId: page.id,
@@ -638,7 +940,7 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
           nextObject: obj,
         ),
       );
-      setState(() => _toolMode = CanvasToolMode.fountainPen);
+      setState(() => _toolMode = _lastPenTool);
       return;
     }
 
@@ -691,7 +993,7 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
         nextObject: obj,
       ),
     );
-    setState(() => _toolMode = CanvasToolMode.fountainPen);
+    setState(() => _toolMode = _lastPenTool);
   }
 
   // ---------------- Lasso Transform & Cognitive Lasso Actions ----------------
@@ -708,6 +1010,7 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
       _selectedStrokeIds = const {};
       _selectedObjectIds = const {};
       _selectionBbox = null;
+      _selectionPolygon = const [];
     });
   }
 
@@ -889,8 +1192,17 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
     for (final o in movedObjects) {
       nextBox = nextBox == null ? o.rect : nextBox.expandToInclude(o.rect);
     }
+    // Shift preserved freehand contour by delta so it stays glued to the moved strokes!
+    final shiftedPoly = _selectionPolygon.isNotEmpty
+        ? [for (final pt in _selectionPolygon) pt + delta]
+        : const <Offset>[];
     if (nextBox != null && mounted) {
-      setState(() => _selectionBbox = nextBox);
+      setState(() {
+        _selectionBbox = nextBox;
+        if (scale == 1.0 && rotation == 0.0) {
+          _selectionPolygon = shiftedPoly;
+        }
+      });
     }
   }
 
@@ -999,6 +1311,9 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
       _selectedStrokeIds = copiesStrokes.map((c) => c.id).toSet();
       _selectedObjectIds = copiesObjects.map((o) => o.id).toSet();
       _selectionBbox = nextBox;
+      _selectionPolygon = [
+        for (final pt in _selectionPolygon) pt + const Offset(28, 28),
+      ];
     });
   }
 
@@ -1048,8 +1363,10 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
           nextObject: ob.copyWith(
             id: generateStudioUuid(),
             pageId: page.id,
-            x: (ob.x + 20).clamp(0.0, (page.width - ob.width).clamp(0.0, page.width)),
-            y: (ob.y + 20).clamp(0.0, (page.height - ob.height).clamp(0.0, page.height)),
+            x: (ob.x + 20)
+                .clamp(0.0, (page.width - ob.width).clamp(0.0, page.width)),
+            y: (ob.y + 20)
+                .clamp(0.0, (page.height - ob.height).clamp(0.0, page.height)),
           ),
         ),
       );
@@ -1267,7 +1584,7 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
     promptCtrl.dispose();
     if (confirmed != true || promptText.isEmpty || !mounted) return;
 
-    final themeMode = context.kandly.isDark ? 'ink' : 'paper';
+    final themeMode = ref.read(effectiveGraphicsThemeIdProvider).wire;
     setState(() => _cognitiveBusy = true);
     try {
       final res = await ref
@@ -1337,7 +1654,6 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
             language: nb.language,
           );
 
-      // Pin non-intrusive marginal Socratic note in the outer right margin
       final noteObj = CanvasObject(
         id: generateStudioUuid(),
         pageId: page.id,
@@ -1397,6 +1713,8 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
       final freshAnchors = await ref
           .read(notebookRepositoryProvider)
           .fetchNotebookAnchors(nb.id);
+      ref.invalidate(libraryCardsProvider);
+      ref.invalidate(homeMetricsProvider);
       if (!mounted) return;
       setState(() => _anchors = freshAnchors);
       _clearSelection();
@@ -1426,9 +1744,7 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
           (page.audioAssetPath != null && page.audioAssetPath!.isNotEmpty));
 
   Future<bool> _ensureAudioLoadedForPage(NotebookPage page) async {
-    if (_loadedAudioPageId == page.id && _hasLoadedAudio) {
-      return true;
-    }
+    if (_loadedAudioPageId == page.id && _hasLoadedAudio) return true;
     if (!_pageHasSavedAudio(page)) return false;
 
     final fetched = await ref
@@ -1597,11 +1913,219 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
     );
   }
 
+  void _showInkOptionsSheet() {
+    final k = context.kandly;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: k.surfaceRaised,
+      shape: const ContinuousRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: k.borderStrong,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text('Pluma, tinta y grosor', style: Theme.of(ctx).textTheme.titleMedium),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final (m, label) in const [
+                      (CanvasToolMode.fountainPen, 'Estilográfica'),
+                      (CanvasToolMode.technicalPen, 'Técnico'),
+                      (CanvasToolMode.brush, 'Pincel'),
+                      (CanvasToolMode.highlighter, 'Resaltador'),
+                      (CanvasToolMode.eraserVector, 'Borrador trazo'),
+                      (CanvasToolMode.eraserPartial, 'Borrador parcial'),
+                      (CanvasToolMode.lassoFreehand, 'Lazo libre'),
+                      (CanvasToolMode.lassoRect, 'Lazo rect.'),
+                    ])
+                      ChoiceChip(
+                        label: Text(label),
+                        selected: _toolMode == m,
+                        onSelected: (_) {
+                          setState(() {
+                            _toolMode = m;
+                            if (m == CanvasToolMode.fountainPen ||
+                                m == CanvasToolMode.technicalPen ||
+                                m == CanvasToolMode.brush) {
+                              _lastPenTool = m;
+                            }
+                          });
+                          setSheet(() {});
+                        },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Text('Grosor: ${_strokeWidth.toStringAsFixed(1)} pt'),
+                    Expanded(
+                      child: Slider(
+                        value: _strokeWidth.clamp(1.0, 14.0),
+                        min: 1.0,
+                        max: 14.0,
+                        onChanged: (v) {
+                          setState(() => _strokeWidth = v);
+                          setSheet(() {});
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 10,
+                  children: [
+                    for (final c in _favoriteColors)
+                      GestureDetector(
+                        onTap: () {
+                          setState(() => _inkColor = c);
+                          setSheet(() {});
+                        },
+                        child: Container(
+                          width: 30,
+                          height: 30,
+                          decoration: BoxDecoration(
+                            color: c,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: _inkColor.toARGB32() == c.toARGB32()
+                                  ? k.accent
+                                  : k.borderStrong,
+                              width:
+                                  _inkColor.toARGB32() == c.toARGB32() ? 3 : 1,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  children: [
+                    FilterChip(
+                      label: const Text('Resaltador en línea recta'),
+                      selected: _highlighterStraightLine,
+                      onSelected: (v) {
+                        setState(() => _highlighterStraightLine = v);
+                        setSheet(() {});
+                      },
+                    ),
+                    FilterChip(
+                      label: const Text('Borrar solo resaltador'),
+                      selected: _eraserHighlighterOnly,
+                      onSelected: (v) {
+                        setState(() => _eraserHighlighterOnly = v);
+                        setSheet(() {});
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   String _formatMs(int ms) {
     final secs = (ms / 1000).floor();
     final m = secs ~/ 60;
     final s = secs % 60;
     return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+  }
+
+  void _openThumbnails(StudioNotebook nb) {
+    showPageThumbnailsSheet(
+      context,
+      notebook: nb,
+      activePageIndex: _activePageIndex,
+      onJumpToPage: _jumpToPage,
+      onInsertBlankPage: _insertBlankPage,
+      onInsertPdfPages: _insertPdfPagesAfter,
+      onDuplicatePage: _duplicatePage,
+      onDeletePage: _deletePage,
+      onDeletePages: _deletePages,
+      onMovePage: _movePage,
+      onChangeTemplate: (idx, tpl) => _updatePageMeta(idx, template: tpl),
+      onToggleOrientation: (idx) {
+        final cur = nb.pages[idx].orientation;
+        _updatePageMeta(
+          idx,
+          orientation: cur == PageOrientation.portrait
+              ? PageOrientation.landscape
+              : PageOrientation.portrait,
+        );
+      },
+      onToggleBookmark: (idx) => _updatePageMeta(
+        idx,
+        isBookmarked: !nb.pages[idx].isBookmarked,
+      ),
+    );
+  }
+
+  void _openTimeMachine(StudioNotebook nb) {
+    showTimeMachineSheet(
+      context,
+      notebookTitle: nb.title,
+      activePageIndex: _activePageIndex,
+      loadHistory: () => ref
+          .read(notebookRepositoryProvider)
+          .fetchTimeMachineHistory(notebookId: nb.id),
+      onRestore: (commitHash, pageIdx) async {
+        final restored = await ref
+            .read(notebookRepositoryProvider)
+            .restoreFromTimeMachine(
+              commitHash: commitHash,
+              notebookId: nb.id,
+              pageIndex: pageIdx,
+            );
+        if (restored != null && mounted) {
+          setState(() => _notebook = restored);
+          _preloadPdfBackgrounds(restored);
+          final cur = _activePage;
+          if (_pageHasSavedAudio(cur)) {
+            _ensureAudioLoadedForPage(cur!);
+          }
+        }
+      },
+    );
+  }
+
+  void _selectTool(CanvasToolMode mode) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _toolMode = mode;
+      if (mode == CanvasToolMode.fountainPen ||
+          mode == CanvasToolMode.technicalPen ||
+          mode == CanvasToolMode.brush) {
+        _lastPenTool = mode;
+      }
+      if (mode != CanvasToolMode.lassoFreehand &&
+          mode != CanvasToolMode.lassoRect) {
+        _clearSelection();
+      }
+    });
   }
 
   @override
@@ -1611,6 +2135,9 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
     final nb = _notebook;
     final activePage = _activePage;
     final activeStack = activePage != null ? _stackForPage(activePage.id) : null;
+    final autoShapeEnabled = ref.watch(autoShapeEnabledProvider);
+    final pomoState = ref.watch(pomodoroProvider);
+    final isPanMode = _toolMode == CanvasToolMode.pan;
 
     return Scaffold(
       backgroundColor: k.surfaceSunken,
@@ -1631,480 +2158,1098 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                   ],
                 ),
               )
-            : Stack(
+            : Column(
                 children: [
-                  // MAIN SCROLLABLE US LETTER STACK INSIDE 2-FINGER PINCH-ZOOM VIEWER
-                  Positioned.fill(
-                    top: 56,
-                    child: InteractiveViewer(
-                      transformationController: _transformController,
-                      minScale: 0.45,
-                      maxScale: 3.5,
-                      panEnabled: _stylusOnly,
-                      scaleEnabled: true,
-                      boundaryMargin: const EdgeInsets.all(120),
-                      child: ListView.separated(
-                        controller: _scrollController,
-                        padding: const EdgeInsets.fromLTRB(24, 18, 24, 140),
-                        itemCount: nb.pages.length + 1,
-                        separatorBuilder: (_, _) => const SizedBox(height: 24),
-                        itemBuilder: (context, idx) {
-                          if (idx == nb.pages.length) {
-                            return Center(
-                              child: OutlinedButton.icon(
-                                onPressed: () =>
-                                    _insertBlankPage(nb.pages.length - 1),
-                                icon: const Icon(CupertinoIcons.add, size: 16),
-                                label: const Text(
-                                  'Añadir hoja Tamaño Carta',
-                                ),
-                              ),
-                            );
-                          }
-                          final page = nb.pages[idx];
-                          final pageAnchors = _anchors
-                              .where(
-                                (a) =>
-                                    a.pageId == page.id ||
-                                    a.pageIndex == page.pageIndex,
-                              )
-                              .toList();
-                          return Center(
-                            child: PageCanvasView(
-                              key: _keyForPage(page.id),
-                              page: page,
-                              toolMode: _toolMode,
-                              inkColor: _inkColor,
-                              strokeWidth: _strokeWidth,
-                              stylusOnly: _stylusOnly,
-                              highlighterStraightLine: _highlighterStraightLine,
-                              eraserHighlighterOnly: _eraserHighlighterOnly,
-                              ruler: idx == _activePageIndex
-                                  ? _ruler
-                                  : const RulerOverlayState(),
-                              anchors: pageAnchors,
-                              isRecordingAudio:
-                                  _isRecordingAudio && idx == _activePageIndex,
-                              recordingElapsedMs: _recordingElapsedMs,
-                              audioPlaybackMs:
-                                  _loadedAudioPageId == page.id
-                                      ? _audioPlaybackMs
-                                      : null,
-                              isAudioPlaying:
-                                  _isAudioPlaying &&
-                                  _loadedAudioPageId == page.id,
-                              pdfBackgroundBytes: _pdfPageCache[page.id],
-                              highlightBbox:
-                                  idx == _activePageIndex
-                                      ? _highlightBbox
-                                      : null,
-                              selectedStrokeIds: _selectionPageId == page.id
-                                  ? _selectedStrokeIds
-                                  : const {},
-                              selectedObjectIds: _selectionPageId == page.id
-                                  ? _selectedObjectIds
-                                  : const {},
-                              selectionBbox: _selectionPageId == page.id
-                                  ? _selectionBbox
-                                  : null,
-                              onStrokeCommitted: (stroke) {
-                                _commitPageCommand(
-                                  page,
-                                  PageCommands.addStroke(
-                                    nb.id,
-                                    page.id,
-                                    stroke,
-                                  ),
-                                );
-                              },
-                              onAutoShapeCommitted: (strokes) {
-                                _commitPageCommand(
-                                  page,
-                                  PageCommands.replaceStrokes(
-                                    notebookId: nb.id,
-                                    pageId: page.id,
-                                    removed: const [],
-                                    added: strokes,
-                                    description: 'Auto-forma STEM',
-                                  ),
-                                );
-                              },
-                              onVectorErase: (hitIds) {
-                                final removed = page.strokes
-                                    .where((s) => hitIds.contains(s.id))
-                                    .toList();
-                                if (removed.isEmpty) return;
-                                _commitPageCommand(
-                                  page,
-                                  PageCommands.replaceStrokes(
-                                    notebookId: nb.id,
-                                    pageId: page.id,
-                                    removed: removed,
-                                    added: const [],
-                                    description: 'Borrado vectorial',
-                                  ),
-                                );
-                              },
-                              onPartialErase: (outcome) {
-                                final removed = page.strokes
-                                    .where(
-                                      (s) => outcome.removedStrokeIds
-                                          .contains(s.id),
-                                    )
-                                    .toList();
-                                _commitPageCommand(
-                                  page,
-                                  PageCommands.replaceStrokes(
-                                    notebookId: nb.id,
-                                    pageId: page.id,
-                                    removed: removed,
-                                    added: outcome.addedStrokes,
-                                    description: 'Borrado parcial',
-                                  ),
-                                );
-                              },
-                              onLassoSelected: (sel) {
-                                setState(() {
-                                  if (sel.isEmpty) {
-                                    _selectionPageId = null;
-                                    _selectedStrokeIds = const {};
-                                    _selectedObjectIds = const {};
-                                    _selectionBbox = null;
-                                  } else {
-                                    _selectionPageId = page.id;
-                                    _selectedStrokeIds = sel.strokeIds;
-                                    _selectedObjectIds = sel.objectIds;
-                                    _selectionBbox = sel.boundingBox;
-                                    _activePageIndex = idx;
-                                  }
-                                });
-                              },
-                              onLassoDragged: (delta) {
-                                _transformSelectedStrokes(delta: delta);
-                              },
-                              onTapCreateObject: (pos, type) {
-                                _createObjectAt(page, pos, type);
-                              },
-                              onUpdateObject: (updatedObj) {
-                                final prev = page.objects
-                                    .where((o) => o.id == updatedObj.id)
-                                    .firstOrNull;
-                                _commitPageCommand(
-                                  page,
-                                  PageCommands.upsertObject(
-                                    notebookId: nb.id,
-                                    pageId: page.id,
-                                    nextObject: updatedObj,
-                                    previousObject: prev,
-                                  ),
-                                );
-                              },
-                              onEditObject: (obj) =>
-                                  _editCanvasObject(page, obj),
-                              onDeleteObject: (obj) {
-                                _commitPageCommand(
-                                  page,
-                                  PageCommands.deleteObject(
-                                    notebookId: nb.id,
-                                    pageId: page.id,
-                                    object: obj,
-                                  ),
-                                );
-                              },
-                              onEyedropColor: (pickedColor) {
-                                setState(() {
-                                  _inkColor = pickedColor;
-                                  _toolMode = CanvasToolMode.fountainPen;
-                                });
-                              },
-                              onAudioTapSeek: (ms) => _seekAudioTo(page, ms),
-                              onAnchorTapped: _showAnchorPreview,
-                              onRulerChanged: (r) => setState(() => _ruler = r),
-                            ),
-                          );
-                        },
-                      ),
+                  // COMPACT TOP WRITING BAR (CollaNote-inspired: left nav/undo, center tools, right view/export/pages)
+                  KandlyGlassBar(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 5,
                     ),
-                  ),
-
-                  // TOP EDITORIAL HEADER BAR
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: KandlyGlassBar(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      child: Row(
-                        children: [
-                          IconButton(
-                            tooltip: 'Volver a Cuadernos',
-                            onPressed: () => context.go('/notebooks'),
-                            icon: const Icon(CupertinoIcons.chevron_back),
-                          ),
-                          SubjectDot(
-                            subjectArea: nb.subjectArea,
-                            showLabel: false,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  nb.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.titleMedium,
-                                ),
-                                Text(
-                                  'Pág. ${_activePageIndex + 1} de ${nb.pages.length} · Tamaño Carta',
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: k.inkSecondary,
-                                  ),
-                                ),
-                              ],
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            // Left: Back, Thumbnails, Undo, Redo
+                            IconButton(
+                              tooltip: 'Volver a Cuadernos',
+                              onPressed: () => context.go('/notebooks'),
+                              icon: const Icon(
+                                CupertinoIcons.chevron_back,
+                                size: 20,
+                              ),
+                              visualDensity: VisualDensity.compact,
                             ),
-                          ),
-                          if (_isRecordingAudio ||
-                              _isAudioPlaying ||
-                              _pageHasSavedAudio(activePage))
-                            Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(999),
-                                onTap: () async {
-                                  if (_isRecordingAudio) {
-                                    await _toggleAudioRecord();
-                                  } else if (_isAudioPlaying) {
-                                    await _audioPlayer.pause();
-                                    setState(() => _isAudioPlaying = false);
-                                  } else {
-                                    if (activePage != null) {
-                                      final ok = await _ensureAudioLoadedForPage(
-                                        activePage,
-                                      );
-                                      if (!ok) return;
-                                    }
-                                    await _audioPlayer.play();
-                                    if (mounted) {
-                                      setState(
-                                        () => _isAudioPlaying =
-                                            _audioPlayer.isPlaying,
-                                      );
-                                    }
-                                  }
-                                },
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: _isRecordingAudio
-                                        ? k.dangerSoft
-                                        : k.accentSoft,
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
+                            IconButton(
+                              tooltip: 'Miniaturas y plantillas de página',
+                              onPressed: () => _openThumbnails(nb),
+                              icon: const Icon(
+                                CupertinoIcons.line_horizontal_3,
+                                size: 20,
+                              ),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            IconButton(
+                              tooltip: 'Deshacer',
+                              onPressed: (activeStack?.canUndo ?? false)
+                                  ? _handleUndo
+                                  : null,
+                              icon: const Icon(
+                                CupertinoIcons.arrow_uturn_left,
+                                size: 18,
+                              ),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            IconButton(
+                              tooltip: 'Rehacer',
+                              onPressed: (activeStack?.canRedo ?? false)
+                                  ? _handleRedo
+                                  : null,
+                              icon: const Icon(
+                                CupertinoIcons.arrow_uturn_right,
+                                size: 18,
+                              ),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            const SizedBox(width: 6),
+
+                            // Center: Primary Ink Tools Bar (scrollable on compact screens)
+                            Expanded(
+                              child: Center(
+                                child: SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Icon(
-                                        _isRecordingAudio
-                                            ? CupertinoIcons.stop_fill
-                                            : (_isAudioPlaying
-                                                ? CupertinoIcons.pause_fill
-                                                : CupertinoIcons.play_fill),
-                                        size: 13,
-                                        color: _isRecordingAudio
-                                            ? k.danger
-                                            : k.accentInk,
+                                      _TopToolIcon(
+                                        icon: CupertinoIcons.pencil,
+                                        tooltip: 'Pluma estilográfica (presión)',
+                                        selected:
+                                            !_showStructuredDoc &&
+                                            (_toolMode ==
+                                                    CanvasToolMode.fountainPen ||
+                                                _toolMode ==
+                                                    CanvasToolMode.technicalPen ||
+                                                _toolMode ==
+                                                    CanvasToolMode.brush),
+                                        accentDot: _inkColor,
+                                        onTap: () {
+                                          if (_toolMode == _lastPenTool &&
+                                              !_showStructuredDoc) {
+                                            _showInkOptionsSheet();
+                                          } else {
+                                            setState(() => _showStructuredDoc = false);
+                                            _selectTool(_lastPenTool);
+                                          }
+                                        },
+                                        onLongPress: _showInkOptionsSheet,
                                       ),
-                                      const SizedBox(width: 5),
-                                      Text(
-                                        _formatMs(
-                                          _isRecordingAudio
-                                              ? _recordingElapsedMs
-                                              : (_audioPlaybackMs ?? 0),
+                                      _TopToolIcon(
+                                        icon: CupertinoIcons.paintbrush,
+                                        tooltip: 'Resaltador',
+                                        selected:
+                                            !_showStructuredDoc &&
+                                            _toolMode ==
+                                                CanvasToolMode.highlighter,
+                                        onTap: () {
+                                          setState(() => _showStructuredDoc = false);
+                                          _selectTool(CanvasToolMode.highlighter);
+                                        },
+                                        onLongPress: _showInkOptionsSheet,
+                                      ),
+                                      _TopToolIcon(
+                                        icon: CupertinoIcons.clear,
+                                        tooltip: 'Borrador (toca otra vez para parcial)',
+                                        selected:
+                                            !_showStructuredDoc &&
+                                            (_toolMode ==
+                                                    CanvasToolMode.eraserVector ||
+                                                _toolMode ==
+                                                    CanvasToolMode.eraserPartial),
+                                        onTap: () {
+                                          setState(() => _showStructuredDoc = false);
+                                          if (_toolMode ==
+                                              CanvasToolMode.eraserVector) {
+                                            _selectTool(
+                                              CanvasToolMode.eraserPartial,
+                                            );
+                                          } else {
+                                            _selectTool(
+                                              CanvasToolMode.eraserVector,
+                                            );
+                                          }
+                                        },
+                                        onLongPress: _showInkOptionsSheet,
+                                      ),
+                                      _TopToolIcon(
+                                        icon: CupertinoIcons.lasso,
+                                        tooltip: 'Lazo / Lazo Cognitivo',
+                                        selected:
+                                            !_showStructuredDoc &&
+                                            (_toolMode ==
+                                                    CanvasToolMode.lassoFreehand ||
+                                                _toolMode ==
+                                                    CanvasToolMode.lassoRect),
+                                        onTap: () {
+                                          setState(() => _showStructuredDoc = false);
+                                          _selectTool(
+                                            CanvasToolMode.lassoFreehand,
+                                          );
+                                        },
+                                        onLongPress: () => _selectTool(
+                                          CanvasToolMode.lassoRect,
                                         ),
-                                        style: textTheme.labelSmall?.copyWith(
-                                          color: _isRecordingAudio
-                                              ? k.danger
-                                              : k.accentInk,
-                                          fontFeatures: const [
-                                            FontFeature.tabularFigures(),
-                                          ],
+                                      ),
+                                      _TopToolIcon(
+                                        icon: CupertinoIcons.textformat,
+                                        tooltip: 'Caja de texto',
+                                        selected:
+                                            !_showStructuredDoc &&
+                                            _toolMode == CanvasToolMode.textBox,
+                                        onTap: () {
+                                          setState(() => _showStructuredDoc = false);
+                                          _selectTool(CanvasToolMode.textBox);
+                                        },
+                                      ),
+                                      _TopToolIcon(
+                                        icon: CupertinoIcons.function,
+                                        tooltip: 'Insertar ecuación LaTeX',
+                                        selected:
+                                            !_showStructuredDoc &&
+                                            _toolMode == CanvasToolMode.latexBox,
+                                        onTap: () {
+                                          setState(() => _showStructuredDoc = false);
+                                          _selectTool(CanvasToolMode.latexBox);
+                                        },
+                                      ),
+                                      _TopToolIcon(
+                                        icon: CupertinoIcons.photo,
+                                        tooltip: 'Insertar imagen',
+                                        selected:
+                                            !_showStructuredDoc &&
+                                            _toolMode ==
+                                                CanvasToolMode.imageInsert,
+                                        onTap: () {
+                                          setState(() => _showStructuredDoc = false);
+                                          _selectTool(CanvasToolMode.imageInsert);
+                                        },
+                                      ),
+                                      _TopToolIcon(
+                                        icon: CupertinoIcons.rays,
+                                        tooltip: 'Puntero láser',
+                                        selected:
+                                            !_showStructuredDoc &&
+                                            _toolMode == CanvasToolMode.laser,
+                                        onTap: () {
+                                          setState(() => _showStructuredDoc = false);
+                                          _selectTool(CanvasToolMode.laser);
+                                        },
+                                      ),
+                                      // Quick ink color dots right in top bar
+                                      const SizedBox(width: 6),
+                                      for (final c in _favoriteColors.take(4))
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 2.5,
+                                          ),
+                                          child: GestureDetector(
+                                            onTap: () {
+                                              HapticFeedback.selectionClick();
+                                              setState(() => _inkColor = c);
+                                            },
+                                            child: Container(
+                                              width: 18,
+                                              height: 18,
+                                              decoration: BoxDecoration(
+                                                color: c,
+                                                shape: BoxShape.circle,
+                                                border: Border.all(
+                                                  color:
+                                                      _inkColor.toARGB32() ==
+                                                              c.toARGB32()
+                                                          ? k.accent
+                                                          : k.borderStrong,
+                                                  width:
+                                                      _inkColor.toARGB32() ==
+                                                              c.toARGB32()
+                                                          ? 2.4
+                                                          : 1.0,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
                                         ),
+                                      IconButton(
+                                        tooltip: 'Más opciones de pluma y grosor',
+                                        onPressed: _showInkOptionsSheet,
+                                        icon: Icon(
+                                          CupertinoIcons.slider_horizontal_3,
+                                          size: 16,
+                                          color: k.inkSecondary,
+                                        ),
+                                        visualDensity: VisualDensity.compact,
                                       ),
                                     ],
                                   ),
                                 ),
                               ),
                             ),
-                          IconButton(
-                            tooltip: 'Miniaturas y plantillas de página',
-                            onPressed: () {
-                              showPageThumbnailsSheet(
-                                context,
-                                notebook: nb,
-                                activePageIndex: _activePageIndex,
-                                onJumpToPage: _jumpToPage,
-                                onInsertBlankPage: _insertBlankPage,
-                                onInsertPdfPages: _insertPdfPagesAfter,
-                                onDuplicatePage: _duplicatePage,
-                                onDeletePage: _deletePage,
-                                onMovePage: _movePage,
-                                onChangeTemplate: (idx, tpl) =>
-                                    _updatePageMeta(idx, template: tpl),
-                                onToggleOrientation: (idx) {
-                                  final cur = nb.pages[idx].orientation;
-                                  _updatePageMeta(
-                                    idx,
-                                    orientation:
-                                        cur == PageOrientation.portrait
-                                            ? PageOrientation.landscape
-                                            : PageOrientation.portrait,
-                                  );
-                                },
-                                onToggleBookmark: (idx) => _updatePageMeta(
-                                  idx,
-                                  isBookmarked: !nb.pages[idx].isBookmarked,
-                                ),
-                              );
-                            },
-                            icon: const Icon(
-                              CupertinoIcons.square_grid_2x2,
-                              size: 20,
+
+                            const SizedBox(width: 6),
+                            // Right: Manuscrito <-> Documento toggle, Add page, Export
+                            Container(
+                              padding: const EdgeInsets.all(2),
+                              decoration: BoxDecoration(
+                                color: k.surfaceSunken,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _MiniModeChip(
+                                    label: 'Manuscrito',
+                                    selected: !_showStructuredDoc,
+                                    onTap: () => setState(
+                                      () => _showStructuredDoc = false,
+                                    ),
+                                  ),
+                                  _MiniModeChip(
+                                    label: 'Documento',
+                                    selected: _showStructuredDoc,
+                                    onTap: () => setState(
+                                      () => _showStructuredDoc = true,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
+                            IconButton(
+                              tooltip: 'Añadir hoja Tamaño Carta',
+                              onPressed: () =>
+                                  _insertBlankPage(_activePageIndex),
+                              icon: const Icon(
+                                CupertinoIcons.add_circled,
+                                size: 20,
+                              ),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            IconButton(
+                              tooltip: 'Exportar cuaderno',
+                              onPressed: _showExportSheet,
+                              icon: const Icon(CupertinoIcons.share, size: 19),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          ],
+                        ),
+                        // Slim title + page status sub-bar
+                        Padding(
+                          padding: const EdgeInsets.only(
+                            left: 10,
+                            right: 10,
+                            top: 2,
                           ),
-                          IconButton(
-                            tooltip: 'Historial de versiones (Time Machine)',
-                            onPressed: () {
-                              showTimeMachineSheet(
-                                context,
-                                notebookTitle: nb.title,
-                                activePageIndex: _activePageIndex,
-                                loadHistory: () => ref
-                                    .read(notebookRepositoryProvider)
-                                    .fetchTimeMachineHistory(notebookId: nb.id),
-                                onRestore: (commitHash, pageIdx) async {
-                                  final restored = await ref
-                                      .read(notebookRepositoryProvider)
-                                      .restoreFromTimeMachine(
-                                        commitHash: commitHash,
-                                        notebookId: nb.id,
-                                        pageIndex: pageIdx,
-                                      );
-                                  if (restored != null && mounted) {
-                                    setState(() => _notebook = restored);
-                                    _preloadPdfBackgrounds(restored);
-                                    final cur = _activePage;
-                                    if (_pageHasSavedAudio(cur)) {
-                                      _ensureAudioLoadedForPage(cur!);
+                          child: Row(
+                            children: [
+                              SubjectDot(
+                                subjectArea: nb.subjectArea,
+                                showLabel: false,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  nb.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.labelMedium?.copyWith(
+                                    color: k.inkPrimary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                'Pág. ${_activePageIndex + 1} de ${nb.pages.length} · Tamaño Carta',
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: k.inkSecondary,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                              if (_isRecordingAudio ||
+                                  _isAudioPlaying ||
+                                  _pageHasSavedAudio(activePage)) ...[
+                                const SizedBox(width: 10),
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(999),
+                                  onTap: () async {
+                                    if (_isRecordingAudio) {
+                                      await _toggleAudioRecord();
+                                    } else if (_isAudioPlaying) {
+                                      await _audioPlayer.pause();
+                                      setState(() => _isAudioPlaying = false);
+                                    } else if (activePage != null) {
+                                      final ok =
+                                          await _ensureAudioLoadedForPage(
+                                            activePage,
+                                          );
+                                      if (!ok) return;
+                                      await _audioPlayer.play();
+                                      if (mounted) {
+                                        setState(
+                                          () => _isAudioPlaying =
+                                              _audioPlayer.isPlaying,
+                                        );
+                                      }
                                     }
-                                  }
-                                },
-                              );
-                            },
-                            icon: const Icon(CupertinoIcons.clock, size: 20),
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: _isRecordingAudio
+                                          ? k.dangerSoft
+                                          : k.accentSoft,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          _isRecordingAudio
+                                              ? CupertinoIcons.stop_fill
+                                              : (_isAudioPlaying
+                                                  ? CupertinoIcons.pause_fill
+                                                  : CupertinoIcons.play_fill),
+                                          size: 11,
+                                          color: _isRecordingAudio
+                                              ? k.danger
+                                              : k.accentInk,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          _formatMs(
+                                            _isRecordingAudio
+                                                ? _recordingElapsedMs
+                                                : (_audioPlaybackMs ?? 0),
+                                          ),
+                                          style: textTheme.labelSmall?.copyWith(
+                                            color: _isRecordingAudio
+                                                ? k.danger
+                                                : k.accentInk,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
 
-                  // COGNITIVE LASSO FLOATING MENU (when selection active)
-                  if (_selectionBbox != null && !_selectionBbox!.isEmpty)
-                    Positioned(
-                      left: 16,
-                      right: 16,
-                      bottom: 102,
-                      child: Center(
-                        child: CognitiveLassoMenu(
-                          busy: _cognitiveBusy,
-                          onConvertToLatex: _cognitiveConvertToLatex,
-                          onEmbedGraphic: _cognitiveEmbedGraphic,
-                          onAuditProof: _cognitiveAuditProof,
-                          onDistillCard: _cognitiveDistillCard,
-                          onDuplicate: _duplicateSelected,
-                          onCopy: _copySelectedToClipboard,
-                          onScaleUp: () =>
-                              _transformSelectedStrokes(scale: 1.15),
-                          onRotateRight: () =>
-                              _transformSelectedStrokes(rotation: 0.261799),
-                          onWidthDelta: _changeSelectedStrokeWidth,
-                          onRecolor: _recolorSelected,
-                          onGroup: _groupSelected,
-                          onDelete: _deleteSelected,
-                          onClearSelection: _clearSelection,
-                        ),
-                      ),
-                    ),
+                  // MAIN BODY: Collapsible Slim Left Rail + Full-Bleed Canvas (or Structured Editorial Document)
+                  Expanded(
+                    child: Row(
+                      children: [
+                        // COLLAPSIBLE SLIM LEFT VERTICAL RAIL (CollaNote-inspired, keeps bottom 100% clear for wrist!)
+                        if (_leftRailExpanded)
+                          Container(
+                            width: 48,
+                            decoration: BoxDecoration(
+                              color: k.surfaceRaised,
+                              border: Border(
+                                right: BorderSide(color: k.borderSubtle),
+                              ),
+                            ),
+                            child: Column(
+                              children: [
+                                Expanded(
+                                  child: SingleChildScrollView(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 8,
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        _LeftRailButton(
+                                          icon: CupertinoIcons.hand_raised,
+                                          tooltip: isPanMode
+                                              ? 'Modo Mano activo (desplazar)'
+                                              : 'Mano / Desplazar página',
+                                          active: isPanMode,
+                                          onTap: () => _selectTool(
+                                            isPanMode
+                                                ? _lastPenTool
+                                                : CanvasToolMode.pan,
+                                          ),
+                                        ),
+                                        _LeftRailButton(
+                                          icon: CupertinoIcons.pencil_outline,
+                                          tooltip: _stylusOnly
+                                              ? 'Solo Apple Pencil activo (dedos desplazan)'
+                                              : 'Activar Solo Apple Pencil',
+                                          active: _stylusOnly,
+                                          onTap: () => setState(
+                                            () => _stylusOnly = !_stylusOnly,
+                                          ),
+                                        ),
+                                        _LeftRailButton(
+                                          icon: CupertinoIcons.skew,
+                                          tooltip: autoShapeEnabled
+                                              ? 'Auto-Formas activo (mantén 650 ms)'
+                                              : 'Auto-Formas desactivado',
+                                          active: autoShapeEnabled,
+                                          onTap: () => ref
+                                              .read(
+                                                autoShapeEnabledProvider
+                                                    .notifier,
+                                              )
+                                              .setEnabled(!autoShapeEnabled),
+                                        ),
+                                        _LeftRailButton(
+                                          icon: CupertinoIcons.slider_horizontal_below_rectangle,
+                                          tooltip: 'Regla y transportador',
+                                          active: _ruler.visible,
+                                          onTap: () => setState(
+                                            () => _ruler = _ruler.copyWith(
+                                              visible: !_ruler.visible,
+                                            ),
+                                          ),
+                                        ),
+                                        if (_ruler.visible)
+                                          _LeftRailButton(
+                                            icon: CupertinoIcons.rotate_right,
+                                            tooltip: 'Rotar regla 15°',
+                                            active: false,
+                                            onTap: () => setState(
+                                              () => _ruler = _ruler.copyWith(
+                                                angleRadians:
+                                                    _ruler.angleRadians +
+                                                    0.261799,
+                                              ),
+                                            ),
+                                          ),
+                                        _LeftRailButton(
+                                          icon: _isRecordingAudio
+                                              ? CupertinoIcons.stop_circle_fill
+                                              : CupertinoIcons.mic,
+                                          tooltip: 'Grabar audio sincronizado',
+                                          active: _isRecordingAudio,
+                                          danger: _isRecordingAudio,
+                                          onTap: _toggleAudioRecord,
+                                        ),
+                                        _LeftRailButton(
+                                          icon: (activePage?.isBookmarked ??
+                                                  false)
+                                              ? CupertinoIcons.bookmark_fill
+                                              : CupertinoIcons.bookmark,
+                                          tooltip: 'Marcar página',
+                                          active:
+                                              activePage?.isBookmarked ?? false,
+                                          onTap: () => _updatePageMeta(
+                                            _activePageIndex,
+                                            isBookmarked:
+                                                !(activePage?.isBookmarked ??
+                                                    false),
+                                          ),
+                                        ),
+                                        _LeftRailButton(
+                                          icon: CupertinoIcons.timer,
+                                          tooltip: 'Pomodoro de enfoque',
+                                          active: pomoState.isRunning,
+                                          onTap: () => showPomodoroSheet(context),
+                                        ),
+                                        _LeftRailButton(
+                                          icon: CupertinoIcons.sparkles,
+                                          tooltip:
+                                              'Convertir manuscrito a Documento Editorial',
+                                          active: _showStructuredDoc,
+                                          onTap: () =>
+                                              _convertToStructuredDocument(
+                                                fullNotebook: false,
+                                              ),
+                                        ),
+                                        _LeftRailButton(
+                                          icon: CupertinoIcons.bolt_fill,
+                                          tooltip:
+                                              'Generar flashcards ahora de este cuaderno',
+                                          active: false,
+                                          onTap: _cognitiveBusy
+                                              ? () {}
+                                              : _generateFlashcardsNowForNotebook,
+                                        ),
+                                        if (_clipboardStrokes.isNotEmpty ||
+                                            _clipboardObjects.isNotEmpty)
+                                          _LeftRailButton(
+                                            icon: CupertinoIcons
+                                                .doc_on_clipboard_fill,
+                                            tooltip: 'Pegar selección copiada',
+                                            active: true,
+                                            onTap: _pasteClipboardOnActivePage,
+                                          ),
+                                        _LeftRailButton(
+                                          icon: CupertinoIcons.clock,
+                                          tooltip:
+                                              'Historial de versiones (Time Machine)',
+                                          active: false,
+                                          onTap: () => _openTimeMachine(nb),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                Divider(height: 1, color: k.borderSubtle),
+                                _LeftRailButton(
+                                  icon: CupertinoIcons.chevron_left,
+                                  tooltip: 'Ocultar barra lateral',
+                                  active: false,
+                                  onTap: () => setState(
+                                    () => _leftRailExpanded = false,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
 
-                  // BOTTOM EDITORIAL FLOATING TOOLBAR (Apple PencilKit × Kandly HIG)
-                  Positioned(
-                    left: 12,
-                    right: 12,
-                    bottom: 14,
-                    child: Center(
-                      child: EditorialFloatingToolbar(
-                        toolMode: _toolMode,
-                        inkColor: _inkColor,
-                        strokeWidth: _strokeWidth,
-                        favoriteColors: _favoriteColors,
-                        stylusOnly: _stylusOnly,
-                        rulerVisible: _ruler.visible,
-                        highlighterStraightLine: _highlighterStraightLine,
-                        eraserHighlighterOnly: _eraserHighlighterOnly,
-                        canUndo: activeStack?.canUndo ?? false,
-                        canRedo: activeStack?.canRedo ?? false,
-                        isRecordingAudio: _isRecordingAudio,
-                        hasClipboard:
-                            _clipboardStrokes.isNotEmpty ||
-                            _clipboardObjects.isNotEmpty,
-                        onSelectTool: (m) {
-                          setState(() {
-                            _toolMode = m;
-                            if (m != CanvasToolMode.lassoFreehand &&
-                                m != CanvasToolMode.lassoRect) {
-                              _clearSelection();
-                            }
-                          });
-                        },
-                        onSelectColor: (c) => setState(() => _inkColor = c),
-                        onSelectWidth: (w) => setState(() => _strokeWidth = w),
-                        onToggleStylusOnly: () =>
-                            setState(() => _stylusOnly = !_stylusOnly),
-                        onToggleRuler: () => setState(
-                          () => _ruler = _ruler.copyWith(
-                            visible: !_ruler.visible,
+                        // FULL-BLEED CANVAS OR STRUCTURED EDITORIAL DOCUMENT
+                        Expanded(
+                          child: Stack(
+                            children: [
+                              if (_showStructuredDoc)
+                                Positioned.fill(
+                                  child: StructuredDocumentView(
+                                    notebook: nb,
+                                    markdown: _currentStructuredDocMarkdown,
+                                    busy: _docBusy,
+                                    onConvertActivePage: () =>
+                                        _convertToStructuredDocument(
+                                          fullNotebook: false,
+                                        ),
+                                    onConvertFullNotebook: () =>
+                                        _convertToStructuredDocument(
+                                          fullNotebook: true,
+                                        ),
+                                    onSaveEditedMarkdown:
+                                        _saveEditedStructuredDoc,
+                                  ),
+                                )
+                              else
+                                Positioned.fill(
+                                  child: ScrollConfiguration(
+                                    behavior: const _NoStylusScrollBehavior(),
+                                    child: InteractiveViewer(
+                                      transformationController:
+                                          _transformController,
+                                      minScale: 0.45,
+                                      maxScale: 3.5,
+                                      panEnabled: isPanMode || _stylusOnly,
+                                      scaleEnabled: true,
+                                      boundaryMargin: const EdgeInsets.all(120),
+                                      child: RawGestureDetector(
+                                        behavior: HitTestBehavior.translucent,
+                                        gestures: <Type, GestureRecognizerFactory>{
+                                          CanvasDrawingArenaRecognizer:
+                                              GestureRecognizerFactoryWithHandlers<
+                                                CanvasDrawingArenaRecognizer
+                                              >(
+                                                () => CanvasDrawingArenaRecognizer(
+                                                  shouldClaimPointer: (e) =>
+                                                      !isPanMode &&
+                                                      (e.kind ==
+                                                              PointerDeviceKind
+                                                                  .stylus ||
+                                                          e.kind ==
+                                                              PointerDeviceKind
+                                                                  .invertedStylus),
+                                                ),
+                                                (instance) {
+                                                  instance.shouldClaimPointer =
+                                                      (e) =>
+                                                          !isPanMode &&
+                                                          (e.kind ==
+                                                                  PointerDeviceKind
+                                                                      .stylus ||
+                                                              e.kind ==
+                                                                  PointerDeviceKind
+                                                                      .invertedStylus);
+                                                },
+                                              ),
+                                        },
+                                        child: ListView.separated(
+                                        controller: _scrollController,
+                                        physics:
+                                            (isPanMode || _stylusOnly)
+                                                ? const BouncingScrollPhysics()
+                                                : const NeverScrollableScrollPhysics(),
+                                        padding: const EdgeInsets.fromLTRB(
+                                          20,
+                                          16,
+                                          20,
+                                          80,
+                                        ),
+                                        itemCount: nb.pages.length + 1,
+                                        separatorBuilder: (_, _) =>
+                                            const SizedBox(height: 24),
+                                        itemBuilder: (context, idx) {
+                                          if (idx == nb.pages.length) {
+                                            return Center(
+                                              child: OutlinedButton.icon(
+                                                onPressed: () =>
+                                                    _insertBlankPage(
+                                                      nb.pages.length - 1,
+                                                    ),
+                                                icon: const Icon(
+                                                  CupertinoIcons.add,
+                                                  size: 16,
+                                                ),
+                                                label: const Text(
+                                                  'Añadir hoja Tamaño Carta',
+                                                ),
+                                              ),
+                                            );
+                                          }
+                                          final page = nb.pages[idx];
+                                          final pageAnchors = _anchors
+                                              .where(
+                                                (a) =>
+                                                    a.pageId == page.id ||
+                                                    a.pageIndex ==
+                                                        page.pageIndex,
+                                              )
+                                              .toList();
+                                          return Center(
+                                            child: PageCanvasView(
+                                              key: _keyForPage(page.id),
+                                              page: page,
+                                              toolMode: _toolMode,
+                                              inkColor: _inkColor,
+                                              strokeWidth: _strokeWidth,
+                                              stylusOnly: _stylusOnly,
+                                              autoShapeEnabled:
+                                                  autoShapeEnabled,
+                                              highlighterStraightLine:
+                                                  _highlighterStraightLine,
+                                              eraserHighlighterOnly:
+                                                  _eraserHighlighterOnly,
+                                              ruler: idx == _activePageIndex
+                                                  ? _ruler
+                                                  : const RulerOverlayState(),
+                                              anchors: pageAnchors,
+                                              isRecordingAudio:
+                                                  _isRecordingAudio &&
+                                                  idx == _activePageIndex,
+                                              recordingElapsedMs:
+                                                  _recordingElapsedMs,
+                                              audioPlaybackMs:
+                                                  _loadedAudioPageId == page.id
+                                                      ? _audioPlaybackMs
+                                                      : null,
+                                              isAudioPlaying:
+                                                  _isAudioPlaying &&
+                                                  _loadedAudioPageId == page.id,
+                                              pdfBackgroundBytes:
+                                                  _pdfPageCache[page.id],
+                                              highlightBbox:
+                                                  idx == _activePageIndex
+                                                      ? _highlightBbox
+                                                      : null,
+                                              selectedStrokeIds:
+                                                  _selectionPageId == page.id
+                                                      ? _selectedStrokeIds
+                                                      : const {},
+                                              selectedObjectIds:
+                                                  _selectionPageId == page.id
+                                                      ? _selectedObjectIds
+                                                      : const {},
+                                              selectionBbox:
+                                                  _selectionPageId == page.id
+                                                      ? _selectionBbox
+                                                      : null,
+                                              selectionPolygon:
+                                                  _selectionPageId == page.id
+                                                      ? _selectionPolygon
+                                                      : const [],
+                                              onStrokeCommitted: (stroke) {
+                                                _commitPageCommand(
+                                                  page,
+                                                  PageCommands.addStroke(
+                                                    nb.id,
+                                                    page.id,
+                                                    stroke,
+                                                  ),
+                                                );
+                                              },
+                                              onAutoShapeCommitted: (strokes) {
+                                                _commitPageCommand(
+                                                  page,
+                                                  PageCommands.replaceStrokes(
+                                                    notebookId: nb.id,
+                                                    pageId: page.id,
+                                                    removed: const [],
+                                                    added: strokes,
+                                                    description:
+                                                        'Auto-forma STEM',
+                                                  ),
+                                                );
+                                              },
+                                              onVectorErase: (hitIds) {
+                                                final removed = page.strokes
+                                                    .where(
+                                                      (s) =>
+                                                          hitIds.contains(s.id),
+                                                    )
+                                                    .toList();
+                                                if (removed.isEmpty) return;
+                                                _commitPageCommand(
+                                                  page,
+                                                  PageCommands.replaceStrokes(
+                                                    notebookId: nb.id,
+                                                    pageId: page.id,
+                                                    removed: removed,
+                                                    added: const [],
+                                                    description:
+                                                        'Borrado vectorial',
+                                                  ),
+                                                );
+                                              },
+                                              onPartialErase: (outcome) {
+                                                final removed = page.strokes
+                                                    .where(
+                                                      (s) => outcome
+                                                          .removedStrokeIds
+                                                          .contains(s.id),
+                                                    )
+                                                    .toList();
+                                                _commitPageCommand(
+                                                  page,
+                                                  PageCommands.replaceStrokes(
+                                                    notebookId: nb.id,
+                                                    pageId: page.id,
+                                                    removed: removed,
+                                                    added: outcome.addedStrokes,
+                                                    description:
+                                                        'Borrado parcial',
+                                                  ),
+                                                );
+                                              },
+                                              onLassoSelected: (sel) {
+                                                setState(() {
+                                                  if (sel.isEmpty) {
+                                                    _selectionPageId = null;
+                                                    _selectedStrokeIds =
+                                                        const {};
+                                                    _selectedObjectIds =
+                                                        const {};
+                                                    _selectionBbox = null;
+                                                    _selectionPolygon =
+                                                        const [];
+                                                  } else {
+                                                    _selectionPageId = page.id;
+                                                    _selectedStrokeIds =
+                                                        sel.strokeIds;
+                                                    _selectedObjectIds =
+                                                        sel.objectIds;
+                                                    _selectionBbox =
+                                                        sel.boundingBox;
+                                                    _selectionPolygon =
+                                                        sel.lassoPolygon;
+                                                    _activePageIndex = idx;
+                                                  }
+                                                });
+                                              },
+                                              onLassoDragged: (delta) {
+                                                _transformSelectedStrokes(
+                                                  delta: delta,
+                                                );
+                                              },
+                                              onTapCreateObject: (pos, type) {
+                                                _createObjectAt(
+                                                  page,
+                                                  pos,
+                                                  type,
+                                                );
+                                              },
+                                              onUpdateObject: (updatedObj) {
+                                                final prev = page.objects
+                                                    .where(
+                                                      (o) =>
+                                                          o.id == updatedObj.id,
+                                                    )
+                                                    .firstOrNull;
+                                                _commitPageCommand(
+                                                  page,
+                                                  PageCommands.upsertObject(
+                                                    notebookId: nb.id,
+                                                    pageId: page.id,
+                                                    nextObject: updatedObj,
+                                                    previousObject: prev,
+                                                  ),
+                                                );
+                                              },
+                                              onEditObject: (obj) =>
+                                                  _editCanvasObject(page, obj),
+                                              onDeleteObject: (obj) {
+                                                _commitPageCommand(
+                                                  page,
+                                                  PageCommands.deleteObject(
+                                                    notebookId: nb.id,
+                                                    pageId: page.id,
+                                                    object: obj,
+                                                  ),
+                                                );
+                                              },
+                                              onEyedropColor: (pickedColor) {
+                                                setState(() {
+                                                  _inkColor = pickedColor;
+                                                  _toolMode = _lastPenTool;
+                                                });
+                                              },
+                                              onAudioTapSeek: (ms) =>
+                                                  _seekAudioTo(page, ms),
+                                              onAnchorTapped:
+                                                  _showAnchorPreview,
+                                              onRulerChanged: (r) =>
+                                                  setState(() => _ruler = r),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                ),
+
+                              // Collapsed left rail restore chevron
+                              if (!_leftRailExpanded)
+                                Positioned(
+                                  left: 8,
+                                  bottom: 20,
+                                  child: Material(
+                                    color: k.surfaceRaised,
+                                    elevation: 2,
+                                    shape: const CircleBorder(),
+                                    child: IconButton(
+                                      tooltip: 'Mostrar barra lateral',
+                                      onPressed: () => setState(
+                                        () => _leftRailExpanded = true,
+                                      ),
+                                      icon: const Icon(
+                                        CupertinoIcons.chevron_right,
+                                        size: 18,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+
+                              // Discreet floating Pomodoro mini-countdown pill (top-right)
+                              const Positioned(
+                                top: 12,
+                                right: 16,
+                                child: PomodoroFloatingPill(),
+                              ),
+
+                              // COGNITIVE LASSO FLOATING MENU (top-center when selection active, keeping bottom clear!)
+                              if (!_showStructuredDoc &&
+                                  _selectionBbox != null &&
+                                  !_selectionBbox!.isEmpty)
+                                Positioned(
+                                  left: 16,
+                                  right: 16,
+                                  top: 12,
+                                  child: Center(
+                                    child: CognitiveLassoMenu(
+                                      busy: _cognitiveBusy,
+                                      onConvertToLatex:
+                                          _cognitiveConvertToLatex,
+                                      onEmbedGraphic: _cognitiveEmbedGraphic,
+                                      onAuditProof: _cognitiveAuditProof,
+                                      onDistillCard: _cognitiveDistillCard,
+                                      onDuplicate: _duplicateSelected,
+                                      onCopy: _copySelectedToClipboard,
+                                      onScaleUp: () =>
+                                          _transformSelectedStrokes(
+                                            scale: 1.15,
+                                          ),
+                                      onRotateRight: () =>
+                                          _transformSelectedStrokes(
+                                            rotation: 0.261799,
+                                          ),
+                                      onWidthDelta: _changeSelectedStrokeWidth,
+                                      onRecolor: _recolorSelected,
+                                      onGroup: _groupSelected,
+                                      onDelete: _deleteSelected,
+                                      onClearSelection: _clearSelection,
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
-                        onRotateRuler: (deltaRad) => setState(
-                          () => _ruler = _ruler.copyWith(
-                            angleRadians: _ruler.angleRadians + deltaRad,
-                          ),
-                        ),
-                        onToggleHighlighterStraightLine: () => setState(
-                          () => _highlighterStraightLine =
-                              !_highlighterStraightLine,
-                        ),
-                        onToggleEraserHighlighterOnly: () => setState(
-                          () => _eraserHighlighterOnly =
-                              !_eraserHighlighterOnly,
-                        ),
-                        onUndo: _handleUndo,
-                        onRedo: _handleRedo,
-                        onToggleAudioRecord: _toggleAudioRecord,
-                        onPasteClipboard: _pasteClipboardOnActivePage,
-                      ),
+                      ],
                     ),
                   ),
                 ],
               ),
+      ),
+    );
+  }
+}
+
+class _TopToolIcon extends StatelessWidget {
+  const _TopToolIcon({
+    required this.icon,
+    required this.tooltip,
+    required this.selected,
+    required this.onTap,
+    this.onLongPress,
+    this.accentDot,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final Color? accentDot;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.kandly;
+    return Tooltip(
+      message: tooltip,
+      child: GestureDetector(
+        onLongPress: onLongPress,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            width: 38,
+            height: 36,
+            margin: const EdgeInsets.symmetric(horizontal: 2),
+            decoration: BoxDecoration(
+              color: selected ? k.accentSoft : Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: selected
+                    ? k.accent.withValues(alpha: 0.5)
+                    : Colors.transparent,
+              ),
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 19,
+                  color: selected ? k.accentInk : k.inkSecondary,
+                ),
+                if (accentDot != null)
+                  Positioned(
+                    right: 5,
+                    bottom: 5,
+                    child: Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: accentDot,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: k.surfaceRaised, width: 1),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LeftRailButton extends StatelessWidget {
+  const _LeftRailButton({
+    required this.icon,
+    required this.tooltip,
+    required this.active,
+    required this.onTap,
+    this.danger = false,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final bool active;
+  final VoidCallback onTap;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.kandly;
+    final fg = danger
+        ? k.danger
+        : (active ? k.accentInk : k.inkSecondary);
+    final bg = danger
+        ? k.dangerSoft
+        : (active ? k.accentSoft : Colors.transparent);
+
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          width: 38,
+          height: 38,
+          margin: const EdgeInsets.symmetric(vertical: 3),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, size: 19, color: fg),
+        ),
+      ),
+    );
+  }
+}
+
+class _MiniModeChip extends StatelessWidget {
+  const _MiniModeChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.kandly;
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: selected ? k.surfaceRaised : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          label,
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            color: selected ? k.inkPrimary : k.inkSecondary,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
       ),
     );
   }

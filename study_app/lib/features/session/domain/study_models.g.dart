@@ -19,6 +19,8 @@ _BackendConfig _$BackendConfigFromJson(Map<String, dynamic> json) =>
       supabaseTokenExpiresAtMs:
           (json['supabaseTokenExpiresAtMs'] as num?)?.toInt() ?? 0,
       supabaseUserEmail: json['supabaseUserEmail'] as String? ?? '',
+      geminiApiKey: json['geminiApiKey'] as String? ?? '',
+      geminiModel: json['geminiModel'] as String? ?? 'gemini-2.5-flash',
     );
 
 Map<String, dynamic> _$BackendConfigToJson(_BackendConfig instance) =>
@@ -31,11 +33,14 @@ Map<String, dynamic> _$BackendConfigToJson(_BackendConfig instance) =>
       'supabaseRefreshToken': instance.supabaseRefreshToken,
       'supabaseTokenExpiresAtMs': instance.supabaseTokenExpiresAtMs,
       'supabaseUserEmail': instance.supabaseUserEmail,
+      'geminiApiKey': instance.geminiApiKey,
+      'geminiModel': instance.geminiModel,
     };
 
 const _$BackendModeEnumMap = {
   BackendMode.localMac: 'localMac',
   BackendMode.supabaseCloud: 'supabaseCloud',
+  BackendMode.directGemini: 'directGemini',
 };
 
 _RubricProposition _$RubricPropositionFromJson(Map<String, dynamic> json) =>

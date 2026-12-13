@@ -6,6 +6,7 @@ import base64
 import contextlib
 import tempfile
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,8 @@ from studio_worker.config import AppConfig
 from studio_worker.domain.fsrs import create_initial_fsrs_state
 from studio_worker.domain.notebook_models import (
     AnchorBBox,
+    GenerateFlashcardsNowResponse,
+    GenerateStructuredDocResponse,
     LassoAuditResponse,
     LassoDistillResponse,
     LassoGraphicResponse,
@@ -107,6 +110,7 @@ def lasso_embed_graphic(
         stem=stem,
         cfg=cfg,
         router=router,
+        theme_mode=theme_mode,
     )
     svg_content = ""
     if res.svg_path and res.svg_path.exists():
@@ -246,4 +250,291 @@ def lasso_distill_cards(
         concept_title=concept_title,
         card_ids=created_ids,
         anchors=all_anchors,
+    )
+
+
+def _markdown_to_latex_document(title: str, markdown: str) -> str:
+    body_lines: list[str] = []
+    for raw in markdown.splitlines():
+        line = raw.rstrip()
+        if line.startswith("# "):
+            body_lines.append(f"\\section*{{{line[2:].strip()}}}")
+        elif line.startswith("## "):
+            body_lines.append(f"\\subsection*{{{line[3:].strip()}}}")
+        elif line.startswith("### "):
+            body_lines.append(f"\\subsubsection*{{{line[4:].strip()}}}")
+        elif line.startswith("> "):
+            body_lines.append(f"\\begin{{quote}}\n{line[2:].strip()}\n\\end{{quote}}")
+        else:
+            body_lines.append(line)
+    joined = "\n".join(body_lines)
+    return (
+        "\\documentclass[11pt,letterpaper]{article}\n"
+        "\\usepackage[utf8]{inputenc}\n"
+        "\\usepackage{amsmath,amssymb,amsthm}\n"
+        "\\usepackage{geometry}\n"
+        "\\geometry{margin=1in}\n"
+        f"\\title{{{title}}}\n"
+        "\\date{}\n"
+        "\\begin{document}\n"
+        "\\maketitle\n\n"
+        f"{joined}\n\n"
+        "\\end{document}\n"
+    )
+
+
+def generate_structured_document(
+    *,
+    notebook_id: str,
+    page_id: str | None,
+    page_images_base64: list[str],
+    language: str,
+    router: LlmPort,
+    vault: VaultRepository,
+) -> GenerateStructuredDocResponse:
+    """Transform handwritten notebook page(s) via OCR + LLM into a clean structured editorial document."""
+    doc = vault.get_studio_notebook(notebook_id)
+    if doc is None:
+        raise LookupError(f"Notebook '{notebook_id}' not found")
+
+    target_pages = (
+        [p for p in doc["pages"] if str(p["id"]) == page_id]
+        if page_id
+        else list(doc["pages"])
+    )
+    if not target_pages:
+        raise LookupError("No matching pages found for structured document conversion")
+
+    text_chunks: list[str] = []
+    for p in target_pages:
+        idx = int(p.get("page_index", 0)) + 1
+        page_parts: list[str] = []
+        if str(p.get("ocr_markdown") or "").strip():
+            page_parts.append(str(p["ocr_markdown"]).strip())
+        for ob in p.get("objects") or []:
+            odata = ob.get("data") or {}
+            otype = str(ob.get("object_type") or "")
+            if otype == "latex" and odata.get("latex"):
+                page_parts.append(f"$$\n{odata['latex']}\n$$")
+            elif otype == "text" and odata.get("text"):
+                page_parts.append(str(odata["text"]))
+            elif otype == "socratic_note" and odata.get("marginal_note"):
+                page_parts.append(f"> **Nota socrática:** {odata['marginal_note']}")
+        if page_parts:
+            text_chunks.append(f"## Página {idx}\n\n" + "\n\n".join(page_parts))
+
+    combined_seed = "\n\n".join(text_chunks).strip()
+    lang_label = "Spanish" if language == "es" else "English"
+    markdown_out = ""
+
+    if page_images_base64 and router.has_ready_model("vision_realtime"):
+        sections: list[str] = []
+        sys_prompt = (
+            f"You are an academic LaTeX & editorial typesetter writing in {lang_label}. "
+            "Transcribe the handwritten STEM page into clean, publication-grade Markdown with LaTeX "
+            "($...$ inline, $$...$$ display), clear headings (# / ##), and structured callouts "
+            "(> **Definición:** ..., > **Teorema:** ..., > **Ejemplo:** ...). "
+            'Return ONLY valid JSON: {"markdown": "..."}'
+        )
+        for i, img_b64 in enumerate(page_images_base64[:12]):
+            try:
+                raw_bytes = base64.b64decode(img_b64)
+                with tempfile.NamedTemporaryFile(suffix=".png", delete=True) as tmp:
+                    tmp.write(raw_bytes)
+                    tmp.flush()
+                    res = router.inspect_image_json(
+                        "vision_realtime",
+                        Path(tmp.name),
+                        sys_prompt,
+                        f"Convert page {i + 1} of '{doc['title']}' into a clean structured editorial document.",
+                    )
+                md = str(res.get("markdown") or "").strip()
+                if md:
+                    sections.append(md)
+            except Exception:
+                continue
+        if sections:
+            markdown_out = "\n\n---\n\n".join(sections)
+
+    if not markdown_out and combined_seed and router.has_ready_model("pedagogical_architect"):
+        try:
+            sys_prompt = (
+                f"You are an editorial academic typesetter in {lang_label}. "
+                "Restructure the provided raw notes into clean publication-grade Markdown with headings, "
+                "LaTeX equations ($...$ and $$...$$), and callouts (> **Definición:**, > **Teorema:**). "
+                'Return ONLY valid JSON: {"markdown": "..."}'
+            )
+            res = router.complete_json(
+                "pedagogical_architect",
+                sys_prompt,
+                f"Title: {doc['title']}\n\nRaw content:\n{combined_seed}",
+            )
+            markdown_out = str(res.get("markdown") or "").strip()
+        except Exception:
+            markdown_out = ""
+
+    if not markdown_out:
+        if combined_seed:
+            markdown_out = f"# {doc['title']}\n\n{combined_seed}"
+        else:
+            stroke_total = sum(len(p.get("strokes") or []) for p in target_pages)
+            markdown_out = (
+                f"# {doc['title']}\n\n"
+                f"> **Nota:** Se detectaron {stroke_total} trazos manuscritos en {len(target_pages)} página(s). "
+                "Configura una clave gratuita de Gemini en Ajustes o conecta tu Mac para OCR manuscrito completo.\n"
+            )
+
+    if page_id:
+        vault.set_page_structured_doc(page_id, markdown_out)
+    else:
+        vault.update_studio_notebook(notebook_id, structured_doc_markdown=markdown_out)
+
+    now_iso = datetime.now(UTC).isoformat()
+    return GenerateStructuredDocResponse(
+        ok=True,
+        notebook_id=notebook_id,
+        page_id=page_id,
+        markdown=markdown_out,
+        latex_document=_markdown_to_latex_document(str(doc["title"]), markdown_out),
+        updated_at=now_iso,
+    )
+
+
+def generate_flashcards_now(
+    *,
+    folder_ids: list[str],
+    notebook_ids: list[str],
+    max_cards_per_notebook: int,
+    language: str,
+    router: LlmPort,
+    vault: VaultRepository,
+) -> GenerateFlashcardsNowResponse:
+    """Immediately distill flashcards from selected folders or notebooks without waiting for nightly cron."""
+    target_nbs = vault.list_notebooks_for_flashcard_generation(
+        folder_ids=folder_ids,
+        notebook_ids=notebook_ids,
+    )
+    if not target_nbs:
+        return GenerateFlashcardsNowResponse(
+            ok=True,
+            processed_notebooks=0,
+            created_cards=0,
+            card_ids=[],
+            message="No hay cuadernos seleccionados para generar flashcards.",
+        )
+
+    created_ids: list[str] = []
+    processed = 0
+    lang_label = "academic Spanish" if language == "es" else "academic English"
+
+    for nb_summary in target_nbs:
+        doc = vault.get_studio_notebook(str(nb_summary["id"]))
+        if doc is None:
+            continue
+        content_parts: list[str] = []
+        if str(doc.get("structured_doc_markdown") or "").strip():
+            content_parts.append(str(doc["structured_doc_markdown"]).strip())
+        first_page_id: str | None = None
+        for p in doc.get("pages") or []:
+            if first_page_id is None:
+                first_page_id = str(p["id"])
+            for field in ("structured_doc_markdown", "ocr_markdown"):
+                if str(p.get(field) or "").strip():
+                    content_parts.append(str(p[field]).strip())
+            for ob in p.get("objects") or []:
+                odata = ob.get("data") or {}
+                for k in ("latex", "text", "marginal_note"):
+                    if odata.get(k):
+                        content_parts.append(str(odata[k]))
+
+        corpus = "\n\n".join(content_parts).strip()
+        if not corpus:
+            corpus = f"Cuaderno: {doc['title']} ({doc['subject_area']})."
+        processed += 1
+
+        raw_cards: list[dict[str, Any]] = []
+        concept_title = str(doc["title"])
+        summary_latex = corpus[:400]
+
+        if router.has_ready_model("pedagogical_architect"):
+            try:
+                sys_prompt = (
+                    f"You are Kandly's pedagogical architect for {doc['subject_area']}. "
+                    f"Generate up to {max_cards_per_notebook} high-rigor active-recall FSRS flashcards in {lang_label}. "
+                    'Return ONLY valid JSON: {"concept_title":"...","summary_latex":"...",'
+                    '"cards":[{"title":"...","archetype":"oral_synthesis|hypothesis_breaker|visual_prediction|semantic_bridge",'
+                    '"prompt_latex":"...","formal_synthesis_latex":"...","glossary_terms":["..."],'
+                    '"atomic_rubric":{"propositions":[{"id":"p1","statement":"...","required":true,"weight":0.5}],'
+                    '"common_misconception":"..."}}]}'
+                )
+                raw = router.complete_json(
+                    "pedagogical_architect",
+                    sys_prompt,
+                    f"Notebook: {doc['title']}\n\nStudy material:\n{corpus[:8000]}",
+                )
+                concept_title = str(raw.get("concept_title") or doc["title"]).strip()
+                summary_latex = str(raw.get("summary_latex") or summary_latex).strip()
+                raw_cards = list(raw.get("cards") or [])[:max_cards_per_notebook]
+            except Exception:
+                raw_cards = []
+
+        if not raw_cards:
+            raw_cards = [
+                {
+                    "title": f"Síntesis estructural · {doc['title']}",
+                    "archetype": "oral_synthesis",
+                    "prompt_latex": f"Explica las ideas centrales, definiciones y relaciones principales desarrolladas en {doc['title']}.",
+                    "formal_synthesis_latex": summary_latex,
+                    "glossary_terms": [str(doc["title"])],
+                    "atomic_rubric": {
+                        "propositions": [
+                            {
+                                "id": "p1",
+                                "statement": f"Enuncia correctamente los conceptos clave de {doc['title']}.",
+                                "required": True,
+                                "weight": 1.0,
+                            }
+                        ],
+                        "common_misconception": "",
+                    },
+                }
+            ]
+
+        concept_id = vault.insert_concept(
+            notebook_id=str(doc["id"]),
+            page_id=first_page_id,
+            title=concept_title,
+            subject_area=str(doc["subject_area"]),
+            language=language,
+            summary_latex=summary_latex,
+            importance_score=0.82,
+            embedding=[],
+        )
+        for rc in raw_cards:
+            archetype = str(rc.get("archetype", "oral_synthesis"))
+            if archetype not in ("oral_synthesis", "hypothesis_breaker", "visual_prediction", "semantic_bridge"):
+                archetype = "oral_synthesis"
+            card_payload: dict[str, Any] = {
+                "concept_id": concept_id,
+                "archetype": archetype,
+                "language": language,
+                "title": str(rc.get("title") or concept_title).strip(),
+                "prompt_latex": str(rc.get("prompt_latex") or concept_title).strip(),
+                "formal_synthesis_latex": str(rc.get("formal_synthesis_latex") or summary_latex).strip(),
+                "atomic_rubric": rc.get("atomic_rubric")
+                or {"propositions": [], "common_misconception": ""},
+                "glossary_terms": [str(g) for g in (rc.get("glossary_terms") or [])],
+                "status": "active",
+                "anchor_page_id": first_page_id,
+            }
+            cid = vault.insert_card(card_payload, create_initial_fsrs_state())
+            vault.write_card_markdown({**card_payload, "id": cid})
+            created_ids.append(cid)
+
+    return GenerateFlashcardsNowResponse(
+        ok=True,
+        processed_notebooks=processed,
+        created_cards=len(created_ids),
+        card_ids=created_ids,
+        message=f"Generadas {len(created_ids)} flashcard(s) desde {processed} cuaderno(s).",
     )

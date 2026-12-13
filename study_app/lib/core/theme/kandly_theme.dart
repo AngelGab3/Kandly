@@ -1,5 +1,63 @@
 import 'package:flutter/material.dart';
 
+enum KandlyThemeId {
+  paperLight(
+    wire: 'paper',
+    label: 'Papel Claro',
+    subtitle: 'Crema editorial y acento naranja cálido',
+    isDark: false,
+  ),
+  inkDark(
+    wire: 'ink',
+    label: 'Tinta Oscura',
+    subtitle: 'Estudio nocturno de alto contraste suave',
+    isDark: true,
+  ),
+  studyBlue(
+    wire: 'study_blue',
+    label: 'Azul Estudio',
+    subtitle: 'Papel azulado nítido estilo cuaderno técnico',
+    isDark: false,
+  ),
+  nordicNight(
+    wire: 'nordic_night',
+    label: 'Noche Nórdica',
+    subtitle: 'Pizarra ártica profunda con acento escarcha',
+    isDark: true,
+  ),
+  sageForest(
+    wire: 'sage_forest',
+    label: 'Bosque Salvia',
+    subtitle: 'Tono botánico sereno para largas sesiones',
+    isDark: false,
+  ),
+  academicSepia(
+    wire: 'academic_sepia',
+    label: 'Sepia Académico',
+    subtitle: 'Pergamino clásico de biblioteca universitaria',
+    isDark: false,
+  );
+
+  const KandlyThemeId({
+    required this.wire,
+    required this.label,
+    required this.subtitle,
+    required this.isDark,
+  });
+
+  final String wire;
+  final String label;
+  final String subtitle;
+  final bool isDark;
+
+  static KandlyThemeId fromWire(String? raw) {
+    for (final t in KandlyThemeId.values) {
+      if (t.wire == raw || t.name == raw) return t;
+    }
+    return KandlyThemeId.paperLight;
+  }
+}
+
 @immutable
 class SubjectTone {
   const SubjectTone({
@@ -266,6 +324,239 @@ class KandlyTheme extends ThemeExtension<KandlyTheme> {
       ),
     ),
   );
+
+  static const studyBlue = KandlyTheme(
+    isDark: false,
+    surface: Color(0xFFF5F8FC),
+    surfaceRaised: Color(0xFFFFFFFF),
+    surfaceSecondary: Color(0xFFEBF1F8),
+    surfaceSunken: Color(0xFFE2EAF4),
+    surfaceTinted: Color(0xFFE8F0FE),
+    surfaceGlass: Color(0xD6F5F8FC),
+    glassBorder: Color(0x99FFFFFF),
+    inkPrimary: Color(0xFF132033),
+    inkSecondary: Color(0xFF475569),
+    inkMuted: Color(0xFF64748B),
+    accent: Color(0xFF2563EB),
+    accentCta: Color(0xFF1D4ED8),
+    onAccent: Color(0xFFFFFFFF),
+    accentInk: Color(0xFF1E40AF),
+    accentSoft: Color(0xFFE8F0FE),
+    secondary: Color(0xFF0F766E),
+    onSecondary: Color(0xFFFFFFFF),
+    borderSubtle: Color(0x18132033),
+    borderStrong: Color(0x33132033),
+    shadowTint: Color(0x141E3A8A),
+    success: Color(0xFF0F766E),
+    successSoft: Color(0xFFE6F4F1),
+    warning: Color(0xFF9A5B13),
+    warningSoft: Color(0xFFFEF3C7),
+    danger: Color(0xFFBE123C),
+    dangerSoft: Color(0xFFFFE4E6),
+    sageSurface: Color(0xFFDCEEEB),
+    lavenderSurface: Color(0xFFEBE8FA),
+    butterSurface: Color(0xFFFEF3C7),
+    grainOpacity: 0.015,
+    subject: SubjectTokens(
+      physics: SubjectTone(
+        bg: Color(0xFFE8F0FE),
+        fg: Color(0xFF334155),
+        dot: Color(0xFF2563EB),
+      ),
+      mathematics: SubjectTone(
+        bg: Color(0xFFE6F4F1),
+        fg: Color(0xFF334155),
+        dot: Color(0xFF0F766E),
+      ),
+      computerScience: SubjectTone(
+        bg: Color(0xFFEDE9FE),
+        fg: Color(0xFF334155),
+        dot: Color(0xFF6D28D9),
+      ),
+      interdisciplinary: SubjectTone(
+        bg: Color(0xFFFEF3C7),
+        fg: Color(0xFF334155),
+        dot: Color(0xFFB45309),
+      ),
+    ),
+  );
+
+  static const nordicNight = KandlyTheme(
+    isDark: true,
+    surface: Color(0xFF141923),
+    surfaceRaised: Color(0xFF1D2432),
+    surfaceSecondary: Color(0xFF181E2A),
+    surfaceSunken: Color(0xFF0F131B),
+    surfaceTinted: Color(0xFF1E2D42),
+    surfaceGlass: Color(0xCC1D2432),
+    glassBorder: Color(0x24E6EDF7),
+    inkPrimary: Color(0xFFE6EDF7),
+    inkSecondary: Color(0xFFAAB8CE),
+    inkMuted: Color(0xFF7D8EA8),
+    accent: Color(0xFF6CB4EE),
+    accentCta: Color(0xFF6CB4EE),
+    onAccent: Color(0xFF0F172A),
+    accentInk: Color(0xFF88C0D0),
+    accentSoft: Color(0xFF1E2D42),
+    secondary: Color(0xFF8FBCBB),
+    onSecondary: Color(0xFF0F172A),
+    borderSubtle: Color(0x1EE6EDF7),
+    borderStrong: Color(0x3AE6EDF7),
+    shadowTint: Color(0x60000000),
+    success: Color(0xFFA3BE8C),
+    successSoft: Color(0xFF1C2B22),
+    warning: Color(0xFFEBCB8B),
+    warningSoft: Color(0xFF2D2719),
+    danger: Color(0xFFBF616A),
+    dangerSoft: Color(0xFF311D20),
+    sageSurface: Color(0xFF1B2B2D),
+    lavenderSurface: Color(0xFF272235),
+    butterSurface: Color(0xFF2D281B),
+    grainOpacity: 0.025,
+    subject: SubjectTokens(
+      physics: SubjectTone(
+        bg: Color(0xFF1E2D42),
+        fg: Color(0xFFAAB8CE),
+        dot: Color(0xFF6CB4EE),
+      ),
+      mathematics: SubjectTone(
+        bg: Color(0xFF1A2C2E),
+        fg: Color(0xFFAAB8CE),
+        dot: Color(0xFF8FBCBB),
+      ),
+      computerScience: SubjectTone(
+        bg: Color(0xFF272235),
+        fg: Color(0xFFAAB8CE),
+        dot: Color(0xFFB48EAD),
+      ),
+      interdisciplinary: SubjectTone(
+        bg: Color(0xFF2D281B),
+        fg: Color(0xFFAAB8CE),
+        dot: Color(0xFFEBCB8B),
+      ),
+    ),
+  );
+
+  static const sageForest = KandlyTheme(
+    isDark: false,
+    surface: Color(0xFFF3F7F4),
+    surfaceRaised: Color(0xFFFAFDFB),
+    surfaceSecondary: Color(0xFFE9F1EC),
+    surfaceSunken: Color(0xFFDFEBE4),
+    surfaceTinted: Color(0xFFE3F0EA),
+    surfaceGlass: Color(0xD4F3F7F4),
+    glassBorder: Color(0x94FFFFFF),
+    inkPrimary: Color(0xFF15241E),
+    inkSecondary: Color(0xFF43594F),
+    inkMuted: Color(0xFF5C7469),
+    accent: Color(0xFF2A6F56),
+    accentCta: Color(0xFF215A45),
+    onAccent: Color(0xFFFFFFFF),
+    accentInk: Color(0xFF1D523F),
+    accentSoft: Color(0xFFE3F0EA),
+    secondary: Color(0xFF264653),
+    onSecondary: Color(0xFFFFFFFF),
+    borderSubtle: Color(0x1815241E),
+    borderStrong: Color(0x3315241E),
+    shadowTint: Color(0x1415241E),
+    success: Color(0xFF1F6B48),
+    successSoft: Color(0xFFDCF2E7),
+    warning: Color(0xFF8C5E14),
+    warningSoft: Color(0xFFF7ECCE),
+    danger: Color(0xFFB42318),
+    dangerSoft: Color(0xFFFCE9E7),
+    sageSurface: Color(0xFFD5E7DD),
+    lavenderSurface: Color(0xFFE6E3F0),
+    butterSurface: Color(0xFFF4ECC7),
+    grainOpacity: 0.022,
+    subject: SubjectTokens(
+      physics: SubjectTone(
+        bg: Color(0xFFE4EFF2),
+        fg: Color(0xFF43594F),
+        dot: Color(0xFF264653),
+      ),
+      mathematics: SubjectTone(
+        bg: Color(0xFFE3F0EA),
+        fg: Color(0xFF43594F),
+        dot: Color(0xFF2A6F56),
+      ),
+      computerScience: SubjectTone(
+        bg: Color(0xFFE8E4F2),
+        fg: Color(0xFF43594F),
+        dot: Color(0xFF6C5B7B),
+      ),
+      interdisciplinary: SubjectTone(
+        bg: Color(0xFFF4ECC7),
+        fg: Color(0xFF43594F),
+        dot: Color(0xFF9A6B1A),
+      ),
+    ),
+  );
+
+  static const academicSepia = KandlyTheme(
+    isDark: false,
+    surface: Color(0xFFF4ECD8),
+    surfaceRaised: Color(0xFFFAF4E6),
+    surfaceSecondary: Color(0xFFECE1C7),
+    surfaceSunken: Color(0xFFE4D6B8),
+    surfaceTinted: Color(0xFFEFE0C9),
+    surfaceGlass: Color(0xD4F4ECD8),
+    glassBorder: Color(0x88FFFDF6),
+    inkPrimary: Color(0xFF2C2119),
+    inkSecondary: Color(0xFF5C4B3C),
+    inkMuted: Color(0xFF7A6A55),
+    accent: Color(0xFF8C3B24),
+    accentCta: Color(0xFF77301C),
+    onAccent: Color(0xFFFFFFFF),
+    accentInk: Color(0xFF6E2B18),
+    accentSoft: Color(0xFFEFE0C9),
+    secondary: Color(0xFF2B4560),
+    onSecondary: Color(0xFFFFFFFF),
+    borderSubtle: Color(0x1D2C2119),
+    borderStrong: Color(0x382C2119),
+    shadowTint: Color(0x182C2119),
+    success: Color(0xFF3E6346),
+    successSoft: Color(0xFFE5ECDF),
+    warning: Color(0xFF8A5A00),
+    warningSoft: Color(0xFFF5E6C0),
+    danger: Color(0xFFA3261A),
+    dangerSoft: Color(0xFFF7DFDC),
+    sageSurface: Color(0xFFDFEAD9),
+    lavenderSurface: Color(0xFFE8DFEA),
+    butterSurface: Color(0xFFF2E2B6),
+    grainOpacity: 0.035,
+    subject: SubjectTokens(
+      physics: SubjectTone(
+        bg: Color(0xFFEFE0C9),
+        fg: Color(0xFF5C4B3C),
+        dot: Color(0xFF8C3B24),
+      ),
+      mathematics: SubjectTone(
+        bg: Color(0xFFE5ECDF),
+        fg: Color(0xFF5C4B3C),
+        dot: Color(0xFF4A6B52),
+      ),
+      computerScience: SubjectTone(
+        bg: Color(0xFFE8DFEA),
+        fg: Color(0xFF5C4B3C),
+        dot: Color(0xFF6A4C6B),
+      ),
+      interdisciplinary: SubjectTone(
+        bg: Color(0xFFF2E2B6),
+        fg: Color(0xFF5C4B3C),
+        dot: Color(0xFF2B4560),
+      ),
+    ),
+  );
+
+  static KandlyTheme forId(KandlyThemeId id) => switch (id) {
+        KandlyThemeId.paperLight => light,
+        KandlyThemeId.inkDark => dark,
+        KandlyThemeId.studyBlue => studyBlue,
+        KandlyThemeId.nordicNight => nordicNight,
+        KandlyThemeId.sageForest => sageForest,
+        KandlyThemeId.academicSepia => academicSepia,
+      };
 
   @override
   KandlyTheme copyWith({bool? isDark}) => this;

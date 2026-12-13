@@ -2,12 +2,17 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/di/providers.dart';
+import '../../../core/theme/appearance_prefs.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/utils/discipline_labels.dart';
 import '../../../core/widgets/kandly_adaptive_scaffold.dart';
 import '../../../core/widgets/kandly_surface_card.dart';
+import '../../pomodoro/pomodoro_widgets.dart';
+import '../../tutorial/tutorial_screen.dart';
+import '../../tutorial/welcome_notebook_seeder.dart';
 import 'home_hero_cta_card.dart';
 import 'home_metrics_bar.dart';
 import 'home_subjects_list.dart';
@@ -19,6 +24,7 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final metricsAsync = ref.watch(homeMetricsProvider);
     final dueAsync = ref.watch(dueCardsPreviewProvider);
+    final onboardingDone = ref.watch(onboardingCompletedProvider);
     final k = context.kandly;
     final textTheme = Theme.of(context).textTheme;
     final disableMotion = MediaQuery.disableAnimationsOf(context);
@@ -171,12 +177,111 @@ class HomeScreen extends ConsumerWidget {
                             ),
                             2,
                           ),
-                          const SizedBox(height: 28),
+                          const SizedBox(height: 20),
+                          animateBlock(
+                            const PomodoroHomeCard(),
+                            3,
+                          ),
+                          if (!onboardingDone) ...[
+                            const SizedBox(height: 18),
+                            animateBlock(
+                              KandlySurfaceCard(
+                                padding: const EdgeInsets.all(16),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Icon(
+                                          CupertinoIcons.compass_fill,
+                                          size: 20,
+                                          color: k.accentInk,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            '¿Nuevo en Kandly Studio v2?',
+                                            style: textTheme.titleMedium,
+                                          ),
+                                        ),
+                                        IconButton(
+                                          tooltip: 'Ocultar bienvenida',
+                                          onPressed: () => ref
+                                              .read(
+                                                onboardingCompletedProvider
+                                                    .notifier,
+                                              )
+                                              .setCompleted(true),
+                                          icon: Icon(
+                                            CupertinoIcons.xmark,
+                                            size: 16,
+                                            color: k.inkMuted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Explora el recorrido rápido de 60 s o abre el Cuaderno de Bienvenida interactivo para probar Apple Pencil, Lazo Libre y Documento Editorial.',
+                                      style: textTheme.bodySmall,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: [
+                                        FilledButton.tonalIcon(
+                                          onPressed: () =>
+                                              showOnboardingWalkthrough(
+                                                context,
+                                                ref,
+                                              ),
+                                          icon: const Icon(
+                                            CupertinoIcons.play_circle,
+                                            size: 15,
+                                          ),
+                                          label: const Text('Recorrido rápido'),
+                                        ),
+                                        OutlinedButton.icon(
+                                          onPressed: () async {
+                                            final db = ref.read(
+                                              appDatabaseProvider,
+                                            );
+                                            final nb =
+                                                await WelcomeNotebookSeeder
+                                                    .ensureWelcomeNotebook(db);
+                                            await ref
+                                                .read(
+                                                  onboardingCompletedProvider
+                                                      .notifier,
+                                                )
+                                                .setCompleted(true);
+                                            if (context.mounted) {
+                                              context.go('/notebooks/${nb.id}');
+                                            }
+                                          },
+                                          icon: const Icon(
+                                            CupertinoIcons.book_fill,
+                                            size: 15,
+                                          ),
+                                          label: const Text(
+                                            'Cuaderno de Bienvenida',
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              4,
+                            ),
+                          ],
+                          const SizedBox(height: 24),
                           animateBlock(
                             HomeSubjectsList(
                               breakdown: metrics.subjectBreakdown,
                             ),
-                            3,
+                            5,
                           ),
                         ],
                       ),

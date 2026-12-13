@@ -65,6 +65,7 @@ enum InkToolKind {
 }
 
 enum CanvasToolMode {
+  pan,
   fountainPen,
   technicalPen,
   brush,
@@ -78,6 +79,94 @@ enum CanvasToolMode {
   imageInsert,
   laser,
   eyedropper,
+}
+
+enum NotebookCoverStyle {
+  classic('classic', 'Clásica'),
+  geometric('geometric', 'Geométrica'),
+  minimal('minimal', 'Minimal'),
+  editorial('editorial', 'Editorial');
+
+  const NotebookCoverStyle(this.wire, this.label);
+  final String wire;
+  final String label;
+
+  static NotebookCoverStyle fromWire(String? value) {
+    for (final s in NotebookCoverStyle.values) {
+      if (s.wire == value) return s;
+    }
+    return NotebookCoverStyle.classic;
+  }
+}
+
+class NotebookFolder {
+  const NotebookFolder({
+    required this.id,
+    required this.name,
+    this.subjectArea = 'interdisciplinary',
+    this.coverColor = '#3B82C4',
+    this.includeInFlashcards = true,
+    this.sortOrder = 0,
+    this.notebookCount = 0,
+    this.createdAt = '',
+    this.updatedAt = '',
+  });
+
+  final String id;
+  final String name;
+  final String subjectArea;
+  final String coverColor;
+  final bool includeInFlashcards;
+  final int sortOrder;
+  final int notebookCount;
+  final String createdAt;
+  final String updatedAt;
+
+  NotebookFolder copyWith({
+    String? id,
+    String? name,
+    String? subjectArea,
+    String? coverColor,
+    bool? includeInFlashcards,
+    int? sortOrder,
+    int? notebookCount,
+    String? createdAt,
+    String? updatedAt,
+  }) => NotebookFolder(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    subjectArea: subjectArea ?? this.subjectArea,
+    coverColor: coverColor ?? this.coverColor,
+    includeInFlashcards: includeInFlashcards ?? this.includeInFlashcards,
+    sortOrder: sortOrder ?? this.sortOrder,
+    notebookCount: notebookCount ?? this.notebookCount,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'subject_area': subjectArea,
+    'cover_color': coverColor,
+    'include_in_flashcards': includeInFlashcards,
+    'sort_order': sortOrder,
+    'notebook_count': notebookCount,
+    'created_at': createdAt,
+    'updated_at': updatedAt,
+  };
+
+  factory NotebookFolder.fromJson(Map<String, dynamic> json) => NotebookFolder(
+    id: json['id']?.toString() ?? '',
+    name: json['name']?.toString() ?? 'Carpeta',
+    subjectArea: json['subject_area']?.toString() ?? 'interdisciplinary',
+    coverColor: json['cover_color']?.toString() ?? '#3B82C4',
+    includeInFlashcards: json['include_in_flashcards'] != false,
+    sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
+    notebookCount: (json['notebook_count'] as num?)?.toInt() ?? 0,
+    createdAt: json['created_at']?.toString() ?? '',
+    updatedAt: json['updated_at']?.toString() ?? '',
+  );
 }
 
 enum CanvasObjectType {
@@ -404,6 +493,7 @@ class NotebookPage {
     this.audioAssetPath,
     this.audioDurationMs = 0,
     this.ocrMarkdown = '',
+    this.structuredDocMarkdown = '',
     this.strokes = const [],
     this.objects = const [],
     this.updatedAt = '',
@@ -420,6 +510,7 @@ class NotebookPage {
   final String? audioAssetPath;
   final int audioDurationMs;
   final String ocrMarkdown;
+  final String structuredDocMarkdown;
   final List<InkStroke> strokes;
   final List<CanvasObject> objects;
   final String updatedAt;
@@ -439,6 +530,7 @@ class NotebookPage {
     String? audioAssetPath,
     int? audioDurationMs,
     String? ocrMarkdown,
+    String? structuredDocMarkdown,
     List<InkStroke>? strokes,
     List<CanvasObject>? objects,
     String? updatedAt,
@@ -454,6 +546,8 @@ class NotebookPage {
     audioAssetPath: audioAssetPath ?? this.audioAssetPath,
     audioDurationMs: audioDurationMs ?? this.audioDurationMs,
     ocrMarkdown: ocrMarkdown ?? this.ocrMarkdown,
+    structuredDocMarkdown:
+        structuredDocMarkdown ?? this.structuredDocMarkdown,
     strokes: strokes ?? this.strokes,
     objects: objects ?? this.objects,
     updatedAt: updatedAt ?? this.updatedAt,
@@ -473,6 +567,7 @@ class NotebookPage {
     'audio_asset_path': audioAssetPath,
     'audio_duration_ms': audioDurationMs,
     'ocr_markdown': ocrMarkdown,
+    'structured_doc_markdown': structuredDocMarkdown,
     'strokes': strokes.map((s) => s.toJson()).toList(),
     'objects': objects.map((o) => o.toJson()).toList(),
     'updated_at': updatedAt,
@@ -490,6 +585,7 @@ class NotebookPage {
     audioAssetPath: json['audio_asset_path']?.toString(),
     audioDurationMs: (json['audio_duration_ms'] as num?)?.toInt() ?? 0,
     ocrMarkdown: json['ocr_markdown']?.toString() ?? '',
+    structuredDocMarkdown: json['structured_doc_markdown']?.toString() ?? '',
     strokes: (json['strokes'] as List<dynamic>? ?? const [])
         .whereType<Map<String, dynamic>>()
         .map(InkStroke.fromJson)
@@ -509,8 +605,12 @@ class StudioNotebook {
     required this.subjectArea,
     this.language = 'es',
     this.sourceType = 'kandly_native',
+    this.folderId,
     this.folderName = '',
     this.coverColor = '#E65C00',
+    this.coverStyle = NotebookCoverStyle.classic,
+    this.includeInFlashcards = true,
+    this.structuredDocMarkdown = '',
     this.defaultTemplate = PaperTemplate.dotGrid,
     this.pageCount = 0,
     this.updatedAt = '',
@@ -523,8 +623,12 @@ class StudioNotebook {
   final String subjectArea;
   final String language;
   final String sourceType;
+  final String? folderId;
   final String folderName;
   final String coverColor;
+  final NotebookCoverStyle coverStyle;
+  final bool includeInFlashcards;
+  final String structuredDocMarkdown;
   final PaperTemplate defaultTemplate;
   final int pageCount;
   final String updatedAt;
@@ -537,8 +641,13 @@ class StudioNotebook {
     String? subjectArea,
     String? language,
     String? sourceType,
+    String? folderId,
+    bool clearFolderId = false,
     String? folderName,
     String? coverColor,
+    NotebookCoverStyle? coverStyle,
+    bool? includeInFlashcards,
+    String? structuredDocMarkdown,
     PaperTemplate? defaultTemplate,
     int? pageCount,
     String? updatedAt,
@@ -550,14 +659,38 @@ class StudioNotebook {
     subjectArea: subjectArea ?? this.subjectArea,
     language: language ?? this.language,
     sourceType: sourceType ?? this.sourceType,
+    folderId: clearFolderId ? null : (folderId ?? this.folderId),
     folderName: folderName ?? this.folderName,
     coverColor: coverColor ?? this.coverColor,
+    coverStyle: coverStyle ?? this.coverStyle,
+    includeInFlashcards: includeInFlashcards ?? this.includeInFlashcards,
+    structuredDocMarkdown:
+        structuredDocMarkdown ?? this.structuredDocMarkdown,
     defaultTemplate: defaultTemplate ?? this.defaultTemplate,
     pageCount: pageCount ?? this.pageCount,
     updatedAt: updatedAt ?? this.updatedAt,
     pages: pages ?? this.pages,
     latestOpSeq: latestOpSeq ?? this.latestOpSeq,
   );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'subject_area': subjectArea,
+    'language': language,
+    'source_type': sourceType,
+    'folder_id': folderId,
+    'folder_name': folderName,
+    'cover_color': coverColor,
+    'cover_style': coverStyle.wire,
+    'include_in_flashcards': includeInFlashcards,
+    'structured_doc_markdown': structuredDocMarkdown,
+    'default_template': defaultTemplate.wire,
+    'page_count': pages.isNotEmpty ? pages.length : pageCount,
+    'updated_at': updatedAt,
+    'pages': pages.map((p) => p.toJson()).toList(),
+    'latest_op_seq': latestOpSeq,
+  };
 
   factory StudioNotebook.fromJson(Map<String, dynamic> json) {
     final parsedPages = (json['pages'] as List<dynamic>? ?? const [])
@@ -570,8 +703,12 @@ class StudioNotebook {
       subjectArea: json['subject_area']?.toString() ?? 'mathematics',
       language: json['language']?.toString() ?? 'es',
       sourceType: json['source_type']?.toString() ?? 'kandly_native',
+      folderId: json['folder_id']?.toString(),
       folderName: json['folder_name']?.toString() ?? '',
       coverColor: json['cover_color']?.toString() ?? '#E65C00',
+      coverStyle: NotebookCoverStyle.fromWire(json['cover_style']?.toString()),
+      includeInFlashcards: json['include_in_flashcards'] != false,
+      structuredDocMarkdown: json['structured_doc_markdown']?.toString() ?? '',
       defaultTemplate: PaperTemplate.fromWire(
         json['default_template']?.toString(),
       ),
@@ -581,6 +718,34 @@ class StudioNotebook {
       latestOpSeq: (json['latest_op_seq'] as num?)?.toInt() ?? 0,
     );
   }
+}
+
+class GenerateStructuredDocResult {
+  const GenerateStructuredDocResult({
+    required this.markdown,
+    required this.latexDocument,
+    required this.updatedAt,
+    this.source = 'local',
+  });
+
+  final String markdown;
+  final String latexDocument;
+  final String updatedAt;
+  final String source;
+}
+
+class GenerateFlashcardsResult {
+  const GenerateFlashcardsResult({
+    required this.processedNotebooks,
+    required this.createdCards,
+    required this.cardIds,
+    required this.message,
+  });
+
+  final int processedNotebooks;
+  final int createdCards;
+  final List<String> cardIds;
+  final String message;
 }
 
 class NotebookOp {

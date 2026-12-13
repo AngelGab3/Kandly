@@ -169,11 +169,17 @@ Future<BackendConfig> loadInitialBackendConfig(
     } catch (_) {}
   }
   final tokens = await tokenStore.readTokens();
-  if (tokens.accessToken.isNotEmpty || tokens.refreshToken.isNotEmpty) {
+  final geminiKey = await tokenStore.readGeminiApiKey();
+  final geminiModel = await tokenStore.readGeminiModel();
+  if (tokens.accessToken.isNotEmpty ||
+      tokens.refreshToken.isNotEmpty ||
+      geminiKey.isNotEmpty) {
     cfg = cfg.copyWith(
       supabaseAccessToken: tokens.accessToken,
       supabaseRefreshToken: tokens.refreshToken,
       supabaseTokenExpiresAtMs: tokens.expiresAtMs,
+      geminiApiKey: geminiKey,
+      geminiModel: geminiModel,
     );
   }
   return cfg;

@@ -84,11 +84,24 @@ def build_tikz_env(core_styles_dir: Path) -> dict[str, str]:
     return env
 
 
+def tikz_theme_preamble(theme_mode: str = "paper") -> str:
+    """Return the study_graphics.sty theme switcher macro for the selected editorial theme."""
+    mapping = {
+        "ink": r"\kandlysetthemeink",
+        "study_blue": r"\kandlysetthemestudyblue",
+        "nordic_night": r"\kandlysetthemenordicnight",
+        "sage_forest": r"\kandlysetthemesageforest",
+        "academic_sepia": r"\kandlysetthemeacademicsepia",
+    }
+    return mapping.get(str(theme_mode), "")
+
+
 def build_sandboxed_matplotlib_env(
     core_styles_dir: Path,
     svg_out: Path,
     png_out: Path,
     mpl_config_dir: Path,
+    theme_mode: str = "paper",
 ) -> dict[str, str]:
     """Build a minimal environment with zero API keys/secrets exposed to child Python processes."""
     env = {
@@ -96,6 +109,7 @@ def build_sandboxed_matplotlib_env(
         "PYTHONPATH": str(core_styles_dir),
         "OUTPUT_SVG": str(svg_out),
         "OUTPUT_PNG": str(png_out),
+        "KANDLY_GRAPHIC_THEME": str(theme_mode),
         "MPLBACKEND": "Agg",
         "MPLCONFIGDIR": str(mpl_config_dir),
     }
@@ -241,6 +255,7 @@ def compile_matplotlib(
     output_dir: Path,
     stem: str,
     cfg: AppConfig,
+    theme_mode: str = "paper",
 ) -> GraphicBuildResult:
     """Validate AST and execute a Matplotlib script in a stripped secret-free environment."""
     out_dir = Path(output_dir)
@@ -262,7 +277,7 @@ def compile_matplotlib(
 
     with tempfile.TemporaryDirectory(prefix="mpl_cfg_") as mpl_tmp:
         env = build_sandboxed_matplotlib_env(
-            cfg.paths.core_styles_dir, svg_out, png_out, Path(mpl_tmp)
+            cfg.paths.core_styles_dir, svg_out, png_out, Path(mpl_tmp), theme_mode=theme_mode
         )
         proc = subprocess.run(
             [sys.executable, str(py_out)],
@@ -303,16 +318,19 @@ def compile_with_visual_healing(
     repair_callback: Callable[[str, str], str] | None = None,
     extra_preamble: str = "",
     max_attempts: int = 3,
+    theme_mode: str = "paper",
 ) -> GraphicBuildResult:
     """Compile graphic and run VLM visual audit (or deterministic audit if offline)."""
     code = initial_code
     last_res: GraphicBuildResult | None = None
+    theme_cmd = tikz_theme_preamble(theme_mode)
+    combined_preamble = "\n".join(p for p in [theme_cmd, extra_preamble.strip()] if p)
 
     for attempt in range(1, max_attempts + 1):
         if engine == "tikz":
-            res = compile_tikz(code, output_dir, stem, cfg, extra_preamble=extra_preamble)
+            res = compile_tikz(code, output_dir, stem, cfg, extra_preamble=combined_preamble)
         elif engine == "matplotlib":
-            res = compile_matplotlib(code, output_dir, stem, cfg)
+            res = compile_matplotlib(code, output_dir, stem, cfg, theme_mode=theme_mode)
         else:
             raise ValueError(f"Unsupported graphics engine: {engine}")
 

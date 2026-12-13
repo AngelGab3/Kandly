@@ -1,6 +1,7 @@
 import AVFoundation
 import Cocoa
 import FlutterMacOS
+import PDFKit
 import UniformTypeIdentifiers
 
 class MainFlutterWindow: NSWindow {
@@ -43,6 +44,22 @@ private final class KandlyStudioMacBridge: NSObject {
     case "pickFileBytes":
       let exts = args?["extensions"] as? [String] ?? []
       pickFileBytes(extensions: exts, result: result)
+    case "saveExportFile":
+      guard let filename = args?["filename"] as? String,
+            let typedData = args?["bytes"] as? FlutterStandardTypedData else {
+        result(false)
+        return
+      }
+      saveExportFile(filename: filename, data: typedData.data, result: result)
+    case "renderPdfPage":
+      guard let typedData = args?["bytes"] as? FlutterStandardTypedData else {
+        result(nil)
+        return
+      }
+      let pageIndex = (args?["pageIndex"] as? NSNumber)?.intValue ?? 0
+      let width = (args?["width"] as? NSNumber)?.doubleValue ?? 1224.0
+      let height = (args?["height"] as? NSNumber)?.doubleValue ?? 1584.0
+      renderPdfPage(data: typedData.data, pageIndex: pageIndex, width: width, height: height, result: result)
     case "pasteClipboardImage":
       pasteClipboardImage(result: result)
     case "audioLoadBytes":
@@ -142,6 +159,62 @@ private final class KandlyStudioMacBridge: NSObject {
         panel.beginSheetModal(for: win, completionHandler: completion)
       } else {
         panel.begin(completionHandler: completion)
+      }
+    }
+  }
+
+  private func saveExportFile(filename: String, data: Data, result: @escaping FlutterResult) {
+    DispatchQueue.main.async {
+      let panel = NSSavePanel()
+      panel.nameFieldStringValue = filename
+      let completion: (NSApplication.ModalResponse) -> Void = { response in
+        guard response == .OK, let url = panel.url else {
+          result(false)
+          return
+        }
+        do {
+          try data.write(to: url, options: .atomic)
+          result(true)
+        } catch {
+          result(false)
+        }
+      }
+      if let win = self.window {
+        panel.beginSheetModal(for: win, completionHandler: completion)
+      } else {
+        panel.begin(completionHandler: completion)
+      }
+    }
+  }
+
+  private func renderPdfPage(
+    data: Data,
+    pageIndex: Int,
+    width: Double,
+    height: Double,
+    result: @escaping FlutterResult
+  ) {
+    DispatchQueue.global(qos: .userInitiated).async {
+      guard let doc = PDFDocument(data: data),
+            pageIndex >= 0,
+            pageIndex < doc.pageCount,
+            let page = doc.page(at: pageIndex) else {
+        DispatchQueue.main.async { result(nil) }
+        return
+      }
+      let size = NSSize(width: max(64.0, width), height: max(64.0, height))
+      let img = page.thumbnail(of: size, for: .mediaBox)
+      var pngData: Data?
+      if let tiff = img.tiffRepresentation,
+         let rep = NSBitmapImageRep(data: tiff) {
+        pngData = rep.representation(using: .png, properties: [:])
+      }
+      DispatchQueue.main.async {
+        if let png = pngData {
+          result(FlutterStandardTypedData(bytes: png))
+        } else {
+          result(nil)
+        }
       }
     }
   }

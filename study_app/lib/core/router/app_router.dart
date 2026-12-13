@@ -9,6 +9,7 @@ import '../../features/review/presentation/session_summary_screen.dart';
 import '../../features/session/domain/study_models.dart';
 import '../../features/session/presentation/study_session_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
+import '../../features/tutorial/tutorial_screen.dart';
 
 GoRouter createAppRouter() {
   return GoRouter(
@@ -60,6 +61,10 @@ GoRouter createAppRouter() {
       GoRoute(
         path: '/settings',
         builder: (context, state) => const SettingsScreen(),
+      ),
+      GoRoute(
+        path: '/tutorial',
+        builder: (context, state) => const TutorialScreen(),
       ),
     ],
   );

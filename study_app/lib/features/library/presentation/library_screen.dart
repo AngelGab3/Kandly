@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/di/providers.dart';
+import '../../../core/theme/appearance_prefs.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/utils/discipline_labels.dart';
 import '../../../core/widgets/kandly_adaptive_scaffold.dart';
@@ -21,6 +22,83 @@ class LibraryScreen extends ConsumerStatefulWidget {
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   String _query = '';
   String _subjectFilter = 'all';
+  bool _editMode = false;
+  bool _busy = false;
+  final Set<String> _selectedCardIds = <String>{};
+
+  Future<void> _deleteSelectedCards() async {
+    if (_selectedCardIds.isEmpty) return;
+    final count = _selectedCardIds.length;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Eliminar $count flashcard(s)'),
+        content: const Text(
+          'Las flashcards seleccionadas se eliminarán de tu biblioteca y cola FSRS.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: context.kandly.danger,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await ref
+          .read(backendRepositoryProvider)
+          .deleteCards(_selectedCardIds.toList());
+      setState(() {
+        _selectedCardIds.clear();
+        _editMode = false;
+      });
+      ref.invalidate(libraryCardsProvider);
+      ref.invalidate(homeMetricsProvider);
+      ref.invalidate(dueCardsPreviewProvider);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$count flashcard(s) eliminadas.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _generateFlashcardsNow() async {
+    setState(() => _busy = true);
+    try {
+      final graphicTheme = ref.read(effectiveGraphicsThemeIdProvider).wire;
+      final res = await ref
+          .read(notebookRepositoryProvider)
+          .generateFlashcardsNow(themeMode: graphicTheme);
+      ref.invalidate(libraryCardsProvider);
+      ref.invalidate(homeMetricsProvider);
+      ref.invalidate(dueCardsPreviewProvider);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(res.message)),
+        );
+      }
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error generando flashcards: $err')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -40,12 +118,55 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: EdgeInsets.fromLTRB(hPad, compact ? 16 : 32, hPad, 12),
+                  padding: EdgeInsets.fromLTRB(
+                    hPad,
+                    compact ? 16 : 32,
+                    hPad,
+                    12,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Biblioteca', style: textTheme.displayLarge),
-                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Biblioteca',
+                              style: textTheme.displayLarge,
+                            ),
+                          ),
+                          if (!_editMode)
+                            FilledButton.tonalIcon(
+                              onPressed: _busy ? null : _generateFlashcardsNow,
+                              icon: const Icon(
+                                CupertinoIcons.bolt_fill,
+                                size: 15,
+                              ),
+                              label: const Text('Generar ahora'),
+                            ),
+                          const SizedBox(width: 8),
+                          TextButton(
+                            onPressed: () {
+                              HapticFeedback.selectionClick();
+                              setState(() {
+                                _editMode = !_editMode;
+                                if (!_editMode) _selectedCardIds.clear();
+                              });
+                            },
+                            child: Text(
+                              _editMode ? 'Listo' : 'Editar',
+                              style: textTheme.labelLarge?.copyWith(
+                                color: k.accentInk,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_busy) ...[
+                        const SizedBox(height: 8),
+                        LinearProgressIndicator(color: k.accent),
+                      ],
+                      const SizedBox(height: 14),
                       TextField(
                         onChanged: (v) =>
                             setState(() => _query = v.trim().toLowerCase()),
@@ -135,79 +256,185 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                         );
                       }
 
-                      return SingleChildScrollView(
-                        padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 28),
-                        child: KandlyGroupedList(
-                          children: [
-                            for (final card in filtered)
-                              KandlyGroupedRow(
-                                onTap: () => showLibraryCardSheet(context, card),
-                                leading: Container(
-                                  width: 8,
-                                  height: 8,
-                                  decoration: BoxDecoration(
-                                    color:
-                                        k.subject.forArea(card.subjectArea).dot,
-                                    shape: BoxShape.circle,
-                                  ),
+                      return Column(
+                        children: [
+                          if (_editMode)
+                            Padding(
+                              padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 10),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
                                 ),
-                                title: Text(
-                                  card.title,
-                                  style: textTheme.titleMedium,
+                                decoration: BoxDecoration(
+                                  color: k.accentSoft,
+                                  borderRadius: BorderRadius.circular(14),
                                 ),
-                                subtitle: Padding(
-                                  padding: const EdgeInsets.only(top: 3),
-                                  child: Wrap(
-                                    spacing: 8,
-                                    runSpacing: 2,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      Text(
-                                        humanSubjectLabel(card.subjectArea),
-                                        style: textTheme.bodySmall,
-                                      ),
-                                      Text('·', style: textTheme.bodySmall),
-                                      Text(
-                                        humanArchetypeLabel(card.archetype),
-                                        style: textTheme.bodySmall,
-                                      ),
-                                      Text('·', style: textTheme.bodySmall),
-                                      Text(
-                                        '${card.reps} repasos · Próximo: ${formatDueShort(card.due)}',
-                                        style: textTheme.bodySmall?.copyWith(
-                                          fontFeatures: const [
-                                            FontFeature.tabularFigures(),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
+                                child: Row(
                                   children: [
-                                    if (card.effectiveBackGraphicUrl != null ||
-                                        card.effectiveFrontGraphicUrl != null)
-                                      Padding(
-                                        padding:
-                                            const EdgeInsets.only(right: 8),
-                                        child: Icon(
-                                          CupertinoIcons.chart_bar_square,
-                                          size: 17,
-                                          color: k.inkMuted,
-                                        ),
+                                    Text(
+                                      '${_selectedCardIds.length} seleccionada(s)',
+                                      style: textTheme.labelLarge?.copyWith(
+                                        color: k.accentInk,
                                       ),
-                                    Icon(
-                                      CupertinoIcons.chevron_right,
-                                      size: 16,
-                                      color: k.inkMuted,
+                                    ),
+                                    const Spacer(),
+                                    TextButton(
+                                      onPressed: () {
+                                        setState(() {
+                                          if (_selectedCardIds.length ==
+                                              filtered.length) {
+                                            _selectedCardIds.clear();
+                                          } else {
+                                            _selectedCardIds.addAll(
+                                              filtered.map((c) => c.id),
+                                            );
+                                          }
+                                        });
+                                      },
+                                      child: Text(
+                                        _selectedCardIds.length ==
+                                                filtered.length
+                                            ? 'Ninguna'
+                                            : 'Todas',
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    FilledButton.icon(
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: k.danger,
+                                      ),
+                                      onPressed: _selectedCardIds.isEmpty
+                                          ? null
+                                          : _deleteSelectedCards,
+                                      icon: const Icon(
+                                        CupertinoIcons.trash,
+                                        size: 15,
+                                      ),
+                                      label: Text(
+                                        'Eliminar (${_selectedCardIds.length})',
+                                      ),
                                     ),
                                   ],
                                 ),
                               ),
-                          ],
-                        ),
+                            ),
+                          Expanded(
+                            child: SingleChildScrollView(
+                              padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 28),
+                              child: KandlyGroupedList(
+                                children: [
+                                  for (final card in filtered)
+                                    KandlyGroupedRow(
+                                      onTap: () {
+                                        if (_editMode) {
+                                          HapticFeedback.selectionClick();
+                                          setState(() {
+                                            if (_selectedCardIds
+                                                .contains(card.id)) {
+                                              _selectedCardIds.remove(card.id);
+                                            } else {
+                                              _selectedCardIds.add(card.id);
+                                            }
+                                          });
+                                        } else {
+                                          showLibraryCardSheet(context, card);
+                                        }
+                                      },
+                                      leading: _editMode
+                                          ? Icon(
+                                              _selectedCardIds.contains(card.id)
+                                                  ? CupertinoIcons
+                                                      .checkmark_circle_fill
+                                                  : CupertinoIcons.circle,
+                                              size: 22,
+                                              color: _selectedCardIds
+                                                      .contains(card.id)
+                                                  ? k.accent
+                                                  : k.inkMuted,
+                                            )
+                                          : Container(
+                                              width: 8,
+                                              height: 8,
+                                              decoration: BoxDecoration(
+                                                color: k.subject
+                                                    .forArea(card.subjectArea)
+                                                    .dot,
+                                                shape: BoxShape.circle,
+                                              ),
+                                            ),
+                                      title: Text(
+                                        card.title,
+                                        style: textTheme.titleMedium,
+                                      ),
+                                      subtitle: Padding(
+                                        padding: const EdgeInsets.only(top: 3),
+                                        child: Wrap(
+                                          spacing: 8,
+                                          runSpacing: 2,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            Text(
+                                              humanSubjectLabel(
+                                                card.subjectArea,
+                                              ),
+                                              style: textTheme.bodySmall,
+                                            ),
+                                            Text('·', style: textTheme.bodySmall),
+                                            Text(
+                                              humanArchetypeLabel(
+                                                card.archetype,
+                                              ),
+                                              style: textTheme.bodySmall,
+                                            ),
+                                            Text('·', style: textTheme.bodySmall),
+                                            Text(
+                                              '${card.reps} repasos · Próximo: ${formatDueShort(card.due)}',
+                                              style:
+                                                  textTheme.bodySmall?.copyWith(
+                                                fontFeatures: const [
+                                                  FontFeature.tabularFigures(),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      trailing: _editMode
+                                          ? null
+                                          : Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                if (card.effectiveBackGraphicUrl !=
+                                                        null ||
+                                                    card.effectiveFrontGraphicUrl !=
+                                                        null)
+                                                  Padding(
+                                                    padding:
+                                                        const EdgeInsets.only(
+                                                      right: 8,
+                                                    ),
+                                                    child: Icon(
+                                                      CupertinoIcons
+                                                          .chart_bar_square,
+                                                      size: 17,
+                                                      color: k.inkMuted,
+                                                    ),
+                                                  ),
+                                                Icon(
+                                                  CupertinoIcons.chevron_right,
+                                                  size: 16,
+                                                  color: k.inkMuted,
+                                                ),
+                                              ],
+                                            ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
                       );
                     },
                   ),

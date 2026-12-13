@@ -36,6 +36,16 @@ CanvasObjectType = Literal[
     "audio_track",
     "socratic_note",
 ]
+GraphicThemeMode = Literal[
+    "paper",
+    "ink",
+    "study_blue",
+    "nordic_night",
+    "sage_forest",
+    "academic_sepia",
+]
+CoverStyle = Literal["classic", "geometric", "minimal", "editorial"]
+SubjectArea = Literal["physics", "mathematics", "computer_science", "interdisciplinary"]
 NotebookOpType = Literal[
     "add_stroke",
     "delete_stroke",
@@ -106,9 +116,43 @@ class NotebookPageDto(BaseModel):
     audio_asset_path: str | None = None
     audio_duration_ms: int = 0
     ocr_markdown: str = ""
+    structured_doc_markdown: str = ""
     strokes: list[KandlyStroke] = Field(default_factory=list)
     objects: list[CanvasObjectDto] = Field(default_factory=list)
     updated_at: str = ""
+
+
+class NotebookFolderDto(BaseModel):
+    id: str
+    name: str
+    subject_area: str = "interdisciplinary"
+    cover_color: str = "#3B82C4"
+    include_in_flashcards: bool = True
+    sort_order: int = 0
+    notebook_count: int = 0
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class FoldersListResponse(BaseModel):
+    folders: list[NotebookFolderDto] = Field(default_factory=list)
+
+
+class CreateFolderRequest(BaseModel):
+    folder_id: str | None = None
+    name: str = Field(min_length=1, max_length=140)
+    subject_area: SubjectArea = "interdisciplinary"
+    cover_color: str = "#3B82C4"
+    include_in_flashcards: bool = True
+    sort_order: int = 0
+
+
+class UpdateFolderRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=140)
+    subject_area: SubjectArea | None = None
+    cover_color: str | None = None
+    include_in_flashcards: bool | None = None
+    sort_order: int | None = None
 
 
 class NotebookSummaryDto(BaseModel):
@@ -118,9 +162,13 @@ class NotebookSummaryDto(BaseModel):
     language: str = "es"
     source_type: str = "kandly_native"
     source_path: str = ""
+    folder_id: str | None = None
     folder_name: str = ""
     cover_color: str = "#E65C00"
+    cover_style: CoverStyle = "classic"
     default_template: PaperTemplate = "dot_grid"
+    include_in_flashcards: bool = True
+    structured_doc_markdown: str = ""
     page_count: int = 0
     updated_at: str = ""
 
@@ -138,13 +186,71 @@ class CreateNotebookRequest(BaseModel):
     notebook_id: str | None = None
     initial_page_ids: list[str] | None = None
     title: str = Field(min_length=1, max_length=200)
-    subject_area: Literal["physics", "mathematics", "computer_science", "interdisciplinary"] = "mathematics"
+    subject_area: SubjectArea = "mathematics"
     language: Literal["es", "en"] = "es"
+    folder_id: str | None = None
     folder_name: str = ""
     cover_color: str = "#E65C00"
+    cover_style: CoverStyle = "classic"
+    include_in_flashcards: bool = True
     default_template: PaperTemplate = "dot_grid"
     initial_pages: int = Field(default=1, ge=1, le=50)
     orientation: PageOrientation = "portrait"
+
+
+class UpdateNotebookRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    subject_area: SubjectArea | None = None
+    folder_id: str | None = None
+    clear_folder: bool = False
+    folder_name: str | None = None
+    cover_color: str | None = None
+    cover_style: CoverStyle | None = None
+    include_in_flashcards: bool | None = None
+    structured_doc_markdown: str | None = None
+
+
+class BatchDeleteRequest(BaseModel):
+    ids: list[str] = Field(default_factory=list)
+
+
+class BatchDeleteResponse(BaseModel):
+    ok: bool = True
+    deleted_count: int = 0
+    deleted_ids: list[str] = Field(default_factory=list)
+    backup_commit: str | None = None
+
+
+class GenerateStructuredDocRequest(BaseModel):
+    page_id: str | None = None
+    page_images_base64: list[str] = Field(default_factory=list)
+    theme_mode: GraphicThemeMode = "paper"
+    language: Literal["es", "en"] = "es"
+
+
+class GenerateStructuredDocResponse(BaseModel):
+    ok: bool = True
+    notebook_id: str
+    page_id: str | None = None
+    markdown: str
+    latex_document: str = ""
+    updated_at: str = ""
+
+
+class GenerateFlashcardsNowRequest(BaseModel):
+    folder_ids: list[str] = Field(default_factory=list)
+    notebook_ids: list[str] = Field(default_factory=list)
+    max_cards_per_notebook: int = Field(default=5, ge=1, le=20)
+    language: Literal["es", "en"] = "es"
+    theme_mode: GraphicThemeMode = "paper"
+
+
+class GenerateFlashcardsNowResponse(BaseModel):
+    ok: bool = True
+    processed_notebooks: int = 0
+    created_cards: int = 0
+    card_ids: list[str] = Field(default_factory=list)
+    message: str = ""
 
 
 class NotebookOpItem(BaseModel):
@@ -242,7 +348,7 @@ class LassoGraphicRequest(BaseModel):
     page_id: str
     prompt_or_latex: str = Field(min_length=1)
     engine: Literal["tikz", "matplotlib"] = "tikz"
-    theme_mode: Literal["paper", "ink"] = "paper"
+    theme_mode: GraphicThemeMode = "paper"
     language: Literal["es", "en"] = "es"
 
 

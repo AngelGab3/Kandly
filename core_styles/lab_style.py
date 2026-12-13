@@ -6,6 +6,7 @@ Common/lab_style.py) so Matplotlib figures and TikZ diagrams share a unified ide
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Literal
 
@@ -13,6 +14,8 @@ import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
 from cycler import cycler
+from matplotlib.axes import Axes
+from matplotlib.figure import Figure
 from matplotlib.patches import Polygon
 
 BLACK_MAIN = "#1A1A1A"
@@ -34,20 +37,105 @@ INK_DARK_BG = "#141210"
 INK_DARK_TEXT = "#F3EDE2"
 
 
+THEME_PALETTES: dict[str, dict[str, str]] = {
+    "paper": {
+        "bg": CREAM_BG,
+        "fg": BLACK_MAIN,
+        "rule": WARM_RULE,
+        "accent": ORANGE_ACC,
+        "navy": NAVY_ACC,
+        "sage": SAGE_ACC,
+        "lavender": LAVENDER_ACC,
+        "legend_bg": CREAM_BG,
+        "grid": GRAY_MUTED,
+    },
+    "ink": {
+        "bg": INK_DARK_BG,
+        "fg": INK_DARK_TEXT,
+        "rule": "#332D27",
+        "accent": "#FF7A26",
+        "navy": "#8FB4E8",
+        "sage": "#85B8B2",
+        "lavender": "#B6A6D6",
+        "legend_bg": "#2B1D14",
+        "grid": "#999086",
+    },
+    "study_blue": {
+        "bg": "#F5F8FC",
+        "fg": "#132033",
+        "rule": "#D0DCEA",
+        "accent": "#2563EB",
+        "navy": "#1E3A8A",
+        "sage": "#0F766E",
+        "lavender": "#6D28D9",
+        "legend_bg": "#FFFFFF",
+        "grid": "#64748B",
+    },
+    "nordic_night": {
+        "bg": "#141923",
+        "fg": "#E6EDF7",
+        "rule": "#2B364A",
+        "accent": "#6CB4EE",
+        "navy": "#81A1C1",
+        "sage": "#8FBCBB",
+        "lavender": "#B48EAD",
+        "legend_bg": "#1D2432",
+        "grid": "#8B9BB4",
+    },
+    "sage_forest": {
+        "bg": "#F3F7F4",
+        "fg": "#15241E",
+        "rule": "#CFE0D6",
+        "accent": "#2A6F56",
+        "navy": "#264653",
+        "sage": "#3D8B6E",
+        "lavender": "#6C5B7B",
+        "legend_bg": "#FAFDFB",
+        "grid": "#5C7469",
+    },
+    "academic_sepia": {
+        "bg": "#F4ECD8",
+        "fg": "#2C2119",
+        "rule": "#D8C9AA",
+        "accent": "#8C3B24",
+        "navy": "#2B4560",
+        "sage": "#4A6B52",
+        "lavender": "#6A4C6B",
+        "legend_bg": "#FAF4E6",
+        "grid": "#7A6A55",
+    },
+}
+
+ThemeName = Literal[
+    "paper",
+    "ink",
+    "study_blue",
+    "nordic_night",
+    "sage_forest",
+    "academic_sepia",
+]
+
+
 def apply_course_style(
     dpi: int = 120,
-    theme: Literal["paper", "ink"] = "paper",
+    theme: ThemeName | str | None = None,
 ) -> None:
-    """Configure Matplotlib rcParams matching the editorial Papel Claro or Tinta Oscura theme."""
-    is_ink = theme == "ink"
-    bg = INK_DARK_BG if is_ink else CREAM_BG
-    fg = INK_DARK_TEXT if is_ink else BLACK_MAIN
-    rule = "#332D27" if is_ink else WARM_RULE
-    accent = "#FF7A26" if is_ink else ORANGE_ACC
-    navy = "#8FB4E8" if is_ink else NAVY_ACC
-    sage = "#85B8B2" if is_ink else SAGE_ACC
-    lavender = "#B6A6D6" if is_ink else LAVENDER_ACC
-    legend_bg = "#2B1D14" if is_ink else CREAM_BG
+    """Configure Matplotlib rcParams matching any of the 6 Kandly Studio editorial themes.
+
+    When ``theme`` is omitted, reads ``KANDLY_GRAPHIC_THEME`` from the environment
+    (defaulting to ``"paper"``) so sandboxed compiler runs inherit the user's palette automatically.
+    """
+    resolved_theme = theme if theme is not None else os.environ.get("KANDLY_GRAPHIC_THEME", "paper")
+    pal = THEME_PALETTES.get(str(resolved_theme), THEME_PALETTES["paper"])
+    bg = pal["bg"]
+    fg = pal["fg"]
+    rule = pal["rule"]
+    accent = pal["accent"]
+    navy = pal["navy"]
+    sage = pal["sage"]
+    lavender = pal["lavender"]
+    legend_bg = pal["legend_bg"]
+    grid_color = pal["grid"]
 
     mpl.rcParams.update({
         "figure.facecolor": bg,
@@ -64,7 +152,7 @@ def apply_course_style(
         "axes.spines.right": False,
         "axes.grid": True,
         "axes.prop_cycle": cycler(color=[accent, navy, sage, lavender, fg]),
-        "grid.color": GRAY_MUTED,
+        "grid.color": grid_color,
         "grid.linestyle": ":",
         "grid.linewidth": 0.7,
         "grid.alpha": 0.25,
@@ -82,13 +170,13 @@ def apply_course_style(
 
 
 def setup_2d_axes(
-    ax: plt.Axes | None = None,
+    ax: Axes | None = None,
     xlim: tuple[float, float] = (-3.0, 3.0),
     ylim: tuple[float, float] = (-3.0, 3.0),
     title: str = "",
     xlabel: str = "$x$",
     ylabel: str = "$y$",
-) -> plt.Axes:
+) -> Axes:
     """Create or format equal-aspect 2D Cartesian axes with subtle origin crosshairs."""
     if ax is None:
         _, ax = plt.subplots(figsize=(5.2, 5.2))
@@ -105,7 +193,7 @@ def setup_2d_axes(
 
 
 def draw_vec2d(
-    ax: plt.Axes,
+    ax: Axes,
     v: np.ndarray | tuple[float, float] | list[float],
     origin: tuple[float, float] = (0.0, 0.0),
     color: str = ORANGE_ACC,
@@ -120,14 +208,14 @@ def draw_vec2d(
         "",
         xy=(ox + vx, oy + vy),
         xytext=(ox, oy),
-        arrowprops=dict(
-            arrowstyle="-|>,head_length=0.55,head_width=0.32",
-            color=color,
-            lw=lw,
-            ls=ls,
-            shrinkA=0,
-            shrinkB=0,
-        ),
+        arrowprops={
+            "arrowstyle": "-|>,head_length=0.55,head_width=0.32",
+            "color": color,
+            "lw": lw,
+            "ls": ls,
+            "shrinkA": 0,
+            "shrinkB": 0,
+        },
         zorder=4,
     )
     if label:
@@ -145,7 +233,7 @@ def draw_vec2d(
 
 
 def draw_polygon2d(
-    ax: plt.Axes,
+    ax: Axes,
     vertices: np.ndarray | list[tuple[float, float]],
     color: str = NAVY_ACC,
     fill_alpha: float = 0.10,
@@ -176,7 +264,7 @@ def draw_polygon2d(
                 pt[0] + offset[0],
                 pt[1] + offset[1],
                 lbl,
-                color=BLACK_MAIN,
+                color=str(mpl.rcParams.get("text.color", BLACK_MAIN)),
                 fontsize=9.5,
                 fontweight="bold",
                 ha="center",
@@ -186,7 +274,7 @@ def draw_polygon2d(
 
 
 def draw_1form_stack(
-    ax: plt.Axes,
+    ax: Axes,
     covector: tuple[float, float] | list[float] | np.ndarray,
     xlim: tuple[float, float] = (-3.0, 3.0),
     ylim: tuple[float, float] = (-3.0, 3.0),
@@ -216,7 +304,7 @@ def draw_1form_stack(
 
 
 def save_editorial_figure(
-    fig: plt.Figure,
+    fig: Figure,
     svg_path: str | Path,
     png_path: str | Path | None = None,
     dpi: int = 220,

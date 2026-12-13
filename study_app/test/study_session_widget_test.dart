@@ -187,6 +187,9 @@ class FakeBackendRepository implements BackendRepository {
 
   @override
   Future<int> pendingQueueCount() async => 0;
+
+  @override
+  Future<int> deleteCards(List<String> cardIds) async => cardIds.length;
 }
 
 void main() {

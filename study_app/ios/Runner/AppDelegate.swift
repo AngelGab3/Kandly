@@ -1,5 +1,6 @@
 import AVFoundation
 import Flutter
+import PDFKit
 import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
@@ -42,6 +43,22 @@ private final class KandlyStudioIOSBridge: NSObject, UIDocumentPickerDelegate {
     case "pickFileBytes":
       let exts = args?["extensions"] as? [String] ?? []
       pickFileBytes(extensions: exts, result: result)
+    case "saveExportFile":
+      guard let filename = args?["filename"] as? String,
+            let typedData = args?["bytes"] as? FlutterStandardTypedData else {
+        result(false)
+        return
+      }
+      saveExportFile(filename: filename, data: typedData.data, result: result)
+    case "renderPdfPage":
+      guard let typedData = args?["bytes"] as? FlutterStandardTypedData else {
+        result(nil)
+        return
+      }
+      let pageIndex = (args?["pageIndex"] as? NSNumber)?.intValue ?? 0
+      let width = (args?["width"] as? NSNumber)?.doubleValue ?? 1224.0
+      let height = (args?["height"] as? NSNumber)?.doubleValue ?? 1584.0
+      renderPdfPage(data: typedData.data, pageIndex: pageIndex, width: width, height: height, result: result)
     case "pasteClipboardImage":
       pasteClipboardImage(result: result)
     case "audioLoadBytes":
@@ -172,6 +189,63 @@ private final class KandlyStudioIOSBridge: NSObject, UIDocumentPickerDelegate {
     guard let callback = pendingPickerResult else { return }
     pendingPickerResult = nil
     callback(nil)
+  }
+
+  private func saveExportFile(filename: String, data: Data, result: @escaping FlutterResult) {
+    DispatchQueue.main.async {
+      guard let presenter = self.topViewController() else {
+        result(false)
+        return
+      }
+      let safeName = filename.replacingOccurrences(of: "/", with: "_")
+      let tempUrl = FileManager.default.temporaryDirectory.appendingPathComponent(safeName)
+      do {
+        try data.write(to: tempUrl, options: .atomic)
+        let activity = UIActivityViewController(activityItems: [tempUrl], applicationActivities: nil)
+        if let pop = activity.popoverPresentationController {
+          pop.sourceView = presenter.view
+          pop.sourceRect = CGRect(
+            x: presenter.view.bounds.midX,
+            y: 80,
+            width: 1,
+            height: 1
+          )
+        }
+        presenter.present(activity, animated: true) {
+          result(true)
+        }
+      } catch {
+        result(false)
+      }
+    }
+  }
+
+  private func renderPdfPage(
+    data: Data,
+    pageIndex: Int,
+    width: Double,
+    height: Double,
+    result: @escaping FlutterResult
+  ) {
+    DispatchQueue.global(qos: .userInitiated).async {
+      guard let doc = PDFDocument(data: data),
+            pageIndex >= 0,
+            pageIndex < doc.pageCount,
+            let page = doc.page(at: pageIndex) else {
+        DispatchQueue.main.async { result(nil) }
+        return
+      }
+      let size = CGSize(width: max(64.0, width), height: max(64.0, height))
+      let img = page.thumbnail(of: size, for: .mediaBox)
+      let png = img.pngData()
+      DispatchQueue.main.async {
+        if let pngData = png {
+          result(FlutterStandardTypedData(bytes: pngData))
+        } else {
+          result(nil)
+        }
+      }
+    }
   }
 
   private func pasteClipboardImage(result: @escaping FlutterResult) {

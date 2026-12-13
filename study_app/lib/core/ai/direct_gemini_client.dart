@@ -1,0 +1,580 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:http/http.dart' as http;
+
+import '../../features/notebooks/data/notebook_exporter.dart';
+import '../../features/notebooks/data/notebook_repository.dart';
+import '../../features/notebooks/domain/notebook_models.dart';
+import '../../features/session/domain/study_models.dart';
+
+/// Direct Gemini BYOK (Bring Your Own Key) client for zero-server autonomous mode.
+/// Allows friends on iPadOS, macOS, or Web to paste a free Gemini API key in Settings
+/// and unlock OCR -> LaTeX, Structured Editorial Documents, Cognitive Lasso,
+/// Socratic Evaluation, and Instant Flashcards directly with zero backend setup.
+class DirectGeminiClient {
+  DirectGeminiClient({http.Client? client}) : _client = client ?? http.Client();
+
+  final http.Client _client;
+
+  static const String defaultModel = 'gemini-2.5-flash';
+
+  Uri _endpoint(String model, String apiKey) {
+    final resolved = model.trim().isEmpty ? defaultModel : model.trim();
+    return Uri.parse(
+      'https://generativelanguage.googleapis.com/v1beta/models/$resolved:generateContent?key=${Uri.encodeQueryComponent(apiKey.trim())}',
+    );
+  }
+
+  Future<bool> testApiKey({
+    required String apiKey,
+    String model = defaultModel,
+  }) async {
+    if (apiKey.trim().isEmpty) return false;
+    try {
+      final raw = await _generateText(
+        apiKey: apiKey,
+        model: model,
+        systemPrompt: 'Reply with OK.',
+        parts: const [
+          {'text': 'ping'},
+        ],
+        expectJson: false,
+      );
+      return raw.trim().isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<PencilRecognitionResult> recognizePencil({
+    required String apiKey,
+    required Uint8List pngBytes,
+    String model = defaultModel,
+    String contextHint = '',
+  }) async {
+    final json = await _generateJson(
+      apiKey: apiKey,
+      model: model,
+      systemPrompt:
+          'You transcribe handwritten mathematical and scientific expressions into clean LaTeX. '
+          r'Return ONLY valid JSON: {"latex": "...", "display_latex": "$$...$$", "confidence": 0.95}.',
+      parts: [
+        {
+          'text': contextHint.isNotEmpty
+              ? 'Transcribe this handwritten STEM expression. Context: $contextHint'
+              : 'Transcribe this handwritten STEM expression into clean LaTeX.',
+        },
+        {
+          'inline_data': {
+            'mime_type': 'image/png',
+            'data': base64Encode(pngBytes),
+          },
+        },
+      ],
+    );
+    final latex = json['latex']?.toString().trim() ?? '';
+    return PencilRecognitionResult(
+      latex: latex,
+      displayLatex: json['display_latex']?.toString().trim().isNotEmpty == true
+          ? json['display_latex']!.toString().trim()
+          : (latex.isNotEmpty ? '\$\$$latex\$\$' : ''),
+      confidence: (json['confidence'] as num?)?.toDouble() ?? 0.92,
+    );
+  }
+
+  Future<GenerateStructuredDocResult> generateStructuredDocument({
+    required String apiKey,
+    required StudioNotebook notebook,
+    required List<Uint8List> pagePngs,
+    String? pageId,
+    String model = defaultModel,
+    String language = 'es',
+  }) async {
+    final langLabel = language == 'en' ? 'academic English' : 'academic Spanish';
+    final scopedNotebook = pageId == null
+        ? notebook
+        : notebook.copyWith(
+            structuredDocMarkdown: '',
+            pages: notebook.pages.where((p) => p.id == pageId).toList(),
+          );
+    final existingText = NotebookExporter.toMarkdown(scopedNotebook);
+    final parts = <Map<String, dynamic>>[
+      {
+        'text':
+            'Transform these handwritten pages from "${notebook.title}" (${notebook.subjectArea}) '
+            'into a publication-grade structured editorial document in $langLabel. '
+            'Use clear headings (#, ##), structured callouts (> **Definición:**, > **Teorema:**, > **Ejemplo:**), '
+            'and clean LaTeX math (\$...\$ inline, \$\$...\$\$ display). '
+            'When a clear geometric or conceptual diagram helps, include a compact clean inline <svg viewBox="0 0 360 180">...</svg> block. '
+            'Existing typed/OCR hints:\n$existingText',
+      },
+      for (final png in pagePngs.take(6))
+        {
+          'inline_data': {
+            'mime_type': 'image/png',
+            'data': base64Encode(png),
+          },
+        },
+    ];
+
+    final json = await _generateJson(
+      apiKey: apiKey,
+      model: model,
+      systemPrompt:
+          'You are an editorial STEM typesetter and OCR specialist. '
+          'Preserve every mathematical equation faithfully in LaTeX without hallucinating steps. '
+          'Return ONLY valid JSON: {"markdown": "..."}',
+      parts: parts,
+    );
+
+    final md = json['markdown']?.toString().trim() ?? '';
+    final finalMd = md.isNotEmpty ? md : existingText;
+    return GenerateStructuredDocResult(
+      markdown: finalMd,
+      latexDocument: NotebookExporter.toLatex(notebook, overrideMarkdown: finalMd),
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+      source: 'direct_gemini',
+    );
+  }
+
+  Future<LassoAuditResult> auditProof({
+    required String apiKey,
+    required Uint8List pngBytes,
+    String model = defaultModel,
+    String latexHint = '',
+    String language = 'es',
+  }) async {
+    final langLabel = language == 'en' ? 'English' : 'Spanish';
+    final json = await _generateJson(
+      apiKey: apiKey,
+      model: model,
+      systemPrompt:
+          'You are a rigorous Socratic tutor in physics, mathematics, and CS responding in $langLabel. '
+          'Inspect the handwritten derivation for missing hypotheses, sign errors, or boundary conditions. '
+          'Return ONLY valid JSON: {"verdict":"sound|needs_hypothesis|sign_or_algebra_error|boundary_missing",'
+          '"marginal_note":"...","socratic_question":"...","missing_hypotheses":["..."]}.',
+      parts: [
+        {
+          'text': latexHint.isNotEmpty
+              ? 'Audit this handwritten derivation crop. Hint: $latexHint'
+              : 'Audit this handwritten derivation crop.',
+        },
+        {
+          'inline_data': {
+            'mime_type': 'image/png',
+            'data': base64Encode(pngBytes),
+          },
+        },
+      ],
+    );
+    return LassoAuditResult.fromJson(json);
+  }
+
+  Future<List<StudyCard>> generateFlashcardsFromContent({
+    required String apiKey,
+    required StudioNotebook notebook,
+    required String corpus,
+    List<Uint8List> pagePngs = const [],
+    String? anchorPageId,
+    int? anchorPageIndex,
+    Map<String, double>? anchorBbox,
+    int maxCards = 4,
+    String model = defaultModel,
+    String language = 'es',
+  }) async {
+    final langLabel = language == 'en' ? 'academic English' : 'academic Spanish';
+    final parts = <Map<String, dynamic>>[
+      {
+        'text':
+            'Distill up to $maxCards high-rigor active-recall flashcards in $langLabel for '
+            '"${notebook.title}" (${notebook.subjectArea}).\n\nStudy notes:\n$corpus',
+      },
+      for (final png in pagePngs.take(4))
+        {
+          'inline_data': {
+            'mime_type': 'image/png',
+            'data': base64Encode(png),
+          },
+        },
+    ];
+
+    final json = await _generateJson(
+      apiKey: apiKey,
+      model: model,
+      systemPrompt:
+          'You are Kandly pedagogical architect. Author active-recall flashcards with atomic rubrics '
+          'and clean LaTeX. Archetypes: oral_synthesis, hypothesis_breaker, visual_prediction, semantic_bridge. '
+          'Return ONLY valid JSON: {"cards":[{"title":"...","archetype":"oral_synthesis",'
+          '"prompt_latex":"...","formal_synthesis_latex":"...","glossary_terms":["..."],'
+          '"atomic_rubric":{"propositions":[{"id":"p1","statement":"...","required":true,"weight":0.5}],'
+          '"common_misconception":"..."}}]}',
+      parts: parts,
+    );
+
+    final rawCards = (json['cards'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .take(maxCards)
+        .toList();
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+
+    return [
+      for (final rc in rawCards)
+        StudyCard(
+          id: generateStudioUuid(),
+          title: rc['title']?.toString().trim().isNotEmpty == true
+              ? rc['title'].toString().trim()
+              : notebook.title,
+          archetype: rc['archetype']?.toString() ?? 'oral_synthesis',
+          language: language,
+          subjectArea: notebook.subjectArea,
+          notebookTitle: notebook.title,
+          promptLatex: rc['prompt_latex']?.toString() ?? '',
+          formalSynthesisLatex: rc['formal_synthesis_latex']?.toString() ?? '',
+          atomicRubric: rc['atomic_rubric'] is Map<String, dynamic>
+              ? AtomicRubric.fromJson(
+                  rc['atomic_rubric'] as Map<String, dynamic>,
+                )
+              : const AtomicRubric(),
+          glossaryTerms: (rc['glossary_terms'] as List<dynamic>? ?? const [])
+              .map((e) => e.toString())
+              .toList(),
+          status: 'active',
+          due: nowIso,
+          stability: 1.0,
+          difficulty: 5.0,
+          notebookId: notebook.id,
+          pageId: anchorPageId ?? notebook.pages.firstOrNull?.id,
+          pageIndex: anchorPageIndex ?? 0,
+          anchorBbox: anchorBbox,
+        ),
+    ];
+  }
+
+  Future<EvaluationResult> evaluateAnswer({
+    required String apiKey,
+    required StudyCard card,
+    required int confidenceLevel,
+    required int attemptCount,
+    String studentText = '',
+    String scratchpadLatex = '',
+    String? priorSocraticQuestion,
+    String model = defaultModel,
+  }) async {
+    final rubricJson = jsonEncode(card.atomicRubric.toJson());
+    final langLabel = card.language == 'en' ? 'English' : 'Spanish';
+    final json = await _generateJson(
+      apiKey: apiKey,
+      model: model,
+      systemPrompt:
+          'You are a Socratic active-recall evaluator responding in $langLabel. '
+          'Grade the student answer against the atomic rubric. '
+          'If attemptCount == 1 and there is a minor gap, you may return status "socratic_followup" with a short socratic_question; '
+          'otherwise return status "completed" with suggested_rating (1=Again, 2=Hard, 3=Good, 4=Easy). '
+          'Return ONLY valid JSON: {"status":"completed|socratic_followup",'
+          '"proposition_results":[{"id":"p1","status":"covered|partial|missing","note":"..."}],'
+          '"detected_errors":["..."],"feedback":"...","socratic_question":null,"suggested_rating":3}.',
+      parts: [
+        {
+          'text':
+              'Card: ${card.title}\nPrompt: ${card.promptLatex}\n'
+              'Reference synthesis: ${card.formalSynthesisLatex}\n'
+              'Atomic rubric: $rubricJson\n'
+              'Student confidence (1-3): $confidenceLevel, Attempt: $attemptCount\n'
+              'Prior Socratic question: ${priorSocraticQuestion ?? "none"}\n'
+              'Student response: $studentText\nScratchpad LaTeX: $scratchpadLatex',
+        },
+      ],
+    );
+
+    final status = json['status']?.toString() == 'socratic_followup' && attemptCount < 2
+        ? 'socratic_followup'
+        : 'completed';
+    final rating = ((json['suggested_rating'] as num?)?.toInt() ?? 3).clamp(1, 4);
+    final hc = status == 'completed' && confidenceLevel == 3 && rating <= 2;
+    final nextDays = switch (rating) {
+      1 => 0,
+      2 => 1,
+      3 => 3,
+      _ => 7,
+    };
+    final nextDue = DateTime.now()
+        .toUtc()
+        .add(rating == 1 ? const Duration(minutes: 10) : Duration(days: nextDays))
+        .toIso8601String();
+
+    final propResults = (json['proposition_results'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(PropositionResult.fromJson)
+        .toList();
+
+    return EvaluationResult(
+      status: status,
+      propositionResults: propResults,
+      detectedErrors: (json['detected_errors'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      feedback: json['feedback']?.toString() ?? '',
+      socraticQuestion: json['socratic_question']?.toString(),
+      suggestedRating: rating,
+      finalRating: status == 'completed' ? rating : null,
+      hypercorrectionTriggered: hc,
+      formalSynthesisLatex: card.formalSynthesisLatex,
+      nextDue: status == 'completed' ? nextDue : null,
+      reviewLogId: generateStudioUuid(),
+    );
+  }
+
+  Future<LassoGraphicResult> generateSvgDiagram({
+    required String apiKey,
+    required String promptOrLatex,
+    required String themeMode,
+    String model = defaultModel,
+    String language = 'es',
+  }) async {
+    final json = await _generateJson(
+      apiKey: apiKey,
+      model: model,
+      systemPrompt:
+          'You generate crisp, self-contained scientific vector SVG diagrams (viewBox="0 0 420 260") '
+          'with legible labels, clean axes/arrows, and matching editorial colors for theme "$themeMode". '
+          'Return ONLY valid JSON: {"svg_content": "<svg ...>...</svg>"}',
+      parts: [
+        {
+          'text':
+              'Generate an editorial SVG diagram in ${language == "en" ? "English" : "Spanish"} for: $promptOrLatex',
+        },
+      ],
+    );
+    final svg = json['svg_content']?.toString().trim() ?? '';
+    return LassoGraphicResult(
+      ok: svg.contains('<svg'),
+      engine: 'svg_byok',
+      svgContent: svg,
+      assetUrl: '',
+      sourceCode: svg,
+      auditApproved: svg.contains('<svg'),
+      error: svg.contains('<svg') ? null : 'No se pudo generar SVG válido.',
+    );
+  }
+
+  Future<Map<String, dynamic>> _generateJson({
+    required String apiKey,
+    required String model,
+    required String systemPrompt,
+    required List<Map<String, dynamic>> parts,
+  }) async {
+    final text = await _generateText(
+      apiKey: apiKey,
+      model: model,
+      systemPrompt: systemPrompt,
+      parts: parts,
+      expectJson: true,
+    );
+    return parseLlmJsonObject(text);
+  }
+
+  /// Resiliently extracts and parses a JSON object from live Gemini responses,
+  /// repairing markdown fences and unescaped LaTeX backslashes (`\frac`, `\nabla`, `\alpha`, etc.).
+  static Map<String, dynamic> parseLlmJsonObject(String raw) {
+    final candidate = _stripCodeFences(raw);
+    try {
+      final decoded = jsonDecode(candidate);
+      if (decoded is Map<String, dynamic>) {
+        // Guard against valid-JSON control-char corruption caused by single-backslash
+        // LaTeX commands like \frac (\f = 0x0C) or \begin (\b = 0x08).
+        if (!_containsCorruptControlEscape(decoded)) {
+          return decoded;
+        }
+      }
+    } catch (_) {
+      // Fall through to LaTeX backslash repair
+    }
+
+    final repaired = repairLatexJsonBackslashes(candidate);
+    final decoded = jsonDecode(repaired);
+    if (decoded is Map<String, dynamic>) {
+      return decoded;
+    }
+    throw const FormatException('Gemini response was not a JSON object');
+  }
+
+  static bool _containsCorruptControlEscape(Object? value) {
+    if (value is String) {
+      return value.contains('\u0008') || value.contains('\u000C');
+    }
+    if (value is List) {
+      return value.any(_containsCorruptControlEscape);
+    }
+    if (value is Map) {
+      return value.values.any(_containsCorruptControlEscape);
+    }
+    return false;
+  }
+
+  /// Repairs unescaped single backslashes inside JSON string literals (e.g. `\frac`, `\nabla`, `\alpha`)
+  /// while preserving legitimate JSON escapes (`\"`, `\\`, `\/`, `\n`, `\r`, `\t`, `\uXXXX`).
+  static String repairLatexJsonBackslashes(String jsonText) {
+    const validEscapes = {'"', r'\', '/', 'b', 'f', 'n', 'r', 't', 'u'};
+    final out = StringBuffer();
+    var inString = false;
+
+    for (var i = 0; i < jsonText.length; i++) {
+      final ch = jsonText[i];
+      if (!inString) {
+        if (ch == '"') inString = true;
+        out.write(ch);
+        continue;
+      }
+
+      if (ch == '"') {
+        inString = false;
+        out.write(ch);
+        continue;
+      }
+
+      if (ch != r'\') {
+        out.write(ch);
+        continue;
+      }
+
+      if (i + 1 >= jsonText.length) {
+        out.write(r'\\');
+        continue;
+      }
+
+      final next = jsonText[i + 1];
+      if (next == r'\' || next == '"' || next == '/') {
+        out.write('\\$next');
+        i += 1;
+        continue;
+      }
+
+      if (next == 'u') {
+        if (i + 5 < jsonText.length) {
+          final hex = jsonText.substring(i + 2, i + 6);
+          if (RegExp(r'^[0-9a-fA-F]{4}$').hasMatch(hex)) {
+            out.write('\\u$hex');
+            i += 5;
+            continue;
+          }
+        }
+        out.write(r'\\u');
+        i += 1;
+        continue;
+      }
+
+      if (validEscapes.contains(next)) {
+        final afterNext = i + 2 < jsonText.length ? jsonText[i + 2] : '';
+        final isAlphaAfter =
+            afterNext.isNotEmpty && RegExp(r'^[a-zA-Z]$').hasMatch(afterNext);
+        // LaTeX commands starting with b/f/n/r/t (e.g. \begin, \frac, \nabla, \rho, \theta)
+        // when followed by a letter: treat \b, \f, \r, \t as LaTeX backslash, and \n when
+        // matching known LaTeX prefixes (\nabla, \neq, \nu, \norm, \notin, \natural, \newline).
+        if (isAlphaAfter &&
+            (next == 'b' || next == 'f' || next == 'r' || next == 't')) {
+          out.write('\\\\$next');
+          i += 1;
+          continue;
+        }
+        if (next == 'n' && isAlphaAfter) {
+          final tail = jsonText.substring(
+            i + 1,
+            (i + 12).clamp(i + 1, jsonText.length),
+          );
+          if (RegExp(
+            r'^(nabla|neq|ne\b|nu\b|norm|notin|natural|newline|neg|ni\b|not\b|nmid)',
+          ).hasMatch(tail)) {
+            out.write(r'\\n');
+            i += 1;
+            continue;
+          }
+        }
+        out.write('\\$next');
+        i += 1;
+        continue;
+      }
+
+      // Any other character after '\' (e.g. \alpha, \int, \sum, \partial, \cdot, \{)
+      out.write('\\\\$next');
+      i += 1;
+    }
+
+    return out.toString();
+  }
+
+  Future<String> _generateText({
+    required String apiKey,
+    required String model,
+    required String systemPrompt,
+    required List<Map<String, dynamic>> parts,
+    required bool expectJson,
+  }) async {
+    final body = <String, dynamic>{
+      'system_instruction': {
+        'parts': [
+          {'text': systemPrompt},
+        ],
+      },
+      'contents': [
+        {'role': 'user', 'parts': parts},
+      ],
+      'generationConfig': {
+        'temperature': 0.2,
+        if (expectJson) 'responseMimeType': 'application/json',
+      },
+    };
+    final resp = await _client
+        .post(
+          _endpoint(model, apiKey),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 45));
+
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw StateError(
+        'Gemini API error (${resp.statusCode}): ${_truncate(utf8.decode(resp.bodyBytes, allowMalformed: true))}',
+      );
+    }
+    final decoded =
+        jsonDecode(utf8.decode(resp.bodyBytes, allowMalformed: true))
+            as Map<String, dynamic>;
+    final candidates = decoded['candidates'] as List<dynamic>? ?? const [];
+    if (candidates.isEmpty) {
+      throw StateError('Gemini no devolvió respuesta.');
+    }
+    final content =
+        (candidates.first as Map<String, dynamic>)['content']
+            as Map<String, dynamic>?;
+    final outParts = content?['parts'] as List<dynamic>? ?? const [];
+    final buf = StringBuffer();
+    for (final p in outParts.whereType<Map<String, dynamic>>()) {
+      final t = p['text']?.toString();
+      if (t != null) buf.write(t);
+    }
+    return buf.toString();
+  }
+
+  static String _stripCodeFences(String raw) {
+    var s = raw.trim();
+    if (s.startsWith('```')) {
+      final firstNewline = s.indexOf('\n');
+      if (firstNewline > 0) {
+        s = s.substring(firstNewline + 1);
+      }
+      if (s.endsWith('```')) {
+        s = s.substring(0, s.length - 3);
+      }
+    }
+    final start = s.indexOf('{');
+    final end = s.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      return s.substring(start, end + 1);
+    }
+    return s.trim();
+  }
+
+  static String _truncate(String s) =>
+      s.length > 220 ? '${s.substring(0, 220)}…' : s;
+}

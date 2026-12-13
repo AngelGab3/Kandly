@@ -90,6 +90,22 @@ class PendingSyncQueue extends Table {
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 }
 
+class LocalNotebookFolders extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+  TextColumn get subjectArea =>
+      text().withDefault(const Constant('interdisciplinary'))();
+  TextColumn get coverColor => text().withDefault(const Constant('#3B82C4'))();
+  BoolColumn get includeInFlashcards =>
+      boolean().withDefault(const Constant(true))();
+  IntColumn get sortOrder => integer().withDefault(const Constant(0))();
+  TextColumn get createdAt => text().withDefault(const Constant(''))();
+  TextColumn get updatedAt => text().withDefault(const Constant(''))();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
 class LocalNotebooks extends Table {
   TextColumn get id => text()();
   TextColumn get title => text()();
@@ -97,8 +113,14 @@ class LocalNotebooks extends Table {
   TextColumn get language => text().withDefault(const Constant('es'))();
   TextColumn get sourceType =>
       text().withDefault(const Constant('kandly_native'))();
+  TextColumn get folderId => text().nullable()();
   TextColumn get folderName => text().withDefault(const Constant(''))();
   TextColumn get coverColor => text().withDefault(const Constant('#E65C00'))();
+  TextColumn get coverStyle => text().withDefault(const Constant('classic'))();
+  BoolColumn get includeInFlashcards =>
+      boolean().withDefault(const Constant(true))();
+  TextColumn get structuredDocMarkdown =>
+      text().withDefault(const Constant(''))();
   TextColumn get defaultTemplate =>
       text().withDefault(const Constant('dot_grid'))();
   IntColumn get pageCount => integer().withDefault(const Constant(1))();
@@ -123,6 +145,8 @@ class LocalNotebookPages extends Table {
   TextColumn get audioAssetPath => text().nullable()();
   IntColumn get audioDurationMs => integer().withDefault(const Constant(0))();
   TextColumn get ocrMarkdown => text().withDefault(const Constant(''))();
+  TextColumn get structuredDocMarkdown =>
+      text().withDefault(const Constant(''))();
   TextColumn get strokesJson => text().withDefault(const Constant('[]'))();
   TextColumn get objectsJson => text().withDefault(const Constant('[]'))();
   TextColumn get updatedAt => text().withDefault(const Constant(''))();
@@ -148,6 +172,7 @@ class PendingNotebookOps extends Table {
     CachedFsrsStates,
     CachedReviewLogs,
     PendingSyncQueue,
+    LocalNotebookFolders,
     LocalNotebooks,
     LocalNotebookPages,
     PendingNotebookOps,
@@ -159,7 +184,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -173,6 +198,20 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(localNotebooks);
         await m.createTable(localNotebookPages);
         await m.createTable(pendingNotebookOps);
+      }
+      if (from < 3) {
+        await m.createTable(localNotebookFolders);
+        await m.addColumn(localNotebooks, localNotebooks.folderId);
+        await m.addColumn(localNotebooks, localNotebooks.coverStyle);
+        await m.addColumn(localNotebooks, localNotebooks.includeInFlashcards);
+        await m.addColumn(
+          localNotebooks,
+          localNotebooks.structuredDocMarkdown,
+        );
+        await m.addColumn(
+          localNotebookPages,
+          localNotebookPages.structuredDocMarkdown,
+        );
       }
     },
   );
@@ -304,6 +343,83 @@ class AppDatabase extends _$AppDatabase {
         updatedAt: Value(DateTime.now().toUtc()),
       ),
     );
+  }
+
+  Future<void> deleteCachedCards(List<String> cardIds) async {
+    if (cardIds.isEmpty) return;
+    await transaction(() async {
+      await (delete(cachedCards)..where((t) => t.id.isIn(cardIds))).go();
+      await (delete(cachedFsrsStates)..where((t) => t.cardId.isIn(cardIds)))
+          .go();
+      await (delete(cachedReviewLogs)..where((t) => t.cardId.isIn(cardIds)))
+          .go();
+    });
+  }
+
+  Future<void> upsertLocalFolder(NotebookFolder folder) async {
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    await transaction(() async {
+      await into(localNotebookFolders).insertOnConflictUpdate(
+        LocalNotebookFoldersCompanion.insert(
+          id: folder.id,
+          name: folder.name,
+          subjectArea: Value(folder.subjectArea),
+          coverColor: Value(folder.coverColor),
+          includeInFlashcards: Value(folder.includeInFlashcards),
+          sortOrder: Value(folder.sortOrder),
+          createdAt: Value(folder.createdAt.isNotEmpty ? folder.createdAt : nowIso),
+          updatedAt: Value(folder.updatedAt.isNotEmpty ? folder.updatedAt : nowIso),
+        ),
+      );
+      await (update(localNotebooks)..where((t) => t.folderId.equals(folder.id)))
+          .write(LocalNotebooksCompanion(folderName: Value(folder.name)));
+    });
+  }
+
+  Future<List<NotebookFolder>> loadLocalFolders() async {
+    final rows = await (select(localNotebookFolders)
+          ..orderBy([
+            (t) => OrderingTerm.asc(t.sortOrder),
+            (t) => OrderingTerm.desc(t.updatedAt),
+          ]))
+        .get();
+    final nbs = await select(localNotebooks).get();
+    final counts = <String, int>{};
+    for (final n in nbs) {
+      final fid = n.folderId;
+      if (fid != null && fid.isNotEmpty) {
+        counts[fid] = (counts[fid] ?? 0) + 1;
+      }
+    }
+    return rows
+        .map(
+          (r) => NotebookFolder(
+            id: r.id,
+            name: r.name,
+            subjectArea: r.subjectArea,
+            coverColor: r.coverColor,
+            includeInFlashcards: r.includeInFlashcards,
+            sortOrder: r.sortOrder,
+            notebookCount: counts[r.id] ?? 0,
+            createdAt: r.createdAt,
+            updatedAt: r.updatedAt,
+          ),
+        )
+        .toList();
+  }
+
+  Future<void> deleteLocalFolder(String folderId) async {
+    await transaction(() async {
+      await (update(localNotebooks)..where((t) => t.folderId.equals(folderId)))
+          .write(
+            const LocalNotebooksCompanion(
+              folderId: Value(null),
+              folderName: Value(''),
+            ),
+          );
+      await (delete(localNotebookFolders)..where((t) => t.id.equals(folderId)))
+          .go();
+    });
   }
 
   Future<void> recordReviewLocally({
@@ -507,8 +623,12 @@ class AppDatabase extends _$AppDatabase {
           subjectArea: notebook.subjectArea,
           language: Value(notebook.language),
           sourceType: Value(notebook.sourceType),
+          folderId: Value(notebook.folderId),
           folderName: Value(notebook.folderName),
           coverColor: Value(notebook.coverColor),
+          coverStyle: Value(notebook.coverStyle.wire),
+          includeInFlashcards: Value(notebook.includeInFlashcards),
+          structuredDocMarkdown: Value(notebook.structuredDocMarkdown),
           defaultTemplate: Value(notebook.defaultTemplate.wire),
           pageCount: Value(
             notebook.pages.isNotEmpty ? notebook.pages.length : notebook.pageCount,
@@ -554,6 +674,7 @@ class AppDatabase extends _$AppDatabase {
         audioAssetPath: Value(page.audioAssetPath),
         audioDurationMs: Value(page.audioDurationMs),
         ocrMarkdown: Value(page.ocrMarkdown),
+        structuredDocMarkdown: Value(page.structuredDocMarkdown),
         strokesJson: Value(
           jsonEncode(page.strokes.map((s) => s.toJson()).toList()),
         ),
@@ -581,8 +702,12 @@ class AppDatabase extends _$AppDatabase {
             subjectArea: r.subjectArea,
             language: r.language,
             sourceType: r.sourceType,
+            folderId: r.folderId,
             folderName: r.folderName,
             coverColor: r.coverColor,
+            coverStyle: NotebookCoverStyle.fromWire(r.coverStyle),
+            includeInFlashcards: r.includeInFlashcards,
+            structuredDocMarkdown: r.structuredDocMarkdown,
             defaultTemplate: PaperTemplate.fromWire(r.defaultTemplate),
             pageCount: r.pageCount,
             updatedAt: r.updatedAt,
@@ -622,6 +747,7 @@ class AppDatabase extends _$AppDatabase {
         audioAssetPath: p.audioAssetPath,
         audioDurationMs: p.audioDurationMs,
         ocrMarkdown: p.ocrMarkdown,
+        structuredDocMarkdown: p.structuredDocMarkdown,
         strokes: strokes,
         objects: objects,
         updatedAt: p.updatedAt,
@@ -634,8 +760,12 @@ class AppDatabase extends _$AppDatabase {
       subjectArea: nb.subjectArea,
       language: nb.language,
       sourceType: nb.sourceType,
+      folderId: nb.folderId,
       folderName: nb.folderName,
       coverColor: nb.coverColor,
+      coverStyle: NotebookCoverStyle.fromWire(nb.coverStyle),
+      includeInFlashcards: nb.includeInFlashcards,
+      structuredDocMarkdown: nb.structuredDocMarkdown,
       defaultTemplate: PaperTemplate.fromWire(nb.defaultTemplate),
       pageCount: pages.length,
       updatedAt: nb.updatedAt,

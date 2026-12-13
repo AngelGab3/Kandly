@@ -86,4 +86,27 @@ class LocalNotificationService {
 
     return ReminderPreference(enabled: enabled, hour: hour, minute: minute);
   }
+
+  Future<void> showImmediateNotification({
+    required String title,
+    required String body,
+    int id = 6099,
+  }) async {
+    if (!supportsNativeScheduling) return;
+    try {
+      await _ensureInitialized();
+      const details = NotificationDetails(
+        iOS: DarwinNotificationDetails(),
+        macOS: DarwinNotificationDetails(),
+      );
+      await _plugin.show(
+        id: id,
+        title: title,
+        body: body,
+        notificationDetails: details,
+      );
+    } catch (_) {
+      // Ignore in test harnesses or if notification permission wasn't granted
+    }
+  }
 }

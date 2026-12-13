@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$BackendConfig {
 
- BackendMode get mode; String get localBaseUrl; String get supabaseUrl; String get supabaseAnonKey; String get supabaseAccessToken; String get supabaseRefreshToken; int get supabaseTokenExpiresAtMs; String get supabaseUserEmail;
+ BackendMode get mode; String get localBaseUrl; String get supabaseUrl; String get supabaseAnonKey; String get supabaseAccessToken; String get supabaseRefreshToken; int get supabaseTokenExpiresAtMs; String get supabaseUserEmail; String get geminiApiKey; String get geminiModel;
 /// Create a copy of BackendConfig
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -28,16 +28,16 @@ $BackendConfigCopyWith<BackendConfig> get copyWith => _$BackendConfigCopyWithImp
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is BackendConfig&&(identical(other.mode, mode) || other.mode == mode)&&(identical(other.localBaseUrl, localBaseUrl) || other.localBaseUrl == localBaseUrl)&&(identical(other.supabaseUrl, supabaseUrl) || other.supabaseUrl == supabaseUrl)&&(identical(other.supabaseAnonKey, supabaseAnonKey) || other.supabaseAnonKey == supabaseAnonKey)&&(identical(other.supabaseAccessToken, supabaseAccessToken) || other.supabaseAccessToken == supabaseAccessToken)&&(identical(other.supabaseRefreshToken, supabaseRefreshToken) || other.supabaseRefreshToken == supabaseRefreshToken)&&(identical(other.supabaseTokenExpiresAtMs, supabaseTokenExpiresAtMs) || other.supabaseTokenExpiresAtMs == supabaseTokenExpiresAtMs)&&(identical(other.supabaseUserEmail, supabaseUserEmail) || other.supabaseUserEmail == supabaseUserEmail));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is BackendConfig&&(identical(other.mode, mode) || other.mode == mode)&&(identical(other.localBaseUrl, localBaseUrl) || other.localBaseUrl == localBaseUrl)&&(identical(other.supabaseUrl, supabaseUrl) || other.supabaseUrl == supabaseUrl)&&(identical(other.supabaseAnonKey, supabaseAnonKey) || other.supabaseAnonKey == supabaseAnonKey)&&(identical(other.supabaseAccessToken, supabaseAccessToken) || other.supabaseAccessToken == supabaseAccessToken)&&(identical(other.supabaseRefreshToken, supabaseRefreshToken) || other.supabaseRefreshToken == supabaseRefreshToken)&&(identical(other.supabaseTokenExpiresAtMs, supabaseTokenExpiresAtMs) || other.supabaseTokenExpiresAtMs == supabaseTokenExpiresAtMs)&&(identical(other.supabaseUserEmail, supabaseUserEmail) || other.supabaseUserEmail == supabaseUserEmail)&&(identical(other.geminiApiKey, geminiApiKey) || other.geminiApiKey == geminiApiKey)&&(identical(other.geminiModel, geminiModel) || other.geminiModel == geminiModel));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,mode,localBaseUrl,supabaseUrl,supabaseAnonKey,supabaseAccessToken,supabaseRefreshToken,supabaseTokenExpiresAtMs,supabaseUserEmail);
+int get hashCode => Object.hash(runtimeType,mode,localBaseUrl,supabaseUrl,supabaseAnonKey,supabaseAccessToken,supabaseRefreshToken,supabaseTokenExpiresAtMs,supabaseUserEmail,geminiApiKey,geminiModel);
 
 @override
 String toString() {
-  return 'BackendConfig(mode: $mode, localBaseUrl: $localBaseUrl, supabaseUrl: $supabaseUrl, supabaseAnonKey: $supabaseAnonKey, supabaseAccessToken: $supabaseAccessToken, supabaseRefreshToken: $supabaseRefreshToken, supabaseTokenExpiresAtMs: $supabaseTokenExpiresAtMs, supabaseUserEmail: $supabaseUserEmail)';
+  return 'BackendConfig(mode: $mode, localBaseUrl: $localBaseUrl, supabaseUrl: $supabaseUrl, supabaseAnonKey: $supabaseAnonKey, supabaseAccessToken: $supabaseAccessToken, supabaseRefreshToken: $supabaseRefreshToken, supabaseTokenExpiresAtMs: $supabaseTokenExpiresAtMs, supabaseUserEmail: $supabaseUserEmail, geminiApiKey: $geminiApiKey, geminiModel: $geminiModel)';
 }
 
 
@@ -48,7 +48,7 @@ abstract mixin class $BackendConfigCopyWith<$Res>  {
   factory $BackendConfigCopyWith(BackendConfig value, $Res Function(BackendConfig) _then) = _$BackendConfigCopyWithImpl;
 @useResult
 $Res call({
- BackendMode mode, String localBaseUrl, String supabaseUrl, String supabaseAnonKey, String supabaseAccessToken, String supabaseRefreshToken, int supabaseTokenExpiresAtMs, String supabaseUserEmail
+ BackendMode mode, String localBaseUrl, String supabaseUrl, String supabaseAnonKey, String supabaseAccessToken, String supabaseRefreshToken, int supabaseTokenExpiresAtMs, String supabaseUserEmail, String geminiApiKey, String geminiModel
 });
 
 
@@ -65,7 +65,7 @@ class _$BackendConfigCopyWithImpl<$Res>
 
 /// Create a copy of BackendConfig
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? mode = null,Object? localBaseUrl = null,Object? supabaseUrl = null,Object? supabaseAnonKey = null,Object? supabaseAccessToken = null,Object? supabaseRefreshToken = null,Object? supabaseTokenExpiresAtMs = null,Object? supabaseUserEmail = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? mode = null,Object? localBaseUrl = null,Object? supabaseUrl = null,Object? supabaseAnonKey = null,Object? supabaseAccessToken = null,Object? supabaseRefreshToken = null,Object? supabaseTokenExpiresAtMs = null,Object? supabaseUserEmail = null,Object? geminiApiKey = null,Object? geminiModel = null,}) {
   return _then(_self.copyWith(
 mode: null == mode ? _self.mode : mode // ignore: cast_nullable_to_non_nullable
 as BackendMode,localBaseUrl: null == localBaseUrl ? _self.localBaseUrl : localBaseUrl // ignore: cast_nullable_to_non_nullable
@@ -75,6 +75,8 @@ as String,supabaseAccessToken: null == supabaseAccessToken ? _self.supabaseAcces
 as String,supabaseRefreshToken: null == supabaseRefreshToken ? _self.supabaseRefreshToken : supabaseRefreshToken // ignore: cast_nullable_to_non_nullable
 as String,supabaseTokenExpiresAtMs: null == supabaseTokenExpiresAtMs ? _self.supabaseTokenExpiresAtMs : supabaseTokenExpiresAtMs // ignore: cast_nullable_to_non_nullable
 as int,supabaseUserEmail: null == supabaseUserEmail ? _self.supabaseUserEmail : supabaseUserEmail // ignore: cast_nullable_to_non_nullable
+as String,geminiApiKey: null == geminiApiKey ? _self.geminiApiKey : geminiApiKey // ignore: cast_nullable_to_non_nullable
+as String,geminiModel: null == geminiModel ? _self.geminiModel : geminiModel // ignore: cast_nullable_to_non_nullable
 as String,
   ));
 }
@@ -160,10 +162,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( BackendMode mode,  String localBaseUrl,  String supabaseUrl,  String supabaseAnonKey,  String supabaseAccessToken,  String supabaseRefreshToken,  int supabaseTokenExpiresAtMs,  String supabaseUserEmail)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( BackendMode mode,  String localBaseUrl,  String supabaseUrl,  String supabaseAnonKey,  String supabaseAccessToken,  String supabaseRefreshToken,  int supabaseTokenExpiresAtMs,  String supabaseUserEmail,  String geminiApiKey,  String geminiModel)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _BackendConfig() when $default != null:
-return $default(_that.mode,_that.localBaseUrl,_that.supabaseUrl,_that.supabaseAnonKey,_that.supabaseAccessToken,_that.supabaseRefreshToken,_that.supabaseTokenExpiresAtMs,_that.supabaseUserEmail);case _:
+return $default(_that.mode,_that.localBaseUrl,_that.supabaseUrl,_that.supabaseAnonKey,_that.supabaseAccessToken,_that.supabaseRefreshToken,_that.supabaseTokenExpiresAtMs,_that.supabaseUserEmail,_that.geminiApiKey,_that.geminiModel);case _:
   return orElse();
 
 }
@@ -181,10 +183,10 @@ return $default(_that.mode,_that.localBaseUrl,_that.supabaseUrl,_that.supabaseAn
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( BackendMode mode,  String localBaseUrl,  String supabaseUrl,  String supabaseAnonKey,  String supabaseAccessToken,  String supabaseRefreshToken,  int supabaseTokenExpiresAtMs,  String supabaseUserEmail)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( BackendMode mode,  String localBaseUrl,  String supabaseUrl,  String supabaseAnonKey,  String supabaseAccessToken,  String supabaseRefreshToken,  int supabaseTokenExpiresAtMs,  String supabaseUserEmail,  String geminiApiKey,  String geminiModel)  $default,) {final _that = this;
 switch (_that) {
 case _BackendConfig():
-return $default(_that.mode,_that.localBaseUrl,_that.supabaseUrl,_that.supabaseAnonKey,_that.supabaseAccessToken,_that.supabaseRefreshToken,_that.supabaseTokenExpiresAtMs,_that.supabaseUserEmail);case _:
+return $default(_that.mode,_that.localBaseUrl,_that.supabaseUrl,_that.supabaseAnonKey,_that.supabaseAccessToken,_that.supabaseRefreshToken,_that.supabaseTokenExpiresAtMs,_that.supabaseUserEmail,_that.geminiApiKey,_that.geminiModel);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -201,10 +203,10 @@ return $default(_that.mode,_that.localBaseUrl,_that.supabaseUrl,_that.supabaseAn
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( BackendMode mode,  String localBaseUrl,  String supabaseUrl,  String supabaseAnonKey,  String supabaseAccessToken,  String supabaseRefreshToken,  int supabaseTokenExpiresAtMs,  String supabaseUserEmail)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( BackendMode mode,  String localBaseUrl,  String supabaseUrl,  String supabaseAnonKey,  String supabaseAccessToken,  String supabaseRefreshToken,  int supabaseTokenExpiresAtMs,  String supabaseUserEmail,  String geminiApiKey,  String geminiModel)?  $default,) {final _that = this;
 switch (_that) {
 case _BackendConfig() when $default != null:
-return $default(_that.mode,_that.localBaseUrl,_that.supabaseUrl,_that.supabaseAnonKey,_that.supabaseAccessToken,_that.supabaseRefreshToken,_that.supabaseTokenExpiresAtMs,_that.supabaseUserEmail);case _:
+return $default(_that.mode,_that.localBaseUrl,_that.supabaseUrl,_that.supabaseAnonKey,_that.supabaseAccessToken,_that.supabaseRefreshToken,_that.supabaseTokenExpiresAtMs,_that.supabaseUserEmail,_that.geminiApiKey,_that.geminiModel);case _:
   return null;
 
 }
@@ -216,7 +218,7 @@ return $default(_that.mode,_that.localBaseUrl,_that.supabaseUrl,_that.supabaseAn
 @JsonSerializable()
 
 class _BackendConfig extends BackendConfig {
-  const _BackendConfig({this.mode = BackendMode.localMac, this.localBaseUrl = '', this.supabaseUrl = '', this.supabaseAnonKey = '', this.supabaseAccessToken = '', this.supabaseRefreshToken = '', this.supabaseTokenExpiresAtMs = 0, this.supabaseUserEmail = ''}): super._();
+  const _BackendConfig({this.mode = BackendMode.localMac, this.localBaseUrl = '', this.supabaseUrl = '', this.supabaseAnonKey = '', this.supabaseAccessToken = '', this.supabaseRefreshToken = '', this.supabaseTokenExpiresAtMs = 0, this.supabaseUserEmail = '', this.geminiApiKey = '', this.geminiModel = 'gemini-2.5-flash'}): super._();
   factory _BackendConfig.fromJson(Map<String, dynamic> json) => _$BackendConfigFromJson(json);
 
 @override@JsonKey() final  BackendMode mode;
@@ -227,6 +229,8 @@ class _BackendConfig extends BackendConfig {
 @override@JsonKey() final  String supabaseRefreshToken;
 @override@JsonKey() final  int supabaseTokenExpiresAtMs;
 @override@JsonKey() final  String supabaseUserEmail;
+@override@JsonKey() final  String geminiApiKey;
+@override@JsonKey() final  String geminiModel;
 
 /// Create a copy of BackendConfig
 /// with the given fields replaced by the non-null parameter values.
@@ -241,16 +245,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _BackendConfig&&(identical(other.mode, mode) || other.mode == mode)&&(identical(other.localBaseUrl, localBaseUrl) || other.localBaseUrl == localBaseUrl)&&(identical(other.supabaseUrl, supabaseUrl) || other.supabaseUrl == supabaseUrl)&&(identical(other.supabaseAnonKey, supabaseAnonKey) || other.supabaseAnonKey == supabaseAnonKey)&&(identical(other.supabaseAccessToken, supabaseAccessToken) || other.supabaseAccessToken == supabaseAccessToken)&&(identical(other.supabaseRefreshToken, supabaseRefreshToken) || other.supabaseRefreshToken == supabaseRefreshToken)&&(identical(other.supabaseTokenExpiresAtMs, supabaseTokenExpiresAtMs) || other.supabaseTokenExpiresAtMs == supabaseTokenExpiresAtMs)&&(identical(other.supabaseUserEmail, supabaseUserEmail) || other.supabaseUserEmail == supabaseUserEmail));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _BackendConfig&&(identical(other.mode, mode) || other.mode == mode)&&(identical(other.localBaseUrl, localBaseUrl) || other.localBaseUrl == localBaseUrl)&&(identical(other.supabaseUrl, supabaseUrl) || other.supabaseUrl == supabaseUrl)&&(identical(other.supabaseAnonKey, supabaseAnonKey) || other.supabaseAnonKey == supabaseAnonKey)&&(identical(other.supabaseAccessToken, supabaseAccessToken) || other.supabaseAccessToken == supabaseAccessToken)&&(identical(other.supabaseRefreshToken, supabaseRefreshToken) || other.supabaseRefreshToken == supabaseRefreshToken)&&(identical(other.supabaseTokenExpiresAtMs, supabaseTokenExpiresAtMs) || other.supabaseTokenExpiresAtMs == supabaseTokenExpiresAtMs)&&(identical(other.supabaseUserEmail, supabaseUserEmail) || other.supabaseUserEmail == supabaseUserEmail)&&(identical(other.geminiApiKey, geminiApiKey) || other.geminiApiKey == geminiApiKey)&&(identical(other.geminiModel, geminiModel) || other.geminiModel == geminiModel));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,mode,localBaseUrl,supabaseUrl,supabaseAnonKey,supabaseAccessToken,supabaseRefreshToken,supabaseTokenExpiresAtMs,supabaseUserEmail);
+int get hashCode => Object.hash(runtimeType,mode,localBaseUrl,supabaseUrl,supabaseAnonKey,supabaseAccessToken,supabaseRefreshToken,supabaseTokenExpiresAtMs,supabaseUserEmail,geminiApiKey,geminiModel);
 
 @override
 String toString() {
-  return 'BackendConfig(mode: $mode, localBaseUrl: $localBaseUrl, supabaseUrl: $supabaseUrl, supabaseAnonKey: $supabaseAnonKey, supabaseAccessToken: $supabaseAccessToken, supabaseRefreshToken: $supabaseRefreshToken, supabaseTokenExpiresAtMs: $supabaseTokenExpiresAtMs, supabaseUserEmail: $supabaseUserEmail)';
+  return 'BackendConfig(mode: $mode, localBaseUrl: $localBaseUrl, supabaseUrl: $supabaseUrl, supabaseAnonKey: $supabaseAnonKey, supabaseAccessToken: $supabaseAccessToken, supabaseRefreshToken: $supabaseRefreshToken, supabaseTokenExpiresAtMs: $supabaseTokenExpiresAtMs, supabaseUserEmail: $supabaseUserEmail, geminiApiKey: $geminiApiKey, geminiModel: $geminiModel)';
 }
 
 
@@ -261,7 +265,7 @@ abstract mixin class _$BackendConfigCopyWith<$Res> implements $BackendConfigCopy
   factory _$BackendConfigCopyWith(_BackendConfig value, $Res Function(_BackendConfig) _then) = __$BackendConfigCopyWithImpl;
 @override @useResult
 $Res call({
- BackendMode mode, String localBaseUrl, String supabaseUrl, String supabaseAnonKey, String supabaseAccessToken, String supabaseRefreshToken, int supabaseTokenExpiresAtMs, String supabaseUserEmail
+ BackendMode mode, String localBaseUrl, String supabaseUrl, String supabaseAnonKey, String supabaseAccessToken, String supabaseRefreshToken, int supabaseTokenExpiresAtMs, String supabaseUserEmail, String geminiApiKey, String geminiModel
 });
 
 
@@ -278,7 +282,7 @@ class __$BackendConfigCopyWithImpl<$Res>
 
 /// Create a copy of BackendConfig
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? mode = null,Object? localBaseUrl = null,Object? supabaseUrl = null,Object? supabaseAnonKey = null,Object? supabaseAccessToken = null,Object? supabaseRefreshToken = null,Object? supabaseTokenExpiresAtMs = null,Object? supabaseUserEmail = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? mode = null,Object? localBaseUrl = null,Object? supabaseUrl = null,Object? supabaseAnonKey = null,Object? supabaseAccessToken = null,Object? supabaseRefreshToken = null,Object? supabaseTokenExpiresAtMs = null,Object? supabaseUserEmail = null,Object? geminiApiKey = null,Object? geminiModel = null,}) {
   return _then(_BackendConfig(
 mode: null == mode ? _self.mode : mode // ignore: cast_nullable_to_non_nullable
 as BackendMode,localBaseUrl: null == localBaseUrl ? _self.localBaseUrl : localBaseUrl // ignore: cast_nullable_to_non_nullable
@@ -288,6 +292,8 @@ as String,supabaseAccessToken: null == supabaseAccessToken ? _self.supabaseAcces
 as String,supabaseRefreshToken: null == supabaseRefreshToken ? _self.supabaseRefreshToken : supabaseRefreshToken // ignore: cast_nullable_to_non_nullable
 as String,supabaseTokenExpiresAtMs: null == supabaseTokenExpiresAtMs ? _self.supabaseTokenExpiresAtMs : supabaseTokenExpiresAtMs // ignore: cast_nullable_to_non_nullable
 as int,supabaseUserEmail: null == supabaseUserEmail ? _self.supabaseUserEmail : supabaseUserEmail // ignore: cast_nullable_to_non_nullable
+as String,geminiApiKey: null == geminiApiKey ? _self.geminiApiKey : geminiApiKey // ignore: cast_nullable_to_non_nullable
+as String,geminiModel: null == geminiModel ? _self.geminiModel : geminiModel // ignore: cast_nullable_to_non_nullable
 as String,
   ));
 }

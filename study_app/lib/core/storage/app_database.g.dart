@@ -3262,6 +3262,523 @@ class PendingSyncQueueCompanion extends UpdateCompanion<PendingSyncQueueData> {
   }
 }
 
+class $LocalNotebookFoldersTable extends LocalNotebookFolders
+    with TableInfo<$LocalNotebookFoldersTable, LocalNotebookFolder> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $LocalNotebookFoldersTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _subjectAreaMeta = const VerificationMeta(
+    'subjectArea',
+  );
+  @override
+  late final GeneratedColumn<String> subjectArea = GeneratedColumn<String>(
+    'subject_area',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('interdisciplinary'),
+  );
+  static const VerificationMeta _coverColorMeta = const VerificationMeta(
+    'coverColor',
+  );
+  @override
+  late final GeneratedColumn<String> coverColor = GeneratedColumn<String>(
+    'cover_color',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('#3B82C4'),
+  );
+  static const VerificationMeta _includeInFlashcardsMeta =
+      const VerificationMeta('includeInFlashcards');
+  @override
+  late final GeneratedColumn<bool> includeInFlashcards = GeneratedColumn<bool>(
+    'include_in_flashcards',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("include_in_flashcards" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _sortOrderMeta = const VerificationMeta(
+    'sortOrder',
+  );
+  @override
+  late final GeneratedColumn<int> sortOrder = GeneratedColumn<int>(
+    'sort_order',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<String> createdAt = GeneratedColumn<String>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<String> updatedAt = GeneratedColumn<String>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    subjectArea,
+    coverColor,
+    includeInFlashcards,
+    sortOrder,
+    createdAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'local_notebook_folders';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<LocalNotebookFolder> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('subject_area')) {
+      context.handle(
+        _subjectAreaMeta,
+        subjectArea.isAcceptableOrUnknown(
+          data['subject_area']!,
+          _subjectAreaMeta,
+        ),
+      );
+    }
+    if (data.containsKey('cover_color')) {
+      context.handle(
+        _coverColorMeta,
+        coverColor.isAcceptableOrUnknown(data['cover_color']!, _coverColorMeta),
+      );
+    }
+    if (data.containsKey('include_in_flashcards')) {
+      context.handle(
+        _includeInFlashcardsMeta,
+        includeInFlashcards.isAcceptableOrUnknown(
+          data['include_in_flashcards']!,
+          _includeInFlashcardsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('sort_order')) {
+      context.handle(
+        _sortOrderMeta,
+        sortOrder.isAcceptableOrUnknown(data['sort_order']!, _sortOrderMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  LocalNotebookFolder map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return LocalNotebookFolder(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      subjectArea: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}subject_area'],
+      )!,
+      coverColor: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cover_color'],
+      )!,
+      includeInFlashcards: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}include_in_flashcards'],
+      )!,
+      sortOrder: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sort_order'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $LocalNotebookFoldersTable createAlias(String alias) {
+    return $LocalNotebookFoldersTable(attachedDatabase, alias);
+  }
+}
+
+class LocalNotebookFolder extends DataClass
+    implements Insertable<LocalNotebookFolder> {
+  final String id;
+  final String name;
+  final String subjectArea;
+  final String coverColor;
+  final bool includeInFlashcards;
+  final int sortOrder;
+  final String createdAt;
+  final String updatedAt;
+  const LocalNotebookFolder({
+    required this.id,
+    required this.name,
+    required this.subjectArea,
+    required this.coverColor,
+    required this.includeInFlashcards,
+    required this.sortOrder,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    map['subject_area'] = Variable<String>(subjectArea);
+    map['cover_color'] = Variable<String>(coverColor);
+    map['include_in_flashcards'] = Variable<bool>(includeInFlashcards);
+    map['sort_order'] = Variable<int>(sortOrder);
+    map['created_at'] = Variable<String>(createdAt);
+    map['updated_at'] = Variable<String>(updatedAt);
+    return map;
+  }
+
+  LocalNotebookFoldersCompanion toCompanion(bool nullToAbsent) {
+    return LocalNotebookFoldersCompanion(
+      id: Value(id),
+      name: Value(name),
+      subjectArea: Value(subjectArea),
+      coverColor: Value(coverColor),
+      includeInFlashcards: Value(includeInFlashcards),
+      sortOrder: Value(sortOrder),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory LocalNotebookFolder.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return LocalNotebookFolder(
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      subjectArea: serializer.fromJson<String>(json['subjectArea']),
+      coverColor: serializer.fromJson<String>(json['coverColor']),
+      includeInFlashcards: serializer.fromJson<bool>(
+        json['includeInFlashcards'],
+      ),
+      sortOrder: serializer.fromJson<int>(json['sortOrder']),
+      createdAt: serializer.fromJson<String>(json['createdAt']),
+      updatedAt: serializer.fromJson<String>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'subjectArea': serializer.toJson<String>(subjectArea),
+      'coverColor': serializer.toJson<String>(coverColor),
+      'includeInFlashcards': serializer.toJson<bool>(includeInFlashcards),
+      'sortOrder': serializer.toJson<int>(sortOrder),
+      'createdAt': serializer.toJson<String>(createdAt),
+      'updatedAt': serializer.toJson<String>(updatedAt),
+    };
+  }
+
+  LocalNotebookFolder copyWith({
+    String? id,
+    String? name,
+    String? subjectArea,
+    String? coverColor,
+    bool? includeInFlashcards,
+    int? sortOrder,
+    String? createdAt,
+    String? updatedAt,
+  }) => LocalNotebookFolder(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    subjectArea: subjectArea ?? this.subjectArea,
+    coverColor: coverColor ?? this.coverColor,
+    includeInFlashcards: includeInFlashcards ?? this.includeInFlashcards,
+    sortOrder: sortOrder ?? this.sortOrder,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  LocalNotebookFolder copyWithCompanion(LocalNotebookFoldersCompanion data) {
+    return LocalNotebookFolder(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      subjectArea: data.subjectArea.present
+          ? data.subjectArea.value
+          : this.subjectArea,
+      coverColor: data.coverColor.present
+          ? data.coverColor.value
+          : this.coverColor,
+      includeInFlashcards: data.includeInFlashcards.present
+          ? data.includeInFlashcards.value
+          : this.includeInFlashcards,
+      sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LocalNotebookFolder(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('subjectArea: $subjectArea, ')
+          ..write('coverColor: $coverColor, ')
+          ..write('includeInFlashcards: $includeInFlashcards, ')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    name,
+    subjectArea,
+    coverColor,
+    includeInFlashcards,
+    sortOrder,
+    createdAt,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is LocalNotebookFolder &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.subjectArea == this.subjectArea &&
+          other.coverColor == this.coverColor &&
+          other.includeInFlashcards == this.includeInFlashcards &&
+          other.sortOrder == this.sortOrder &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class LocalNotebookFoldersCompanion
+    extends UpdateCompanion<LocalNotebookFolder> {
+  final Value<String> id;
+  final Value<String> name;
+  final Value<String> subjectArea;
+  final Value<String> coverColor;
+  final Value<bool> includeInFlashcards;
+  final Value<int> sortOrder;
+  final Value<String> createdAt;
+  final Value<String> updatedAt;
+  final Value<int> rowid;
+  const LocalNotebookFoldersCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.subjectArea = const Value.absent(),
+    this.coverColor = const Value.absent(),
+    this.includeInFlashcards = const Value.absent(),
+    this.sortOrder = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  LocalNotebookFoldersCompanion.insert({
+    required String id,
+    required String name,
+    this.subjectArea = const Value.absent(),
+    this.coverColor = const Value.absent(),
+    this.includeInFlashcards = const Value.absent(),
+    this.sortOrder = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name);
+  static Insertable<LocalNotebookFolder> custom({
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<String>? subjectArea,
+    Expression<String>? coverColor,
+    Expression<bool>? includeInFlashcards,
+    Expression<int>? sortOrder,
+    Expression<String>? createdAt,
+    Expression<String>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (subjectArea != null) 'subject_area': subjectArea,
+      if (coverColor != null) 'cover_color': coverColor,
+      if (includeInFlashcards != null)
+        'include_in_flashcards': includeInFlashcards,
+      if (sortOrder != null) 'sort_order': sortOrder,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  LocalNotebookFoldersCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<String>? subjectArea,
+    Value<String>? coverColor,
+    Value<bool>? includeInFlashcards,
+    Value<int>? sortOrder,
+    Value<String>? createdAt,
+    Value<String>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return LocalNotebookFoldersCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      subjectArea: subjectArea ?? this.subjectArea,
+      coverColor: coverColor ?? this.coverColor,
+      includeInFlashcards: includeInFlashcards ?? this.includeInFlashcards,
+      sortOrder: sortOrder ?? this.sortOrder,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (subjectArea.present) {
+      map['subject_area'] = Variable<String>(subjectArea.value);
+    }
+    if (coverColor.present) {
+      map['cover_color'] = Variable<String>(coverColor.value);
+    }
+    if (includeInFlashcards.present) {
+      map['include_in_flashcards'] = Variable<bool>(includeInFlashcards.value);
+    }
+    if (sortOrder.present) {
+      map['sort_order'] = Variable<int>(sortOrder.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<String>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<String>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LocalNotebookFoldersCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('subjectArea: $subjectArea, ')
+          ..write('coverColor: $coverColor, ')
+          ..write('includeInFlashcards: $includeInFlashcards, ')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $LocalNotebooksTable extends LocalNotebooks
     with TableInfo<$LocalNotebooksTable, LocalNotebook> {
   @override
@@ -3321,6 +3838,17 @@ class $LocalNotebooksTable extends LocalNotebooks
     requiredDuringInsert: false,
     defaultValue: const Constant('kandly_native'),
   );
+  static const VerificationMeta _folderIdMeta = const VerificationMeta(
+    'folderId',
+  );
+  @override
+  late final GeneratedColumn<String> folderId = GeneratedColumn<String>(
+    'folder_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _folderNameMeta = const VerificationMeta(
     'folderName',
   );
@@ -3345,6 +3873,44 @@ class $LocalNotebooksTable extends LocalNotebooks
     requiredDuringInsert: false,
     defaultValue: const Constant('#E65C00'),
   );
+  static const VerificationMeta _coverStyleMeta = const VerificationMeta(
+    'coverStyle',
+  );
+  @override
+  late final GeneratedColumn<String> coverStyle = GeneratedColumn<String>(
+    'cover_style',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('classic'),
+  );
+  static const VerificationMeta _includeInFlashcardsMeta =
+      const VerificationMeta('includeInFlashcards');
+  @override
+  late final GeneratedColumn<bool> includeInFlashcards = GeneratedColumn<bool>(
+    'include_in_flashcards',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("include_in_flashcards" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _structuredDocMarkdownMeta =
+      const VerificationMeta('structuredDocMarkdown');
+  @override
+  late final GeneratedColumn<String> structuredDocMarkdown =
+      GeneratedColumn<String>(
+        'structured_doc_markdown',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant(''),
+      );
   static const VerificationMeta _defaultTemplateMeta = const VerificationMeta(
     'defaultTemplate',
   );
@@ -3400,8 +3966,12 @@ class $LocalNotebooksTable extends LocalNotebooks
     subjectArea,
     language,
     sourceType,
+    folderId,
     folderName,
     coverColor,
+    coverStyle,
+    includeInFlashcards,
+    structuredDocMarkdown,
     defaultTemplate,
     pageCount,
     latestOpSeq,
@@ -3455,6 +4025,12 @@ class $LocalNotebooksTable extends LocalNotebooks
         sourceType.isAcceptableOrUnknown(data['source_type']!, _sourceTypeMeta),
       );
     }
+    if (data.containsKey('folder_id')) {
+      context.handle(
+        _folderIdMeta,
+        folderId.isAcceptableOrUnknown(data['folder_id']!, _folderIdMeta),
+      );
+    }
     if (data.containsKey('folder_name')) {
       context.handle(
         _folderNameMeta,
@@ -3465,6 +4041,30 @@ class $LocalNotebooksTable extends LocalNotebooks
       context.handle(
         _coverColorMeta,
         coverColor.isAcceptableOrUnknown(data['cover_color']!, _coverColorMeta),
+      );
+    }
+    if (data.containsKey('cover_style')) {
+      context.handle(
+        _coverStyleMeta,
+        coverStyle.isAcceptableOrUnknown(data['cover_style']!, _coverStyleMeta),
+      );
+    }
+    if (data.containsKey('include_in_flashcards')) {
+      context.handle(
+        _includeInFlashcardsMeta,
+        includeInFlashcards.isAcceptableOrUnknown(
+          data['include_in_flashcards']!,
+          _includeInFlashcardsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('structured_doc_markdown')) {
+      context.handle(
+        _structuredDocMarkdownMeta,
+        structuredDocMarkdown.isAcceptableOrUnknown(
+          data['structured_doc_markdown']!,
+          _structuredDocMarkdownMeta,
+        ),
       );
     }
     if (data.containsKey('default_template')) {
@@ -3526,6 +4126,10 @@ class $LocalNotebooksTable extends LocalNotebooks
         DriftSqlType.string,
         data['${effectivePrefix}source_type'],
       )!,
+      folderId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}folder_id'],
+      ),
       folderName: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}folder_name'],
@@ -3533,6 +4137,18 @@ class $LocalNotebooksTable extends LocalNotebooks
       coverColor: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}cover_color'],
+      )!,
+      coverStyle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cover_style'],
+      )!,
+      includeInFlashcards: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}include_in_flashcards'],
+      )!,
+      structuredDocMarkdown: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}structured_doc_markdown'],
       )!,
       defaultTemplate: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -3565,8 +4181,12 @@ class LocalNotebook extends DataClass implements Insertable<LocalNotebook> {
   final String subjectArea;
   final String language;
   final String sourceType;
+  final String? folderId;
   final String folderName;
   final String coverColor;
+  final String coverStyle;
+  final bool includeInFlashcards;
+  final String structuredDocMarkdown;
   final String defaultTemplate;
   final int pageCount;
   final int latestOpSeq;
@@ -3577,8 +4197,12 @@ class LocalNotebook extends DataClass implements Insertable<LocalNotebook> {
     required this.subjectArea,
     required this.language,
     required this.sourceType,
+    this.folderId,
     required this.folderName,
     required this.coverColor,
+    required this.coverStyle,
+    required this.includeInFlashcards,
+    required this.structuredDocMarkdown,
     required this.defaultTemplate,
     required this.pageCount,
     required this.latestOpSeq,
@@ -3592,8 +4216,14 @@ class LocalNotebook extends DataClass implements Insertable<LocalNotebook> {
     map['subject_area'] = Variable<String>(subjectArea);
     map['language'] = Variable<String>(language);
     map['source_type'] = Variable<String>(sourceType);
+    if (!nullToAbsent || folderId != null) {
+      map['folder_id'] = Variable<String>(folderId);
+    }
     map['folder_name'] = Variable<String>(folderName);
     map['cover_color'] = Variable<String>(coverColor);
+    map['cover_style'] = Variable<String>(coverStyle);
+    map['include_in_flashcards'] = Variable<bool>(includeInFlashcards);
+    map['structured_doc_markdown'] = Variable<String>(structuredDocMarkdown);
     map['default_template'] = Variable<String>(defaultTemplate);
     map['page_count'] = Variable<int>(pageCount);
     map['latest_op_seq'] = Variable<int>(latestOpSeq);
@@ -3608,8 +4238,14 @@ class LocalNotebook extends DataClass implements Insertable<LocalNotebook> {
       subjectArea: Value(subjectArea),
       language: Value(language),
       sourceType: Value(sourceType),
+      folderId: folderId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(folderId),
       folderName: Value(folderName),
       coverColor: Value(coverColor),
+      coverStyle: Value(coverStyle),
+      includeInFlashcards: Value(includeInFlashcards),
+      structuredDocMarkdown: Value(structuredDocMarkdown),
       defaultTemplate: Value(defaultTemplate),
       pageCount: Value(pageCount),
       latestOpSeq: Value(latestOpSeq),
@@ -3628,8 +4264,16 @@ class LocalNotebook extends DataClass implements Insertable<LocalNotebook> {
       subjectArea: serializer.fromJson<String>(json['subjectArea']),
       language: serializer.fromJson<String>(json['language']),
       sourceType: serializer.fromJson<String>(json['sourceType']),
+      folderId: serializer.fromJson<String?>(json['folderId']),
       folderName: serializer.fromJson<String>(json['folderName']),
       coverColor: serializer.fromJson<String>(json['coverColor']),
+      coverStyle: serializer.fromJson<String>(json['coverStyle']),
+      includeInFlashcards: serializer.fromJson<bool>(
+        json['includeInFlashcards'],
+      ),
+      structuredDocMarkdown: serializer.fromJson<String>(
+        json['structuredDocMarkdown'],
+      ),
       defaultTemplate: serializer.fromJson<String>(json['defaultTemplate']),
       pageCount: serializer.fromJson<int>(json['pageCount']),
       latestOpSeq: serializer.fromJson<int>(json['latestOpSeq']),
@@ -3645,8 +4289,12 @@ class LocalNotebook extends DataClass implements Insertable<LocalNotebook> {
       'subjectArea': serializer.toJson<String>(subjectArea),
       'language': serializer.toJson<String>(language),
       'sourceType': serializer.toJson<String>(sourceType),
+      'folderId': serializer.toJson<String?>(folderId),
       'folderName': serializer.toJson<String>(folderName),
       'coverColor': serializer.toJson<String>(coverColor),
+      'coverStyle': serializer.toJson<String>(coverStyle),
+      'includeInFlashcards': serializer.toJson<bool>(includeInFlashcards),
+      'structuredDocMarkdown': serializer.toJson<String>(structuredDocMarkdown),
       'defaultTemplate': serializer.toJson<String>(defaultTemplate),
       'pageCount': serializer.toJson<int>(pageCount),
       'latestOpSeq': serializer.toJson<int>(latestOpSeq),
@@ -3660,8 +4308,12 @@ class LocalNotebook extends DataClass implements Insertable<LocalNotebook> {
     String? subjectArea,
     String? language,
     String? sourceType,
+    Value<String?> folderId = const Value.absent(),
     String? folderName,
     String? coverColor,
+    String? coverStyle,
+    bool? includeInFlashcards,
+    String? structuredDocMarkdown,
     String? defaultTemplate,
     int? pageCount,
     int? latestOpSeq,
@@ -3672,8 +4324,12 @@ class LocalNotebook extends DataClass implements Insertable<LocalNotebook> {
     subjectArea: subjectArea ?? this.subjectArea,
     language: language ?? this.language,
     sourceType: sourceType ?? this.sourceType,
+    folderId: folderId.present ? folderId.value : this.folderId,
     folderName: folderName ?? this.folderName,
     coverColor: coverColor ?? this.coverColor,
+    coverStyle: coverStyle ?? this.coverStyle,
+    includeInFlashcards: includeInFlashcards ?? this.includeInFlashcards,
+    structuredDocMarkdown: structuredDocMarkdown ?? this.structuredDocMarkdown,
     defaultTemplate: defaultTemplate ?? this.defaultTemplate,
     pageCount: pageCount ?? this.pageCount,
     latestOpSeq: latestOpSeq ?? this.latestOpSeq,
@@ -3690,12 +4346,22 @@ class LocalNotebook extends DataClass implements Insertable<LocalNotebook> {
       sourceType: data.sourceType.present
           ? data.sourceType.value
           : this.sourceType,
+      folderId: data.folderId.present ? data.folderId.value : this.folderId,
       folderName: data.folderName.present
           ? data.folderName.value
           : this.folderName,
       coverColor: data.coverColor.present
           ? data.coverColor.value
           : this.coverColor,
+      coverStyle: data.coverStyle.present
+          ? data.coverStyle.value
+          : this.coverStyle,
+      includeInFlashcards: data.includeInFlashcards.present
+          ? data.includeInFlashcards.value
+          : this.includeInFlashcards,
+      structuredDocMarkdown: data.structuredDocMarkdown.present
+          ? data.structuredDocMarkdown.value
+          : this.structuredDocMarkdown,
       defaultTemplate: data.defaultTemplate.present
           ? data.defaultTemplate.value
           : this.defaultTemplate,
@@ -3715,8 +4381,12 @@ class LocalNotebook extends DataClass implements Insertable<LocalNotebook> {
           ..write('subjectArea: $subjectArea, ')
           ..write('language: $language, ')
           ..write('sourceType: $sourceType, ')
+          ..write('folderId: $folderId, ')
           ..write('folderName: $folderName, ')
           ..write('coverColor: $coverColor, ')
+          ..write('coverStyle: $coverStyle, ')
+          ..write('includeInFlashcards: $includeInFlashcards, ')
+          ..write('structuredDocMarkdown: $structuredDocMarkdown, ')
           ..write('defaultTemplate: $defaultTemplate, ')
           ..write('pageCount: $pageCount, ')
           ..write('latestOpSeq: $latestOpSeq, ')
@@ -3732,8 +4402,12 @@ class LocalNotebook extends DataClass implements Insertable<LocalNotebook> {
     subjectArea,
     language,
     sourceType,
+    folderId,
     folderName,
     coverColor,
+    coverStyle,
+    includeInFlashcards,
+    structuredDocMarkdown,
     defaultTemplate,
     pageCount,
     latestOpSeq,
@@ -3748,8 +4422,12 @@ class LocalNotebook extends DataClass implements Insertable<LocalNotebook> {
           other.subjectArea == this.subjectArea &&
           other.language == this.language &&
           other.sourceType == this.sourceType &&
+          other.folderId == this.folderId &&
           other.folderName == this.folderName &&
           other.coverColor == this.coverColor &&
+          other.coverStyle == this.coverStyle &&
+          other.includeInFlashcards == this.includeInFlashcards &&
+          other.structuredDocMarkdown == this.structuredDocMarkdown &&
           other.defaultTemplate == this.defaultTemplate &&
           other.pageCount == this.pageCount &&
           other.latestOpSeq == this.latestOpSeq &&
@@ -3762,8 +4440,12 @@ class LocalNotebooksCompanion extends UpdateCompanion<LocalNotebook> {
   final Value<String> subjectArea;
   final Value<String> language;
   final Value<String> sourceType;
+  final Value<String?> folderId;
   final Value<String> folderName;
   final Value<String> coverColor;
+  final Value<String> coverStyle;
+  final Value<bool> includeInFlashcards;
+  final Value<String> structuredDocMarkdown;
   final Value<String> defaultTemplate;
   final Value<int> pageCount;
   final Value<int> latestOpSeq;
@@ -3775,8 +4457,12 @@ class LocalNotebooksCompanion extends UpdateCompanion<LocalNotebook> {
     this.subjectArea = const Value.absent(),
     this.language = const Value.absent(),
     this.sourceType = const Value.absent(),
+    this.folderId = const Value.absent(),
     this.folderName = const Value.absent(),
     this.coverColor = const Value.absent(),
+    this.coverStyle = const Value.absent(),
+    this.includeInFlashcards = const Value.absent(),
+    this.structuredDocMarkdown = const Value.absent(),
     this.defaultTemplate = const Value.absent(),
     this.pageCount = const Value.absent(),
     this.latestOpSeq = const Value.absent(),
@@ -3789,8 +4475,12 @@ class LocalNotebooksCompanion extends UpdateCompanion<LocalNotebook> {
     required String subjectArea,
     this.language = const Value.absent(),
     this.sourceType = const Value.absent(),
+    this.folderId = const Value.absent(),
     this.folderName = const Value.absent(),
     this.coverColor = const Value.absent(),
+    this.coverStyle = const Value.absent(),
+    this.includeInFlashcards = const Value.absent(),
+    this.structuredDocMarkdown = const Value.absent(),
     this.defaultTemplate = const Value.absent(),
     this.pageCount = const Value.absent(),
     this.latestOpSeq = const Value.absent(),
@@ -3805,8 +4495,12 @@ class LocalNotebooksCompanion extends UpdateCompanion<LocalNotebook> {
     Expression<String>? subjectArea,
     Expression<String>? language,
     Expression<String>? sourceType,
+    Expression<String>? folderId,
     Expression<String>? folderName,
     Expression<String>? coverColor,
+    Expression<String>? coverStyle,
+    Expression<bool>? includeInFlashcards,
+    Expression<String>? structuredDocMarkdown,
     Expression<String>? defaultTemplate,
     Expression<int>? pageCount,
     Expression<int>? latestOpSeq,
@@ -3819,8 +4513,14 @@ class LocalNotebooksCompanion extends UpdateCompanion<LocalNotebook> {
       if (subjectArea != null) 'subject_area': subjectArea,
       if (language != null) 'language': language,
       if (sourceType != null) 'source_type': sourceType,
+      if (folderId != null) 'folder_id': folderId,
       if (folderName != null) 'folder_name': folderName,
       if (coverColor != null) 'cover_color': coverColor,
+      if (coverStyle != null) 'cover_style': coverStyle,
+      if (includeInFlashcards != null)
+        'include_in_flashcards': includeInFlashcards,
+      if (structuredDocMarkdown != null)
+        'structured_doc_markdown': structuredDocMarkdown,
       if (defaultTemplate != null) 'default_template': defaultTemplate,
       if (pageCount != null) 'page_count': pageCount,
       if (latestOpSeq != null) 'latest_op_seq': latestOpSeq,
@@ -3835,8 +4535,12 @@ class LocalNotebooksCompanion extends UpdateCompanion<LocalNotebook> {
     Value<String>? subjectArea,
     Value<String>? language,
     Value<String>? sourceType,
+    Value<String?>? folderId,
     Value<String>? folderName,
     Value<String>? coverColor,
+    Value<String>? coverStyle,
+    Value<bool>? includeInFlashcards,
+    Value<String>? structuredDocMarkdown,
     Value<String>? defaultTemplate,
     Value<int>? pageCount,
     Value<int>? latestOpSeq,
@@ -3849,8 +4553,13 @@ class LocalNotebooksCompanion extends UpdateCompanion<LocalNotebook> {
       subjectArea: subjectArea ?? this.subjectArea,
       language: language ?? this.language,
       sourceType: sourceType ?? this.sourceType,
+      folderId: folderId ?? this.folderId,
       folderName: folderName ?? this.folderName,
       coverColor: coverColor ?? this.coverColor,
+      coverStyle: coverStyle ?? this.coverStyle,
+      includeInFlashcards: includeInFlashcards ?? this.includeInFlashcards,
+      structuredDocMarkdown:
+          structuredDocMarkdown ?? this.structuredDocMarkdown,
       defaultTemplate: defaultTemplate ?? this.defaultTemplate,
       pageCount: pageCount ?? this.pageCount,
       latestOpSeq: latestOpSeq ?? this.latestOpSeq,
@@ -3877,11 +4586,25 @@ class LocalNotebooksCompanion extends UpdateCompanion<LocalNotebook> {
     if (sourceType.present) {
       map['source_type'] = Variable<String>(sourceType.value);
     }
+    if (folderId.present) {
+      map['folder_id'] = Variable<String>(folderId.value);
+    }
     if (folderName.present) {
       map['folder_name'] = Variable<String>(folderName.value);
     }
     if (coverColor.present) {
       map['cover_color'] = Variable<String>(coverColor.value);
+    }
+    if (coverStyle.present) {
+      map['cover_style'] = Variable<String>(coverStyle.value);
+    }
+    if (includeInFlashcards.present) {
+      map['include_in_flashcards'] = Variable<bool>(includeInFlashcards.value);
+    }
+    if (structuredDocMarkdown.present) {
+      map['structured_doc_markdown'] = Variable<String>(
+        structuredDocMarkdown.value,
+      );
     }
     if (defaultTemplate.present) {
       map['default_template'] = Variable<String>(defaultTemplate.value);
@@ -3909,8 +4632,12 @@ class LocalNotebooksCompanion extends UpdateCompanion<LocalNotebook> {
           ..write('subjectArea: $subjectArea, ')
           ..write('language: $language, ')
           ..write('sourceType: $sourceType, ')
+          ..write('folderId: $folderId, ')
           ..write('folderName: $folderName, ')
           ..write('coverColor: $coverColor, ')
+          ..write('coverStyle: $coverStyle, ')
+          ..write('includeInFlashcards: $includeInFlashcards, ')
+          ..write('structuredDocMarkdown: $structuredDocMarkdown, ')
           ..write('defaultTemplate: $defaultTemplate, ')
           ..write('pageCount: $pageCount, ')
           ..write('latestOpSeq: $latestOpSeq, ')
@@ -4054,6 +4781,18 @@ class $LocalNotebookPagesTable extends LocalNotebookPages
     requiredDuringInsert: false,
     defaultValue: const Constant(''),
   );
+  static const VerificationMeta _structuredDocMarkdownMeta =
+      const VerificationMeta('structuredDocMarkdown');
+  @override
+  late final GeneratedColumn<String> structuredDocMarkdown =
+      GeneratedColumn<String>(
+        'structured_doc_markdown',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant(''),
+      );
   static const VerificationMeta _strokesJsonMeta = const VerificationMeta(
     'strokesJson',
   );
@@ -4103,6 +4842,7 @@ class $LocalNotebookPagesTable extends LocalNotebookPages
     audioAssetPath,
     audioDurationMs,
     ocrMarkdown,
+    structuredDocMarkdown,
     strokesJson,
     objectsJson,
     updatedAt,
@@ -4209,6 +4949,15 @@ class $LocalNotebookPagesTable extends LocalNotebookPages
         ),
       );
     }
+    if (data.containsKey('structured_doc_markdown')) {
+      context.handle(
+        _structuredDocMarkdownMeta,
+        structuredDocMarkdown.isAcceptableOrUnknown(
+          data['structured_doc_markdown']!,
+          _structuredDocMarkdownMeta,
+        ),
+      );
+    }
     if (data.containsKey('strokes_json')) {
       context.handle(
         _strokesJsonMeta,
@@ -4286,6 +5035,10 @@ class $LocalNotebookPagesTable extends LocalNotebookPages
         DriftSqlType.string,
         data['${effectivePrefix}ocr_markdown'],
       )!,
+      structuredDocMarkdown: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}structured_doc_markdown'],
+      )!,
       strokesJson: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}strokes_json'],
@@ -4320,6 +5073,7 @@ class LocalNotebookPage extends DataClass
   final String? audioAssetPath;
   final int audioDurationMs;
   final String ocrMarkdown;
+  final String structuredDocMarkdown;
   final String strokesJson;
   final String objectsJson;
   final String updatedAt;
@@ -4335,6 +5089,7 @@ class LocalNotebookPage extends DataClass
     this.audioAssetPath,
     required this.audioDurationMs,
     required this.ocrMarkdown,
+    required this.structuredDocMarkdown,
     required this.strokesJson,
     required this.objectsJson,
     required this.updatedAt,
@@ -4359,6 +5114,7 @@ class LocalNotebookPage extends DataClass
     }
     map['audio_duration_ms'] = Variable<int>(audioDurationMs);
     map['ocr_markdown'] = Variable<String>(ocrMarkdown);
+    map['structured_doc_markdown'] = Variable<String>(structuredDocMarkdown);
     map['strokes_json'] = Variable<String>(strokesJson);
     map['objects_json'] = Variable<String>(objectsJson);
     map['updated_at'] = Variable<String>(updatedAt);
@@ -4384,6 +5140,7 @@ class LocalNotebookPage extends DataClass
           : Value(audioAssetPath),
       audioDurationMs: Value(audioDurationMs),
       ocrMarkdown: Value(ocrMarkdown),
+      structuredDocMarkdown: Value(structuredDocMarkdown),
       strokesJson: Value(strokesJson),
       objectsJson: Value(objectsJson),
       updatedAt: Value(updatedAt),
@@ -4407,6 +5164,9 @@ class LocalNotebookPage extends DataClass
       audioAssetPath: serializer.fromJson<String?>(json['audioAssetPath']),
       audioDurationMs: serializer.fromJson<int>(json['audioDurationMs']),
       ocrMarkdown: serializer.fromJson<String>(json['ocrMarkdown']),
+      structuredDocMarkdown: serializer.fromJson<String>(
+        json['structuredDocMarkdown'],
+      ),
       strokesJson: serializer.fromJson<String>(json['strokesJson']),
       objectsJson: serializer.fromJson<String>(json['objectsJson']),
       updatedAt: serializer.fromJson<String>(json['updatedAt']),
@@ -4427,6 +5187,7 @@ class LocalNotebookPage extends DataClass
       'audioAssetPath': serializer.toJson<String?>(audioAssetPath),
       'audioDurationMs': serializer.toJson<int>(audioDurationMs),
       'ocrMarkdown': serializer.toJson<String>(ocrMarkdown),
+      'structuredDocMarkdown': serializer.toJson<String>(structuredDocMarkdown),
       'strokesJson': serializer.toJson<String>(strokesJson),
       'objectsJson': serializer.toJson<String>(objectsJson),
       'updatedAt': serializer.toJson<String>(updatedAt),
@@ -4445,6 +5206,7 @@ class LocalNotebookPage extends DataClass
     Value<String?> audioAssetPath = const Value.absent(),
     int? audioDurationMs,
     String? ocrMarkdown,
+    String? structuredDocMarkdown,
     String? strokesJson,
     String? objectsJson,
     String? updatedAt,
@@ -4462,6 +5224,7 @@ class LocalNotebookPage extends DataClass
         : this.audioAssetPath,
     audioDurationMs: audioDurationMs ?? this.audioDurationMs,
     ocrMarkdown: ocrMarkdown ?? this.ocrMarkdown,
+    structuredDocMarkdown: structuredDocMarkdown ?? this.structuredDocMarkdown,
     strokesJson: strokesJson ?? this.strokesJson,
     objectsJson: objectsJson ?? this.objectsJson,
     updatedAt: updatedAt ?? this.updatedAt,
@@ -4495,6 +5258,9 @@ class LocalNotebookPage extends DataClass
       ocrMarkdown: data.ocrMarkdown.present
           ? data.ocrMarkdown.value
           : this.ocrMarkdown,
+      structuredDocMarkdown: data.structuredDocMarkdown.present
+          ? data.structuredDocMarkdown.value
+          : this.structuredDocMarkdown,
       strokesJson: data.strokesJson.present
           ? data.strokesJson.value
           : this.strokesJson,
@@ -4519,6 +5285,7 @@ class LocalNotebookPage extends DataClass
           ..write('audioAssetPath: $audioAssetPath, ')
           ..write('audioDurationMs: $audioDurationMs, ')
           ..write('ocrMarkdown: $ocrMarkdown, ')
+          ..write('structuredDocMarkdown: $structuredDocMarkdown, ')
           ..write('strokesJson: $strokesJson, ')
           ..write('objectsJson: $objectsJson, ')
           ..write('updatedAt: $updatedAt')
@@ -4539,6 +5306,7 @@ class LocalNotebookPage extends DataClass
     audioAssetPath,
     audioDurationMs,
     ocrMarkdown,
+    structuredDocMarkdown,
     strokesJson,
     objectsJson,
     updatedAt,
@@ -4558,6 +5326,7 @@ class LocalNotebookPage extends DataClass
           other.audioAssetPath == this.audioAssetPath &&
           other.audioDurationMs == this.audioDurationMs &&
           other.ocrMarkdown == this.ocrMarkdown &&
+          other.structuredDocMarkdown == this.structuredDocMarkdown &&
           other.strokesJson == this.strokesJson &&
           other.objectsJson == this.objectsJson &&
           other.updatedAt == this.updatedAt);
@@ -4575,6 +5344,7 @@ class LocalNotebookPagesCompanion extends UpdateCompanion<LocalNotebookPage> {
   final Value<String?> audioAssetPath;
   final Value<int> audioDurationMs;
   final Value<String> ocrMarkdown;
+  final Value<String> structuredDocMarkdown;
   final Value<String> strokesJson;
   final Value<String> objectsJson;
   final Value<String> updatedAt;
@@ -4591,6 +5361,7 @@ class LocalNotebookPagesCompanion extends UpdateCompanion<LocalNotebookPage> {
     this.audioAssetPath = const Value.absent(),
     this.audioDurationMs = const Value.absent(),
     this.ocrMarkdown = const Value.absent(),
+    this.structuredDocMarkdown = const Value.absent(),
     this.strokesJson = const Value.absent(),
     this.objectsJson = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -4608,6 +5379,7 @@ class LocalNotebookPagesCompanion extends UpdateCompanion<LocalNotebookPage> {
     this.audioAssetPath = const Value.absent(),
     this.audioDurationMs = const Value.absent(),
     this.ocrMarkdown = const Value.absent(),
+    this.structuredDocMarkdown = const Value.absent(),
     this.strokesJson = const Value.absent(),
     this.objectsJson = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -4627,6 +5399,7 @@ class LocalNotebookPagesCompanion extends UpdateCompanion<LocalNotebookPage> {
     Expression<String>? audioAssetPath,
     Expression<int>? audioDurationMs,
     Expression<String>? ocrMarkdown,
+    Expression<String>? structuredDocMarkdown,
     Expression<String>? strokesJson,
     Expression<String>? objectsJson,
     Expression<String>? updatedAt,
@@ -4644,6 +5417,8 @@ class LocalNotebookPagesCompanion extends UpdateCompanion<LocalNotebookPage> {
       if (audioAssetPath != null) 'audio_asset_path': audioAssetPath,
       if (audioDurationMs != null) 'audio_duration_ms': audioDurationMs,
       if (ocrMarkdown != null) 'ocr_markdown': ocrMarkdown,
+      if (structuredDocMarkdown != null)
+        'structured_doc_markdown': structuredDocMarkdown,
       if (strokesJson != null) 'strokes_json': strokesJson,
       if (objectsJson != null) 'objects_json': objectsJson,
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -4663,6 +5438,7 @@ class LocalNotebookPagesCompanion extends UpdateCompanion<LocalNotebookPage> {
     Value<String?>? audioAssetPath,
     Value<int>? audioDurationMs,
     Value<String>? ocrMarkdown,
+    Value<String>? structuredDocMarkdown,
     Value<String>? strokesJson,
     Value<String>? objectsJson,
     Value<String>? updatedAt,
@@ -4680,6 +5456,8 @@ class LocalNotebookPagesCompanion extends UpdateCompanion<LocalNotebookPage> {
       audioAssetPath: audioAssetPath ?? this.audioAssetPath,
       audioDurationMs: audioDurationMs ?? this.audioDurationMs,
       ocrMarkdown: ocrMarkdown ?? this.ocrMarkdown,
+      structuredDocMarkdown:
+          structuredDocMarkdown ?? this.structuredDocMarkdown,
       strokesJson: strokesJson ?? this.strokesJson,
       objectsJson: objectsJson ?? this.objectsJson,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -4723,6 +5501,11 @@ class LocalNotebookPagesCompanion extends UpdateCompanion<LocalNotebookPage> {
     if (ocrMarkdown.present) {
       map['ocr_markdown'] = Variable<String>(ocrMarkdown.value);
     }
+    if (structuredDocMarkdown.present) {
+      map['structured_doc_markdown'] = Variable<String>(
+        structuredDocMarkdown.value,
+      );
+    }
     if (strokesJson.present) {
       map['strokes_json'] = Variable<String>(strokesJson.value);
     }
@@ -4752,6 +5535,7 @@ class LocalNotebookPagesCompanion extends UpdateCompanion<LocalNotebookPage> {
           ..write('audioAssetPath: $audioAssetPath, ')
           ..write('audioDurationMs: $audioDurationMs, ')
           ..write('ocrMarkdown: $ocrMarkdown, ')
+          ..write('structuredDocMarkdown: $structuredDocMarkdown, ')
           ..write('strokesJson: $strokesJson, ')
           ..write('objectsJson: $objectsJson, ')
           ..write('updatedAt: $updatedAt, ')
@@ -5238,6 +6022,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $PendingSyncQueueTable pendingSyncQueue = $PendingSyncQueueTable(
     this,
   );
+  late final $LocalNotebookFoldersTable localNotebookFolders =
+      $LocalNotebookFoldersTable(this);
   late final $LocalNotebooksTable localNotebooks = $LocalNotebooksTable(this);
   late final $LocalNotebookPagesTable localNotebookPages =
       $LocalNotebookPagesTable(this);
@@ -5253,6 +6039,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     cachedFsrsStates,
     cachedReviewLogs,
     pendingSyncQueue,
+    localNotebookFolders,
     localNotebooks,
     localNotebookPages,
     pendingNotebookOps,
@@ -6859,6 +7646,285 @@ typedef $$PendingSyncQueueTableProcessedTableManager =
       PendingSyncQueueData,
       PrefetchHooks Function()
     >;
+typedef $$LocalNotebookFoldersTableCreateCompanionBuilder =
+    LocalNotebookFoldersCompanion Function({
+      required String id,
+      required String name,
+      Value<String> subjectArea,
+      Value<String> coverColor,
+      Value<bool> includeInFlashcards,
+      Value<int> sortOrder,
+      Value<String> createdAt,
+      Value<String> updatedAt,
+      Value<int> rowid,
+    });
+typedef $$LocalNotebookFoldersTableUpdateCompanionBuilder =
+    LocalNotebookFoldersCompanion Function({
+      Value<String> id,
+      Value<String> name,
+      Value<String> subjectArea,
+      Value<String> coverColor,
+      Value<bool> includeInFlashcards,
+      Value<int> sortOrder,
+      Value<String> createdAt,
+      Value<String> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$LocalNotebookFoldersTableFilterComposer
+    extends Composer<_$AppDatabase, $LocalNotebookFoldersTable> {
+  $$LocalNotebookFoldersTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get subjectArea => $composableBuilder(
+    column: $table.subjectArea,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get coverColor => $composableBuilder(
+    column: $table.coverColor,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get includeInFlashcards => $composableBuilder(
+    column: $table.includeInFlashcards,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sortOrder => $composableBuilder(
+    column: $table.sortOrder,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$LocalNotebookFoldersTableOrderingComposer
+    extends Composer<_$AppDatabase, $LocalNotebookFoldersTable> {
+  $$LocalNotebookFoldersTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get subjectArea => $composableBuilder(
+    column: $table.subjectArea,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get coverColor => $composableBuilder(
+    column: $table.coverColor,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get includeInFlashcards => $composableBuilder(
+    column: $table.includeInFlashcards,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sortOrder => $composableBuilder(
+    column: $table.sortOrder,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$LocalNotebookFoldersTableAnnotationComposer
+    extends Composer<_$AppDatabase, $LocalNotebookFoldersTable> {
+  $$LocalNotebookFoldersTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get subjectArea => $composableBuilder(
+    column: $table.subjectArea,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get coverColor => $composableBuilder(
+    column: $table.coverColor,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get includeInFlashcards => $composableBuilder(
+    column: $table.includeInFlashcards,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get sortOrder =>
+      $composableBuilder(column: $table.sortOrder, builder: (column) => column);
+
+  GeneratedColumn<String> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<String> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$LocalNotebookFoldersTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $LocalNotebookFoldersTable,
+          LocalNotebookFolder,
+          $$LocalNotebookFoldersTableFilterComposer,
+          $$LocalNotebookFoldersTableOrderingComposer,
+          $$LocalNotebookFoldersTableAnnotationComposer,
+          $$LocalNotebookFoldersTableCreateCompanionBuilder,
+          $$LocalNotebookFoldersTableUpdateCompanionBuilder,
+          (
+            LocalNotebookFolder,
+            BaseReferences<
+              _$AppDatabase,
+              $LocalNotebookFoldersTable,
+              LocalNotebookFolder
+            >,
+          ),
+          LocalNotebookFolder,
+          PrefetchHooks Function()
+        > {
+  $$LocalNotebookFoldersTableTableManager(
+    _$AppDatabase db,
+    $LocalNotebookFoldersTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$LocalNotebookFoldersTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$LocalNotebookFoldersTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$LocalNotebookFoldersTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> subjectArea = const Value.absent(),
+                Value<String> coverColor = const Value.absent(),
+                Value<bool> includeInFlashcards = const Value.absent(),
+                Value<int> sortOrder = const Value.absent(),
+                Value<String> createdAt = const Value.absent(),
+                Value<String> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => LocalNotebookFoldersCompanion(
+                id: id,
+                name: name,
+                subjectArea: subjectArea,
+                coverColor: coverColor,
+                includeInFlashcards: includeInFlashcards,
+                sortOrder: sortOrder,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String name,
+                Value<String> subjectArea = const Value.absent(),
+                Value<String> coverColor = const Value.absent(),
+                Value<bool> includeInFlashcards = const Value.absent(),
+                Value<int> sortOrder = const Value.absent(),
+                Value<String> createdAt = const Value.absent(),
+                Value<String> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => LocalNotebookFoldersCompanion.insert(
+                id: id,
+                name: name,
+                subjectArea: subjectArea,
+                coverColor: coverColor,
+                includeInFlashcards: includeInFlashcards,
+                sortOrder: sortOrder,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$LocalNotebookFoldersTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $LocalNotebookFoldersTable,
+      LocalNotebookFolder,
+      $$LocalNotebookFoldersTableFilterComposer,
+      $$LocalNotebookFoldersTableOrderingComposer,
+      $$LocalNotebookFoldersTableAnnotationComposer,
+      $$LocalNotebookFoldersTableCreateCompanionBuilder,
+      $$LocalNotebookFoldersTableUpdateCompanionBuilder,
+      (
+        LocalNotebookFolder,
+        BaseReferences<
+          _$AppDatabase,
+          $LocalNotebookFoldersTable,
+          LocalNotebookFolder
+        >,
+      ),
+      LocalNotebookFolder,
+      PrefetchHooks Function()
+    >;
 typedef $$LocalNotebooksTableCreateCompanionBuilder =
     LocalNotebooksCompanion Function({
       required String id,
@@ -6866,8 +7932,12 @@ typedef $$LocalNotebooksTableCreateCompanionBuilder =
       required String subjectArea,
       Value<String> language,
       Value<String> sourceType,
+      Value<String?> folderId,
       Value<String> folderName,
       Value<String> coverColor,
+      Value<String> coverStyle,
+      Value<bool> includeInFlashcards,
+      Value<String> structuredDocMarkdown,
       Value<String> defaultTemplate,
       Value<int> pageCount,
       Value<int> latestOpSeq,
@@ -6881,8 +7951,12 @@ typedef $$LocalNotebooksTableUpdateCompanionBuilder =
       Value<String> subjectArea,
       Value<String> language,
       Value<String> sourceType,
+      Value<String?> folderId,
       Value<String> folderName,
       Value<String> coverColor,
+      Value<String> coverStyle,
+      Value<bool> includeInFlashcards,
+      Value<String> structuredDocMarkdown,
       Value<String> defaultTemplate,
       Value<int> pageCount,
       Value<int> latestOpSeq,
@@ -6924,6 +7998,11 @@ class $$LocalNotebooksTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get folderId => $composableBuilder(
+    column: $table.folderId,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get folderName => $composableBuilder(
     column: $table.folderName,
     builder: (column) => ColumnFilters(column),
@@ -6931,6 +8010,21 @@ class $$LocalNotebooksTableFilterComposer
 
   ColumnFilters<String> get coverColor => $composableBuilder(
     column: $table.coverColor,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get coverStyle => $composableBuilder(
+    column: $table.coverStyle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get includeInFlashcards => $composableBuilder(
+    column: $table.includeInFlashcards,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get structuredDocMarkdown => $composableBuilder(
+    column: $table.structuredDocMarkdown,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6989,6 +8083,11 @@ class $$LocalNotebooksTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get folderId => $composableBuilder(
+    column: $table.folderId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get folderName => $composableBuilder(
     column: $table.folderName,
     builder: (column) => ColumnOrderings(column),
@@ -6996,6 +8095,21 @@ class $$LocalNotebooksTableOrderingComposer
 
   ColumnOrderings<String> get coverColor => $composableBuilder(
     column: $table.coverColor,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get coverStyle => $composableBuilder(
+    column: $table.coverStyle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get includeInFlashcards => $composableBuilder(
+    column: $table.includeInFlashcards,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get structuredDocMarkdown => $composableBuilder(
+    column: $table.structuredDocMarkdown,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -7048,6 +8162,9 @@ class $$LocalNotebooksTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get folderId =>
+      $composableBuilder(column: $table.folderId, builder: (column) => column);
+
   GeneratedColumn<String> get folderName => $composableBuilder(
     column: $table.folderName,
     builder: (column) => column,
@@ -7055,6 +8172,21 @@ class $$LocalNotebooksTableAnnotationComposer
 
   GeneratedColumn<String> get coverColor => $composableBuilder(
     column: $table.coverColor,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get coverStyle => $composableBuilder(
+    column: $table.coverStyle,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get includeInFlashcards => $composableBuilder(
+    column: $table.includeInFlashcards,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get structuredDocMarkdown => $composableBuilder(
+    column: $table.structuredDocMarkdown,
     builder: (column) => column,
   );
 
@@ -7113,8 +8245,12 @@ class $$LocalNotebooksTableTableManager
                 Value<String> subjectArea = const Value.absent(),
                 Value<String> language = const Value.absent(),
                 Value<String> sourceType = const Value.absent(),
+                Value<String?> folderId = const Value.absent(),
                 Value<String> folderName = const Value.absent(),
                 Value<String> coverColor = const Value.absent(),
+                Value<String> coverStyle = const Value.absent(),
+                Value<bool> includeInFlashcards = const Value.absent(),
+                Value<String> structuredDocMarkdown = const Value.absent(),
                 Value<String> defaultTemplate = const Value.absent(),
                 Value<int> pageCount = const Value.absent(),
                 Value<int> latestOpSeq = const Value.absent(),
@@ -7126,8 +8262,12 @@ class $$LocalNotebooksTableTableManager
                 subjectArea: subjectArea,
                 language: language,
                 sourceType: sourceType,
+                folderId: folderId,
                 folderName: folderName,
                 coverColor: coverColor,
+                coverStyle: coverStyle,
+                includeInFlashcards: includeInFlashcards,
+                structuredDocMarkdown: structuredDocMarkdown,
                 defaultTemplate: defaultTemplate,
                 pageCount: pageCount,
                 latestOpSeq: latestOpSeq,
@@ -7141,8 +8281,12 @@ class $$LocalNotebooksTableTableManager
                 required String subjectArea,
                 Value<String> language = const Value.absent(),
                 Value<String> sourceType = const Value.absent(),
+                Value<String?> folderId = const Value.absent(),
                 Value<String> folderName = const Value.absent(),
                 Value<String> coverColor = const Value.absent(),
+                Value<String> coverStyle = const Value.absent(),
+                Value<bool> includeInFlashcards = const Value.absent(),
+                Value<String> structuredDocMarkdown = const Value.absent(),
                 Value<String> defaultTemplate = const Value.absent(),
                 Value<int> pageCount = const Value.absent(),
                 Value<int> latestOpSeq = const Value.absent(),
@@ -7154,8 +8298,12 @@ class $$LocalNotebooksTableTableManager
                 subjectArea: subjectArea,
                 language: language,
                 sourceType: sourceType,
+                folderId: folderId,
                 folderName: folderName,
                 coverColor: coverColor,
+                coverStyle: coverStyle,
+                includeInFlashcards: includeInFlashcards,
+                structuredDocMarkdown: structuredDocMarkdown,
                 defaultTemplate: defaultTemplate,
                 pageCount: pageCount,
                 latestOpSeq: latestOpSeq,
@@ -7200,6 +8348,7 @@ typedef $$LocalNotebookPagesTableCreateCompanionBuilder =
       Value<String?> audioAssetPath,
       Value<int> audioDurationMs,
       Value<String> ocrMarkdown,
+      Value<String> structuredDocMarkdown,
       Value<String> strokesJson,
       Value<String> objectsJson,
       Value<String> updatedAt,
@@ -7218,6 +8367,7 @@ typedef $$LocalNotebookPagesTableUpdateCompanionBuilder =
       Value<String?> audioAssetPath,
       Value<int> audioDurationMs,
       Value<String> ocrMarkdown,
+      Value<String> structuredDocMarkdown,
       Value<String> strokesJson,
       Value<String> objectsJson,
       Value<String> updatedAt,
@@ -7285,6 +8435,11 @@ class $$LocalNotebookPagesTableFilterComposer
 
   ColumnFilters<String> get ocrMarkdown => $composableBuilder(
     column: $table.ocrMarkdown,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get structuredDocMarkdown => $composableBuilder(
+    column: $table.structuredDocMarkdown,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7368,6 +8523,11 @@ class $$LocalNotebookPagesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get structuredDocMarkdown => $composableBuilder(
+    column: $table.structuredDocMarkdown,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get strokesJson => $composableBuilder(
     column: $table.strokesJson,
     builder: (column) => ColumnOrderings(column),
@@ -7442,6 +8602,11 @@ class $$LocalNotebookPagesTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get structuredDocMarkdown => $composableBuilder(
+    column: $table.structuredDocMarkdown,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get strokesJson => $composableBuilder(
     column: $table.strokesJson,
     builder: (column) => column,
@@ -7507,6 +8672,7 @@ class $$LocalNotebookPagesTableTableManager
                 Value<String?> audioAssetPath = const Value.absent(),
                 Value<int> audioDurationMs = const Value.absent(),
                 Value<String> ocrMarkdown = const Value.absent(),
+                Value<String> structuredDocMarkdown = const Value.absent(),
                 Value<String> strokesJson = const Value.absent(),
                 Value<String> objectsJson = const Value.absent(),
                 Value<String> updatedAt = const Value.absent(),
@@ -7523,6 +8689,7 @@ class $$LocalNotebookPagesTableTableManager
                 audioAssetPath: audioAssetPath,
                 audioDurationMs: audioDurationMs,
                 ocrMarkdown: ocrMarkdown,
+                structuredDocMarkdown: structuredDocMarkdown,
                 strokesJson: strokesJson,
                 objectsJson: objectsJson,
                 updatedAt: updatedAt,
@@ -7541,6 +8708,7 @@ class $$LocalNotebookPagesTableTableManager
                 Value<String?> audioAssetPath = const Value.absent(),
                 Value<int> audioDurationMs = const Value.absent(),
                 Value<String> ocrMarkdown = const Value.absent(),
+                Value<String> structuredDocMarkdown = const Value.absent(),
                 Value<String> strokesJson = const Value.absent(),
                 Value<String> objectsJson = const Value.absent(),
                 Value<String> updatedAt = const Value.absent(),
@@ -7557,6 +8725,7 @@ class $$LocalNotebookPagesTableTableManager
                 audioAssetPath: audioAssetPath,
                 audioDurationMs: audioDurationMs,
                 ocrMarkdown: ocrMarkdown,
+                structuredDocMarkdown: structuredDocMarkdown,
                 strokesJson: strokesJson,
                 objectsJson: objectsJson,
                 updatedAt: updatedAt,
@@ -7856,6 +9025,8 @@ class $AppDatabaseManager {
       $$CachedReviewLogsTableTableManager(_db, _db.cachedReviewLogs);
   $$PendingSyncQueueTableTableManager get pendingSyncQueue =>
       $$PendingSyncQueueTableTableManager(_db, _db.pendingSyncQueue);
+  $$LocalNotebookFoldersTableTableManager get localNotebookFolders =>
+      $$LocalNotebookFoldersTableTableManager(_db, _db.localNotebookFolders);
   $$LocalNotebooksTableTableManager get localNotebooks =>
       $$LocalNotebooksTableTableManager(_db, _db.localNotebooks);
   $$LocalNotebookPagesTableTableManager get localNotebookPages =>

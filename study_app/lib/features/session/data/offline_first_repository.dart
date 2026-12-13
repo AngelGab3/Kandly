@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/ai/direct_gemini_client.dart';
 import '../../../core/storage/app_database.dart';
 import '../../../core/storage/graphic_cache_store.dart';
 import '../../../core/storage/legacy_cache_migrator.dart';
@@ -23,6 +25,7 @@ class OfflineFirstBackendRepository implements BackendRepository {
     required TokenStore tokenStore,
     required LocalMirrorClient localClient,
     required SupabaseCloudClient supabaseClient,
+    DirectGeminiClient? directGeminiClient,
     required BackendConfig initialConfig,
     void Function(BackendConfig)? onConfigChanged,
   }) : _db = db,
@@ -31,6 +34,7 @@ class OfflineFirstBackendRepository implements BackendRepository {
        _tokenStore = tokenStore,
        _localClient = localClient,
        _supabaseClient = supabaseClient,
+       _directGemini = directGeminiClient ?? DirectGeminiClient(),
        _config = initialConfig,
        _onConfigChanged = onConfigChanged;
 
@@ -40,6 +44,7 @@ class OfflineFirstBackendRepository implements BackendRepository {
   final TokenStore _tokenStore;
   final LocalMirrorClient _localClient;
   final SupabaseCloudClient _supabaseClient;
+  final DirectGeminiClient _directGemini;
   final void Function(BackendConfig)? _onConfigChanged;
 
   BackendConfig _config;
@@ -57,11 +62,14 @@ class OfflineFirstBackendRepository implements BackendRepository {
         expiresAtMs: newConfig.supabaseTokenExpiresAtMs,
       ),
     );
-    // Do not persist sensitive bearer tokens into plaintext SharedPreferences
+    await _tokenStore.writeGeminiApiKey(newConfig.geminiApiKey);
+    await _tokenStore.writeGeminiModel(newConfig.geminiModel);
+    // Do not persist sensitive bearer tokens or API keys into plaintext SharedPreferences
     final sanitized = newConfig.copyWith(
       supabaseAccessToken: '',
       supabaseRefreshToken: '',
       supabaseTokenExpiresAtMs: 0,
+      geminiApiKey: '',
     );
     await _prefs.setString(
       LegacyCacheMigrator.kBackendConfigKeyV2,
@@ -84,6 +92,12 @@ class OfflineFirstBackendRepository implements BackendRepository {
 
   @override
   Future<bool> checkHealth() async {
+    if (_config.mode == BackendMode.directGemini) {
+      return _directGemini.testApiKey(
+        apiKey: _config.geminiApiKey,
+        model: _config.geminiModel,
+      );
+    }
     if (_config.mode == BackendMode.localMac) {
       return _localClient.checkHealth(_config);
     }
@@ -93,6 +107,9 @@ class OfflineFirstBackendRepository implements BackendRepository {
 
   @override
   Future<HomeMetrics> fetchHomeMetrics() async {
+    if (_config.mode == BackendMode.directGemini) {
+      return _db.computeOfflineHomeMetrics();
+    }
     if (_config.mode == BackendMode.localMac) {
       try {
         return await _localClient.fetchHomeMetrics(_config);
@@ -109,6 +126,14 @@ class OfflineFirstBackendRepository implements BackendRepository {
   @override
   Future<FetchCardsResult> fetchDueCards() async {
     final pendingCount = await _db.countPendingSyncItems();
+    if (_config.mode == BackendMode.directGemini) {
+      final localDue = await _db.loadDueCards();
+      return FetchCardsResult(
+        cards: localDue,
+        isOffline: false,
+        pendingSyncCount: pendingCount,
+      );
+    }
     try {
       final List<StudyCard> remoteDue;
       if (_config.mode == BackendMode.localMac) {
@@ -151,6 +176,14 @@ class OfflineFirstBackendRepository implements BackendRepository {
   @override
   Future<FetchCardsResult> fetchAllCards() async {
     final pendingCount = await _db.countPendingSyncItems();
+    if (_config.mode == BackendMode.directGemini) {
+      final localAll = await _db.loadAllCards();
+      return FetchCardsResult(
+        cards: localAll,
+        isOffline: false,
+        pendingSyncCount: pendingCount,
+      );
+    }
     try {
       final List<StudyCard> cards;
       if (_config.mode == BackendMode.localMac) {
@@ -203,23 +236,55 @@ class OfflineFirstBackendRepository implements BackendRepository {
     String? cardId,
     List<Map<String, dynamic>>? strokesJson,
   }) async {
+    if (_config.mode == BackendMode.directGemini && _config.hasGeminiByok) {
+      return _directGemini.recognizePencil(
+        apiKey: _config.geminiApiKey,
+        model: _config.geminiModel,
+        pngBytes: pngBytes,
+        contextHint: contextHint,
+      );
+    }
     if (_config.mode == BackendMode.localMac) {
-      return _localClient.recognizePencil(
+      try {
+        return await _localClient.recognizePencil(
+          _config,
+          pngBytes: pngBytes,
+          contextHint: contextHint,
+          cardId: cardId,
+          strokesJson: strokesJson,
+        );
+      } catch (err) {
+        if (_config.hasGeminiByok) {
+          return _directGemini.recognizePencil(
+            apiKey: _config.geminiApiKey,
+            model: _config.geminiModel,
+            pngBytes: pngBytes,
+            contextHint: contextHint,
+          );
+        }
+        rethrow;
+      }
+    }
+    try {
+      await _ensureFreshSupabaseToken();
+      return await _supabaseClient.recognizePencil(
         _config,
         pngBytes: pngBytes,
         contextHint: contextHint,
         cardId: cardId,
         strokesJson: strokesJson,
       );
+    } catch (err) {
+      if (_config.hasGeminiByok) {
+        return _directGemini.recognizePencil(
+          apiKey: _config.geminiApiKey,
+          model: _config.geminiModel,
+          pngBytes: pngBytes,
+          contextHint: contextHint,
+        );
+      }
+      rethrow;
     }
-    await _ensureFreshSupabaseToken();
-    return _supabaseClient.recognizePencil(
-      _config,
-      pngBytes: pngBytes,
-      contextHint: contextHint,
-      cardId: cardId,
-      strokesJson: strokesJson,
-    );
   }
 
   @override
@@ -234,32 +299,94 @@ class OfflineFirstBackendRepository implements BackendRepository {
     String? priorSocraticQuestion,
   }) async {
     try {
-      final EvaluationResult result;
-      if (_config.mode == BackendMode.localMac) {
-        result = await _localClient.evaluateAnswer(
-          _config,
-          cardId: cardId,
+      late EvaluationResult result;
+      if (_config.mode == BackendMode.directGemini && _config.hasGeminiByok) {
+        final cards = await _db.loadAllCards();
+        final card = cards.where((c) => c.id == cardId).firstOrNull;
+        if (card == null) {
+          throw StateError('Tarjeta no encontrada en almacenamiento local.');
+        }
+        result = await _directGemini.evaluateAnswer(
+          apiKey: _config.geminiApiKey,
+          model: _config.geminiModel,
+          card: card,
           confidenceLevel: confidenceLevel,
           attemptCount: attemptCount,
           studentText: studentText,
           scratchpadLatex: scratchpadLatex,
-          audioBytes: audioBytes,
-          audioMimeType: audioMimeType,
           priorSocraticQuestion: priorSocraticQuestion,
         );
+      } else if (_config.mode == BackendMode.localMac) {
+        try {
+          result = await _localClient.evaluateAnswer(
+            _config,
+            cardId: cardId,
+            confidenceLevel: confidenceLevel,
+            attemptCount: attemptCount,
+            studentText: studentText,
+            scratchpadLatex: scratchpadLatex,
+            audioBytes: audioBytes,
+            audioMimeType: audioMimeType,
+            priorSocraticQuestion: priorSocraticQuestion,
+          );
+        } catch (err) {
+          if (_config.hasGeminiByok) {
+            final cards = await _db.loadAllCards();
+            final card = cards.where((c) => c.id == cardId).firstOrNull;
+            if (card != null) {
+              result = await _directGemini.evaluateAnswer(
+                apiKey: _config.geminiApiKey,
+                model: _config.geminiModel,
+                card: card,
+                confidenceLevel: confidenceLevel,
+                attemptCount: attemptCount,
+                studentText: studentText,
+                scratchpadLatex: scratchpadLatex,
+                priorSocraticQuestion: priorSocraticQuestion,
+              );
+            } else {
+              rethrow;
+            }
+          } else {
+            rethrow;
+          }
+        }
       } else {
-        await _ensureFreshSupabaseToken();
-        result = await _supabaseClient.evaluateAnswer(
-          _config,
-          cardId: cardId,
-          confidenceLevel: confidenceLevel,
-          attemptCount: attemptCount,
-          studentText: studentText,
-          scratchpadLatex: scratchpadLatex,
-          audioBytes: audioBytes,
-          audioMimeType: audioMimeType,
-          priorSocraticQuestion: priorSocraticQuestion,
-        );
+        try {
+          await _ensureFreshSupabaseToken();
+          result = await _supabaseClient.evaluateAnswer(
+            _config,
+            cardId: cardId,
+            confidenceLevel: confidenceLevel,
+            attemptCount: attemptCount,
+            studentText: studentText,
+            scratchpadLatex: scratchpadLatex,
+            audioBytes: audioBytes,
+            audioMimeType: audioMimeType,
+            priorSocraticQuestion: priorSocraticQuestion,
+          );
+        } catch (err) {
+          if (_config.hasGeminiByok) {
+            final cards = await _db.loadAllCards();
+            final card = cards.where((c) => c.id == cardId).firstOrNull;
+            if (card != null) {
+              result = await _directGemini.evaluateAnswer(
+                apiKey: _config.geminiApiKey,
+                model: _config.geminiModel,
+                card: card,
+                confidenceLevel: confidenceLevel,
+                attemptCount: attemptCount,
+                studentText: studentText,
+                scratchpadLatex: scratchpadLatex,
+                priorSocraticQuestion: priorSocraticQuestion,
+              );
+            } else {
+              rethrow;
+            }
+          } else {
+            rethrow;
+          }
+        }
       }
       if (result.isCompleted) {
         await _db.recordReviewLocally(
@@ -462,4 +589,45 @@ class OfflineFirstBackendRepository implements BackendRepository {
 
   @override
   Future<int> pendingQueueCount() => _db.countPendingSyncItems();
+
+  @override
+  Future<int> deleteCards(List<String> cardIds) async {
+    if (cardIds.isEmpty) return 0;
+    await _db.deleteCachedCards(cardIds);
+    if (_config.mode == BackendMode.localMac) {
+      final base = _config.localBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+      if (base.isNotEmpty) {
+        try {
+          await http
+              .post(
+                Uri.parse('$base/cards/batch-delete'),
+                headers: {'Content-Type': 'application/json'},
+                body: jsonEncode({'ids': cardIds}),
+              )
+              .timeout(const Duration(seconds: 6));
+        } catch (_) {}
+      }
+    } else if (_config.mode == BackendMode.supabaseCloud &&
+        _config.supabaseUrl.isNotEmpty &&
+        _config.supabaseAnonKey.isNotEmpty) {
+      try {
+        await _ensureFreshSupabaseToken();
+        final base = _config.supabaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+        final token = _config.supabaseAccessToken.isNotEmpty
+            ? _config.supabaseAccessToken
+            : _config.supabaseAnonKey;
+        final idList = cardIds.map(Uri.encodeComponent).join(',');
+        await http
+            .delete(
+              Uri.parse('$base/rest/v1/cards?id=in.($idList)'),
+              headers: {
+                'apikey': _config.supabaseAnonKey,
+                'Authorization': 'Bearer $token',
+              },
+            )
+            .timeout(const Duration(seconds: 8));
+      } catch (_) {}
+    }
+    return cardIds.length;
+  }
 }

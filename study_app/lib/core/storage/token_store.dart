@@ -35,7 +35,57 @@ class TokenStore {
     : _secureStorage = secureStorage ?? const FlutterSecureStorage();
 
   static const _kTokenKey = 'kandly_supabase_tokens_v2';
+  static const _kGeminiKey = 'kandly_gemini_byok_key_v1';
+  static const _kGeminiModelKey = 'kandly_gemini_byok_model_v1';
   final FlutterSecureStorage _secureStorage;
+
+  Future<String> readGeminiApiKey() async {
+    if (!kIsWeb) {
+      try {
+        final raw = await _secureStorage.read(key: _kGeminiKey);
+        if (raw != null && raw.trim().isNotEmpty) {
+          return raw.trim();
+        }
+      } catch (_) {}
+    }
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getString(_kGeminiKey) ?? '').trim();
+  }
+
+  Future<void> writeGeminiApiKey(String apiKey) async {
+    final clean = apiKey.trim();
+    if (!kIsWeb) {
+      try {
+        if (clean.isEmpty) {
+          await _secureStorage.delete(key: _kGeminiKey);
+        } else {
+          await _secureStorage.write(key: _kGeminiKey, value: clean);
+        }
+        return;
+      } catch (_) {}
+    }
+    final prefs = await SharedPreferences.getInstance();
+    if (clean.isEmpty) {
+      await prefs.remove(_kGeminiKey);
+    } else {
+      await prefs.setString(_kGeminiKey, clean);
+    }
+  }
+
+  Future<String> readGeminiModel() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_kGeminiModelKey)?.trim();
+    return (saved != null && saved.isNotEmpty) ? saved : 'gemini-2.5-flash';
+  }
+
+  Future<void> writeGeminiModel(String model) async {
+    final prefs = await SharedPreferences.getInstance();
+    final clean = model.trim();
+    await prefs.setString(
+      _kGeminiModelKey,
+      clean.isEmpty ? 'gemini-2.5-flash' : clean,
+    );
+  }
 
   Future<SupabaseTokens> readTokens() async {
     if (!kIsWeb) {

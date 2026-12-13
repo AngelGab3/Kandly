@@ -122,6 +122,44 @@
         }
       }
     },
+    "/cards/batch-delete": {
+      "post": {
+        "summary": "Batch Delete Cards",
+        "operationId": "batch_delete_cards_cards_batch_delete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchDeleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchDeleteResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/graphics/{card_id}/{filename}": {
       "get": {
         "summary": "Get Graphic",
@@ -340,6 +378,160 @@
         }
       }
     },
+    "/folders": {
+      "get": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "List Folders",
+        "operationId": "list_folders_folders_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoldersListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Create Folder",
+        "operationId": "create_folder_folders_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFolderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookFolderDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/folders/{folder_id}": {
+      "patch": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Update Folder",
+        "operationId": "update_folder_folders__folder_id__patch",
+        "parameters": [
+          {
+            "name": "folder_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Folder Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFolderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookFolderDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Delete Folder",
+        "operationId": "delete_folder_folders__folder_id__delete",
+        "parameters": [
+          {
+            "name": "folder_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Folder Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Delete Folder Folders  Folder Id  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/notebooks": {
       "get": {
         "tags": [
@@ -469,6 +661,56 @@
           }
         }
       },
+      "patch": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Update Notebook",
+        "operationId": "update_notebook_notebooks__notebook_id__patch",
+        "parameters": [
+          {
+            "name": "notebook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Notebook Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateNotebookRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookDocumentDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "tags": [
           "Kandly Studio Notebooks"
@@ -495,6 +737,140 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Delete Notebook Notebooks  Notebook Id  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notebooks/batch-delete": {
+      "post": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Batch Delete Notebooks",
+        "operationId": "batch_delete_notebooks_notebooks_batch_delete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchDeleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchDeleteResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notebooks/{notebook_id}/structured-doc": {
+      "post": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Generate Structured Doc Endpoint",
+        "operationId": "generate_structured_doc_endpoint_notebooks__notebook_id__structured_doc_post",
+        "parameters": [
+          {
+            "name": "notebook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Notebook Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateStructuredDocRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerateStructuredDocResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/flashcards/generate-now": {
+      "post": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Generate Flashcards Now Endpoint",
+        "operationId": "generate_flashcards_now_endpoint_flashcards_generate_now_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateFlashcardsNowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerateFlashcardsNowResponse"
                 }
               }
             }
@@ -1460,6 +1836,53 @@
         "type": "object",
         "title": "AtomicRubric"
       },
+      "BatchDeleteRequest": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ids"
+          }
+        },
+        "type": "object",
+        "title": "BatchDeleteRequest"
+      },
+      "BatchDeleteResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "deleted_count": {
+            "type": "integer",
+            "title": "Deleted Count",
+            "default": 0
+          },
+          "deleted_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Deleted Ids"
+          },
+          "backup_commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backup Commit"
+          }
+        },
+        "type": "object",
+        "title": "BatchDeleteResponse"
+      },
       "CanvasObjectDto": {
         "properties": {
           "id": {
@@ -1838,6 +2261,58 @@
         ],
         "title": "CardsListResponse"
       },
+      "CreateFolderRequest": {
+        "properties": {
+          "folder_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 140,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "subject_area": {
+            "type": "string",
+            "enum": [
+              "physics",
+              "mathematics",
+              "computer_science",
+              "interdisciplinary"
+            ],
+            "title": "Subject Area",
+            "default": "interdisciplinary"
+          },
+          "cover_color": {
+            "type": "string",
+            "title": "Cover Color",
+            "default": "#3B82C4"
+          },
+          "include_in_flashcards": {
+            "type": "boolean",
+            "title": "Include In Flashcards",
+            "default": true
+          },
+          "sort_order": {
+            "type": "integer",
+            "title": "Sort Order",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "CreateFolderRequest"
+      },
       "CreateNotebookRequest": {
         "properties": {
           "notebook_id": {
@@ -1891,6 +2366,17 @@
             "title": "Language",
             "default": "es"
           },
+          "folder_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
+          },
           "folder_name": {
             "type": "string",
             "title": "Folder Name",
@@ -1900,6 +2386,22 @@
             "type": "string",
             "title": "Cover Color",
             "default": "#E65C00"
+          },
+          "cover_style": {
+            "type": "string",
+            "enum": [
+              "classic",
+              "geometric",
+              "minimal",
+              "editorial"
+            ],
+            "title": "Cover Style",
+            "default": "classic"
+          },
+          "include_in_flashcards": {
+            "type": "boolean",
+            "title": "Include In Flashcards",
+            "default": true
           },
           "default_template": {
             "type": "string",
@@ -2050,6 +2552,191 @@
           "card_id"
         ],
         "title": "EvaluateRequest"
+      },
+      "FoldersListResponse": {
+        "properties": {
+          "folders": {
+            "items": {
+              "$ref": "#/components/schemas/NotebookFolderDto"
+            },
+            "type": "array",
+            "title": "Folders"
+          }
+        },
+        "type": "object",
+        "title": "FoldersListResponse"
+      },
+      "GenerateFlashcardsNowRequest": {
+        "properties": {
+          "folder_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Folder Ids"
+          },
+          "notebook_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notebook Ids"
+          },
+          "max_cards_per_notebook": {
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Max Cards Per Notebook",
+            "default": 5
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "es",
+              "en"
+            ],
+            "title": "Language",
+            "default": "es"
+          },
+          "theme_mode": {
+            "type": "string",
+            "enum": [
+              "paper",
+              "ink",
+              "study_blue",
+              "nordic_night",
+              "sage_forest",
+              "academic_sepia"
+            ],
+            "title": "Theme Mode",
+            "default": "paper"
+          }
+        },
+        "type": "object",
+        "title": "GenerateFlashcardsNowRequest"
+      },
+      "GenerateFlashcardsNowResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "processed_notebooks": {
+            "type": "integer",
+            "title": "Processed Notebooks",
+            "default": 0
+          },
+          "created_cards": {
+            "type": "integer",
+            "title": "Created Cards",
+            "default": 0
+          },
+          "card_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Card Ids"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "GenerateFlashcardsNowResponse"
+      },
+      "GenerateStructuredDocRequest": {
+        "properties": {
+          "page_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Id"
+          },
+          "page_images_base64": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Page Images Base64"
+          },
+          "theme_mode": {
+            "type": "string",
+            "enum": [
+              "paper",
+              "ink",
+              "study_blue",
+              "nordic_night",
+              "sage_forest",
+              "academic_sepia"
+            ],
+            "title": "Theme Mode",
+            "default": "paper"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "es",
+              "en"
+            ],
+            "title": "Language",
+            "default": "es"
+          }
+        },
+        "type": "object",
+        "title": "GenerateStructuredDocRequest"
+      },
+      "GenerateStructuredDocResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "notebook_id": {
+            "type": "string",
+            "title": "Notebook Id"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Id"
+          },
+          "markdown": {
+            "type": "string",
+            "title": "Markdown"
+          },
+          "latex_document": {
+            "type": "string",
+            "title": "Latex Document",
+            "default": ""
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "notebook_id",
+          "markdown"
+        ],
+        "title": "GenerateStructuredDocResponse"
       },
       "HTTPValidationError": {
         "properties": {
@@ -2660,7 +3347,11 @@
             "type": "string",
             "enum": [
               "paper",
-              "ink"
+              "ink",
+              "study_blue",
+              "nordic_night",
+              "sage_forest",
+              "academic_sepia"
             ],
             "title": "Theme Mode",
             "default": "paper"
@@ -2785,6 +3476,17 @@
             "title": "Source Path",
             "default": ""
           },
+          "folder_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
+          },
           "folder_name": {
             "type": "string",
             "title": "Folder Name",
@@ -2794,6 +3496,17 @@
             "type": "string",
             "title": "Cover Color",
             "default": "#E65C00"
+          },
+          "cover_style": {
+            "type": "string",
+            "enum": [
+              "classic",
+              "geometric",
+              "minimal",
+              "editorial"
+            ],
+            "title": "Cover Style",
+            "default": "classic"
           },
           "default_template": {
             "type": "string",
@@ -2808,6 +3521,16 @@
             ],
             "title": "Default Template",
             "default": "dot_grid"
+          },
+          "include_in_flashcards": {
+            "type": "boolean",
+            "title": "Include In Flashcards",
+            "default": true
+          },
+          "structured_doc_markdown": {
+            "type": "string",
+            "title": "Structured Doc Markdown",
+            "default": ""
           },
           "page_count": {
             "type": "integer",
@@ -2839,6 +3562,59 @@
           "subject_area"
         ],
         "title": "NotebookDocumentDto"
+      },
+      "NotebookFolderDto": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "subject_area": {
+            "type": "string",
+            "title": "Subject Area",
+            "default": "interdisciplinary"
+          },
+          "cover_color": {
+            "type": "string",
+            "title": "Cover Color",
+            "default": "#3B82C4"
+          },
+          "include_in_flashcards": {
+            "type": "boolean",
+            "title": "Include In Flashcards",
+            "default": true
+          },
+          "sort_order": {
+            "type": "integer",
+            "title": "Sort Order",
+            "default": 0
+          },
+          "notebook_count": {
+            "type": "integer",
+            "title": "Notebook Count",
+            "default": 0
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At",
+            "default": ""
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "NotebookFolderDto"
       },
       "NotebookOpItem": {
         "properties": {
@@ -2994,6 +3770,11 @@
             "title": "Ocr Markdown",
             "default": ""
           },
+          "structured_doc_markdown": {
+            "type": "string",
+            "title": "Structured Doc Markdown",
+            "default": ""
+          },
           "strokes": {
             "items": {
               "$ref": "#/components/schemas/KandlyStroke"
@@ -3124,6 +3905,17 @@
             "title": "Source Path",
             "default": ""
           },
+          "folder_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
+          },
           "folder_name": {
             "type": "string",
             "title": "Folder Name",
@@ -3133,6 +3925,17 @@
             "type": "string",
             "title": "Cover Color",
             "default": "#E65C00"
+          },
+          "cover_style": {
+            "type": "string",
+            "enum": [
+              "classic",
+              "geometric",
+              "minimal",
+              "editorial"
+            ],
+            "title": "Cover Style",
+            "default": "classic"
           },
           "default_template": {
             "type": "string",
@@ -3147,6 +3950,16 @@
             ],
             "title": "Default Template",
             "default": "dot_grid"
+          },
+          "include_in_flashcards": {
+            "type": "boolean",
+            "title": "Include In Flashcards",
+            "default": true
+          },
+          "structured_doc_markdown": {
+            "type": "string",
+            "title": "Structured Doc Markdown",
+            "default": ""
           },
           "page_count": {
             "type": "integer",
@@ -3615,6 +4428,188 @@
           "avg_stability"
         ],
         "title": "SubjectMasteryStat"
+      },
+      "UpdateFolderRequest": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 140,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "subject_area": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "physics",
+                  "mathematics",
+                  "computer_science",
+                  "interdisciplinary"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject Area"
+          },
+          "cover_color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Color"
+          },
+          "include_in_flashcards": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include In Flashcards"
+          },
+          "sort_order": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sort Order"
+          }
+        },
+        "type": "object",
+        "title": "UpdateFolderRequest"
+      },
+      "UpdateNotebookRequest": {
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "subject_area": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "physics",
+                  "mathematics",
+                  "computer_science",
+                  "interdisciplinary"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject Area"
+          },
+          "folder_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
+          },
+          "clear_folder": {
+            "type": "boolean",
+            "title": "Clear Folder",
+            "default": false
+          },
+          "folder_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Name"
+          },
+          "cover_color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Color"
+          },
+          "cover_style": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "classic",
+                  "geometric",
+                  "minimal",
+                  "editorial"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Style"
+          },
+          "include_in_flashcards": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include In Flashcards"
+          },
+          "structured_doc_markdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structured Doc Markdown"
+          }
+        },
+        "type": "object",
+        "title": "UpdateNotebookRequest"
       },
       "ValidationError": {
         "properties": {

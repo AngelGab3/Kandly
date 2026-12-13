@@ -3,7 +3,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 part 'study_models.freezed.dart';
 part 'study_models.g.dart';
 
-enum BackendMode { localMac, supabaseCloud }
+enum BackendMode { localMac, supabaseCloud, directGemini }
 
 @freezed
 abstract class BackendConfig with _$BackendConfig {
@@ -18,12 +18,15 @@ abstract class BackendConfig with _$BackendConfig {
     @Default('') String supabaseRefreshToken,
     @Default(0) int supabaseTokenExpiresAtMs,
     @Default('') String supabaseUserEmail,
+    @Default('') String geminiApiKey,
+    @Default('gemini-2.5-flash') String geminiModel,
   }) = _BackendConfig;
 
   factory BackendConfig.fromJson(Map<String, dynamic> json) =>
       _$BackendConfigFromJson(json);
 
   bool get hasSupabaseAuth => supabaseAccessToken.trim().isNotEmpty;
+  bool get hasGeminiByok => geminiApiKey.trim().isNotEmpty;
 
   bool isTokenExpiringSoon([int leewaySeconds = 90]) {
     if (supabaseTokenExpiresAtMs <= 0) return false;

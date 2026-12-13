@@ -63,4 +63,6 @@ abstract class BackendRepository {
   Future<int> flushPendingQueue();
 
   Future<int> pendingQueueCount();
+
+  Future<int> deleteCards(List<String> cardIds);
 }

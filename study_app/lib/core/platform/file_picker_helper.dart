@@ -17,3 +17,29 @@ Future<PickedFileBytes?> pickFileBytes({required List<String> extensions}) =>
 /// Cross-platform clipboard image paste (UIPasteboard on iPadOS, NSPasteboard on macOS, Clipboard API on Web).
 Future<PickedFileBytes?> pasteClipboardImageBytes() =>
     pastePlatformClipboardImageBytes();
+
+/// Cross-platform file export / share (UIActivityViewController on iOS, NSSavePanel on macOS, download on Web).
+Future<bool> saveExportFileBytes({
+  required String filename,
+  required Uint8List bytes,
+  String mimeType = 'application/octet-stream',
+}) =>
+    savePlatformExportFileBytes(
+      filename: filename,
+      bytes: bytes,
+      mimeType: mimeType,
+    );
+
+/// On-device native PDF page rasterizer via PDFKit (iOS/macOS); returns null on Web/unsupported platforms.
+Future<Uint8List?> renderPdfPageLocally({
+  required Uint8List pdfBytes,
+  required int pageIndex,
+  double width = 1224.0,
+  double height = 1584.0,
+}) =>
+    renderPlatformPdfPageLocally(
+      pdfBytes: pdfBytes,
+      pageIndex: pageIndex,
+      width: width,
+      height: height,
+    );
