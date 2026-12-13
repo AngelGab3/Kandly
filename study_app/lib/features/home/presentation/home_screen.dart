@@ -1,15 +1,16 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/di/providers.dart';
-import '../../../core/widgets/editorial_card.dart';
+import '../../../core/theme/kandly_theme.dart';
+import '../../../core/utils/discipline_labels.dart';
 import '../../../core/widgets/kandly_adaptive_scaffold.dart';
-import 'home_bento_panels.dart';
-import 'home_editorial_header.dart';
-import 'home_hero_concept_card.dart';
-import 'home_kpi_strip.dart';
-import 'home_subject_map_card.dart';
+import '../../../core/widgets/kandly_surface_card.dart';
+import 'home_hero_cta_card.dart';
+import 'home_metrics_bar.dart';
+import 'home_subjects_list.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -18,6 +19,8 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final metricsAsync = ref.watch(homeMetricsProvider);
     final dueAsync = ref.watch(dueCardsPreviewProvider);
+    final k = context.kandly;
+    final textTheme = Theme.of(context).textTheme;
     final disableMotion = MediaQuery.disableAnimationsOf(context);
 
     void refreshAll() {
@@ -33,16 +36,30 @@ class HomeScreen extends ConsumerWidget {
           error: (err, _) => Center(
             child: Padding(
               padding: const EdgeInsets.all(24),
-              child: EditorialCard(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('Sin conexión temporal con el índice local', style: Theme.of(context).textTheme.titleLarge),
-                    const SizedBox(height: 8),
-                    Text('$err', style: Theme.of(context).textTheme.bodyMedium),
-                    const SizedBox(height: 16),
-                    FilledButton(onPressed: refreshAll, child: const Text('Reintentar')),
-                  ],
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: KandlySurfaceCard(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'No se pudo cargar tu resumen local',
+                        style: textTheme.titleLarge,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        '$err',
+                        style: textTheme.bodyMedium,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        onPressed: refreshAll,
+                        child: const Text('Reintentar'),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -56,117 +73,111 @@ class HomeScreen extends ConsumerWidget {
             final pendingSync = dueResult?.pendingSyncCount ?? 0;
             final precisionPct = metrics.calibrationAccuracyC3 != null
                 ? (metrics.calibrationAccuracyC3! * 100).round()
-                : 0;
+                : null;
 
             return LayoutBuilder(
               builder: (context, constraints) {
-                final wide = constraints.maxWidth >= 900;
                 final compact = constraints.maxWidth < 680;
-                final pad = compact ? 16.0 : 32.0;
+                final hPad = compact ? 16.0 : 40.0;
+                final vPad = compact ? 16.0 : 32.0;
 
                 Widget animateBlock(Widget w, int order) {
                   if (disableMotion) return w;
                   return w
-                      .animate(delay: Duration(milliseconds: 45 * order))
-                      .fadeIn(duration: 240.ms, curve: Curves.easeOutCubic)
-                      .slideY(begin: 0.04, end: 0, duration: 240.ms, curve: Curves.easeOutCubic);
+                      .animate(delay: Duration(milliseconds: 40 * order))
+                      .fadeIn(duration: 220.ms, curve: Curves.easeOutCubic)
+                      .slideY(
+                        begin: 0.03,
+                        end: 0,
+                        duration: 220.ms,
+                        curve: Curves.easeOutCubic,
+                      );
                 }
 
                 return SingleChildScrollView(
-                  padding: EdgeInsets.symmetric(horizontal: pad, vertical: compact ? 16 : 28),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: hPad,
+                    vertical: vPad,
+                  ),
                   child: Center(
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1120),
+                      constraints: const BoxConstraints(maxWidth: 780),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           animateBlock(
-                            HomeEditorialHeader(
-                              dueCount: metrics.dueCount,
-                              isOffline: isOffline,
-                              isCompact: compact,
-                              onRefresh: refreshAll,
-                            ),
-                            0,
-                          ),
-                          const SizedBox(height: 24),
-                          animateBlock(
-                            HomeKpiStrip(
-                              dueCount: metrics.dueCount,
-                              streakDays: metrics.streakDays,
-                              precisionPct: precisionPct,
-                              compact: compact,
-                            ),
-                            1,
-                          ),
-                          const SizedBox(height: 20),
-                          if (wide)
                             Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                              crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 Expanded(
-                                  flex: 6,
-                                  child: animateBlock(
-                                    HomeHeroConceptCard(
-                                      nextCard: nextCard,
-                                      dueCount: metrics.dueCount,
-                                      backlogCount: metrics.backlogCount,
-                                    ),
-                                    2,
-                                  ),
-                                ),
-                                const SizedBox(width: 20),
-                                Expanded(
-                                  flex: 4,
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      animateBlock(
-                                        HomeCalibrationCard(
-                                          metrics: metrics,
-                                          pendingSyncCount: pendingSync,
+                                      Text(
+                                        formatLongSpanishDate(DateTime.now()),
+                                        style: textTheme.bodySmall?.copyWith(
+                                          color: k.inkMuted,
+                                          fontWeight: FontWeight.w500,
                                         ),
-                                        3,
                                       ),
-                                      const SizedBox(height: 20),
-                                      animateBlock(
-                                        HomeSubjectMapCard(
-                                          breakdown: metrics.subjectBreakdown,
-                                          activeTotal: metrics.activeTotal,
-                                        ),
-                                        4,
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Hoy',
+                                        style: textTheme.displayLarge,
                                       ),
                                     ],
                                   ),
                                 ),
+                                IconButton(
+                                  tooltip: 'Actualizar',
+                                  onPressed: refreshAll,
+                                  style: IconButton.styleFrom(
+                                    minimumSize: const Size(44, 44),
+                                    backgroundColor: k.surfaceRaised,
+                                    side: BorderSide(color: k.borderSubtle),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                  ),
+                                  icon: Icon(
+                                    CupertinoIcons.refresh,
+                                    size: 18,
+                                    color: k.inkSecondary,
+                                  ),
+                                ),
                               ],
-                            )
-                          else ...[
-                            animateBlock(
-                              HomeHeroConceptCard(
-                                nextCard: nextCard,
-                                dueCount: metrics.dueCount,
-                                backlogCount: metrics.backlogCount,
-                              ),
-                              2,
                             ),
-                            const SizedBox(height: 16),
-                            animateBlock(
-                              HomeCalibrationCard(
-                                metrics: metrics,
-                                pendingSyncCount: pendingSync,
-                              ),
-                              3,
+                            0,
+                          ),
+                          const SizedBox(height: 20),
+                          animateBlock(
+                            HomeMetricsBar(
+                              streakDays: metrics.streakDays,
+                              precisionPct: precisionPct,
+                              pendingHypercorrections:
+                                  metrics.pendingHypercorrections,
+                              isOffline: isOffline,
+                              pendingSyncCount: pendingSync,
                             ),
-                            const SizedBox(height: 16),
-                            animateBlock(
-                              HomeSubjectMapCard(
-                                breakdown: metrics.subjectBreakdown,
-                                activeTotal: metrics.activeTotal,
-                              ),
-                              4,
+                            1,
+                          ),
+                          const SizedBox(height: 24),
+                          animateBlock(
+                            HomeHeroCtaCard(
+                              nextCard: nextCard,
+                              dueCount: metrics.dueCount,
+                              backlogCount: metrics.backlogCount,
                             ),
-                          ],
+                            2,
+                          ),
+                          const SizedBox(height: 28),
+                          animateBlock(
+                            HomeSubjectsList(
+                              breakdown: metrics.subjectBreakdown,
+                            ),
+                            3,
+                          ),
                         ],
                       ),
                     ),
