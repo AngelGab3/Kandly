@@ -1,8 +1,10 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/kandly_theme.dart';
-import '../../../core/widgets/editorial_card.dart';
+import '../../../core/widgets/kandly_grouped_list.dart';
+import '../../../core/widgets/kandly_segmented_control.dart';
 import '../../session/domain/study_models.dart';
 
 class SettingsBackendSection extends StatelessWidget {
@@ -34,69 +36,136 @@ class SettingsBackendSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final k = context.kandly;
-    return EditorialCard(
-      radius: 24,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('CONEXIÓN DE ESTUDIO', style: AppTheme.labelMeta(context, color: k.secondary)),
-          const SizedBox(height: 12),
-          SegmentedButton<BackendMode>(
-            segments: const [
-              ButtonSegment(value: BackendMode.localMac, label: Text('Mac Local (FastAPI)')),
-              ButtonSegment(value: BackendMode.supabaseCloud, label: Text('Supabase 24/7')),
-            ],
-            selected: {mode},
-            onSelectionChanged: (s) => onModeChanged(s.first),
-          ),
-          const SizedBox(height: 14),
-          if (mode == BackendMode.localMac)
-            TextField(
-              controller: localUrlCtrl,
-              decoration: const InputDecoration(
-                labelText: 'URL local de Mac (ej. http://127.0.0.1:8765)',
+    final textTheme = Theme.of(context).textTheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const KandlySectionHeader(title: 'Conexión y servidor'),
+        KandlyGroupedList(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  KandlySegmentedControl<BackendMode>(
+                    selected: mode,
+                    onSelected: onModeChanged,
+                    items: const [
+                      KandlySegmentItem(
+                        value: BackendMode.localMac,
+                        label: 'Mac local (FastAPI)',
+                        icon: CupertinoIcons.desktopcomputer,
+                      ),
+                      KandlySegmentItem(
+                        value: BackendMode.supabaseCloud,
+                        label: 'Supabase 24/7',
+                        icon: CupertinoIcons.cloud,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  if (mode == BackendMode.localMac)
+                    TextField(
+                      controller: localUrlCtrl,
+                      style: AppTheme.monoData(context, color: k.inkPrimary),
+                      decoration: const InputDecoration(
+                        labelText: 'URL local de Mac',
+                        hintText: 'http://127.0.0.1:8765',
+                      ),
+                    )
+                  else ...[
+                    TextField(
+                      controller: sbUrlCtrl,
+                      style: AppTheme.monoData(context, color: k.inkPrimary),
+                      decoration: const InputDecoration(
+                        labelText: 'URL de proyecto Supabase',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: sbAnonCtrl,
+                      style: AppTheme.monoData(context, color: k.inkPrimary),
+                      decoration: const InputDecoration(
+                        labelText: 'Clave pública (Anon Key)',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: sbEmailCtrl,
+                      style: textTheme.bodyLarge,
+                      decoration: const InputDecoration(
+                        labelText: 'Correo electrónico',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: sbPassCtrl,
+                      obscureText: true,
+                      style: textTheme.bodyLarge,
+                      decoration: const InputDecoration(
+                        labelText: 'Contraseña',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton(
+                        onPressed: onSignInSupabase,
+                        child: const Text('Iniciar sesión en Supabase'),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      FilledButton(
+                        onPressed: onSaveConnection,
+                        child: const Text('Guardar y probar conexión'),
+                      ),
+                      if (healthOk != null)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: healthOk! ? k.successSoft : k.dangerSoft,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                healthOk!
+                                    ? CupertinoIcons.checkmark_circle_fill
+                                    : CupertinoIcons.xmark_circle_fill,
+                                size: 15,
+                                color: healthOk! ? k.success : k.danger,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                healthOk! ? 'Conectado' : 'Sin conexión',
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: healthOk! ? k.success : k.danger,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
               ),
-            )
-          else ...[
-            TextField(controller: sbUrlCtrl, decoration: const InputDecoration(labelText: 'SUPABASE_URL')),
-            const SizedBox(height: 10),
-            TextField(controller: sbAnonCtrl, decoration: const InputDecoration(labelText: 'SUPABASE_ANON_KEY')),
-            const SizedBox(height: 10),
-            TextField(controller: sbEmailCtrl, decoration: const InputDecoration(labelText: 'Email usuario')),
-            const SizedBox(height: 10),
-            TextField(
-              controller: sbPassCtrl,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Contraseña'),
-            ),
-            const SizedBox(height: 12),
-            OutlinedButton(
-              onPressed: onSignInSupabase,
-              child: const Text('Iniciar sesión en Supabase'),
             ),
           ],
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              FilledButton(
-                onPressed: onSaveConnection,
-                child: const Text('Guardar y probar /health'),
-              ),
-              if (healthOk != null)
-                Chip(
-                  backgroundColor: healthOk! ? k.successSoft : k.dangerSoft,
-                  label: Text(
-                    healthOk! ? 'Conectado' : 'Sin conexión',
-                    style: AppTheme.microMeta(context, color: healthOk! ? k.success : k.danger),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
