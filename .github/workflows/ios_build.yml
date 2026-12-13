@@ -1,0 +1,72 @@
+name: Kandly iOS Unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios-ipa:
+    name: Build unsigned iOS IPA (Sideloadly)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: study_app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.6'
+          channel: 'stable'
+          cache: true
+
+      - name: Cache Pub packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: ${{ runner.os }}-pub-${{ hashFiles('study_app/pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pub-
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            ~/.cocoapods/repos
+          key: ${{ runner.os }}-pods-${{ hashFiles('study_app/ios/Podfile', 'study_app/pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pods-
+
+      - name: Install Flutter packages
+        run: flutter pub get
+
+      - name: Install CocoaPods dependencies
+        working-directory: study_app/ios
+        run: pod install --repo-update
+
+      - name: Build unsigned iOS release
+        run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          test -d build/ios/iphoneos/Runner.app
+          rm -rf build/ios/ipa_staging build/ios/Kandly-unsigned.ipa
+          mkdir -p build/ios/ipa_staging/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ios/ipa_staging/Payload/
+          (cd build/ios/ipa_staging && zip -qr ../Kandly-unsigned.ipa Payload)
+          ls -lh build/ios/Kandly-unsigned.ipa
+
+      - name: Upload Kandly-unsigned.ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kandly-unsigned-ipa
+          path: study_app/build/ios/Kandly-unsigned.ipa
+          retention-days: 14
+          if-no-files-found: error
