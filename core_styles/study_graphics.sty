@@ -26,18 +26,54 @@
 \definecolor{pureblack}{HTML}{0D0D0D}
 \definecolor{navyaccent}{HTML}{1B365D}
 
+% ============ PASTEL & INK EDITORIAL TOKENS (F5) ============
+\definecolor{peachbg}{HTML}{F7E3D4}
+\definecolor{sagebg}{HTML}{DCE8E3}
+\definecolor{sageacc}{HTML}{3E6E6A}
+\definecolor{lavenderbg}{HTML}{E9E3F2}
+\definecolor{lavenderacc}{HTML}{5A4A78}
+\definecolor{butterbg}{HTML}{F7ECC4}
+\definecolor{warmrule}{HTML}{DDD4C6}
+\definecolor{inkbg}{HTML}{141210}
+
 % ============ EDITORIAL TIKZ DEFAULTS ============
 \tikzset{
   every node/.append style={font=\rmfamily, text=blackmain},
   editorialframe/.style={
     background rectangle/.style={
       fill=creambg,
-      draw=orangeacc!30,
-      line width=0.6pt,
-      rounded corners=4pt
+      draw=warmrule,
+      line width=0.7pt,
+      rounded corners=8pt
     },
     show background rectangle,
-    inner frame sep=10pt
+    inner frame sep=12pt
+  },
+  kandlypastel/.style={
+    fill=peachbg!65,
+    draw=warmrule,
+    line width=0.7pt,
+    rounded corners=8pt,
+    inner sep=8pt
+  },
+  counterexamplebox/.style={
+    fill=peachbg,
+    draw=orangeacc,
+    line width=0.9pt,
+    rounded corners=8pt,
+    inner sep=8pt
+  },
+  validbox/.style={
+    fill=sagebg,
+    draw=sageacc,
+    line width=0.9pt,
+    rounded corners=8pt,
+    inner sep=8pt
+  },
+  highlightregion/.style={
+    fill=butterbg!80,
+    draw=none,
+    rounded corners=6pt
   },
   vecmain/.style={-{Stealth[length=2.5mm]}, color=orangeacc, line width=1.25pt},
   vecaux/.style={-{Stealth[length=2.3mm]}, color=navyaccent, line width=1.1pt},

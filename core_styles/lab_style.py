@@ -7,6 +7,7 @@ Common/lab_style.py) so Matplotlib figures and TikZ diagrams share a unified ide
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
@@ -22,36 +23,59 @@ GRAY_MUTED = "#7A746E"
 PURE_BLACK = "#0D0D0D"
 NAVY_ACC = "#1B365D"
 
+PEACH_BG = "#F7E3D4"
+SAGE_BG = "#DCE8E3"
+SAGE_ACC = "#3E6E6A"
+LAVENDER_BG = "#E9E3F2"
+LAVENDER_ACC = "#5A4A78"
+BUTTER_BG = "#F7ECC4"
+WARM_RULE = "#DDD4C6"
+INK_DARK_BG = "#141210"
+INK_DARK_TEXT = "#F3EDE2"
 
-def apply_course_style(dpi: int = 120) -> None:
-    """Configure Matplotlib rcParams with the Geometry_and_Physics editorial theme."""
+
+def apply_course_style(
+    dpi: int = 120,
+    theme: Literal["paper", "ink"] = "paper",
+) -> None:
+    """Configure Matplotlib rcParams matching the editorial Papel Claro or Tinta Oscura theme."""
+    is_ink = theme == "ink"
+    bg = INK_DARK_BG if is_ink else CREAM_BG
+    fg = INK_DARK_TEXT if is_ink else BLACK_MAIN
+    rule = "#332D27" if is_ink else WARM_RULE
+    accent = "#FF7A26" if is_ink else ORANGE_ACC
+    navy = "#8FB4E8" if is_ink else NAVY_ACC
+    sage = "#85B8B2" if is_ink else SAGE_ACC
+    lavender = "#B6A6D6" if is_ink else LAVENDER_ACC
+    legend_bg = "#2B1D14" if is_ink else CREAM_BG
+
     mpl.rcParams.update({
-        "figure.facecolor": CREAM_BG,
+        "figure.facecolor": bg,
         "figure.dpi": dpi,
-        "axes.facecolor": CREAM_BG,
-        "axes.edgecolor": GRAY_MUTED,
+        "axes.facecolor": bg,
+        "axes.edgecolor": rule,
         "axes.linewidth": 0.9,
-        "axes.labelcolor": BLACK_MAIN,
-        "axes.titlecolor": BLACK_MAIN,
-        "axes.titleweight": "bold",
+        "axes.labelcolor": fg,
+        "axes.titlecolor": fg,
+        "axes.titleweight": "semibold",
         "axes.titlesize": 12,
         "axes.labelsize": 10.5,
         "axes.spines.top": False,
         "axes.spines.right": False,
         "axes.grid": True,
-        "axes.prop_cycle": cycler(color=[ORANGE_ACC, NAVY_ACC, BLACK_MAIN, GRAY_MUTED]),
+        "axes.prop_cycle": cycler(color=[accent, navy, sage, lavender, fg]),
         "grid.color": GRAY_MUTED,
         "grid.linestyle": ":",
         "grid.linewidth": 0.7,
         "grid.alpha": 0.25,
-        "xtick.color": BLACK_MAIN,
-        "ytick.color": BLACK_MAIN,
+        "xtick.color": fg,
+        "ytick.color": fg,
         "xtick.labelsize": 9.5,
         "ytick.labelsize": 9.5,
-        "text.color": BLACK_MAIN,
+        "text.color": fg,
         "legend.frameon": True,
-        "legend.facecolor": ORANGE_BG,
-        "legend.edgecolor": ORANGE_ACC,
+        "legend.facecolor": legend_bg,
+        "legend.edgecolor": rule,
         "legend.fontsize": 9.5,
         "svg.fonttype": "path",
     })
@@ -76,7 +100,7 @@ def setup_2d_axes(
     ax.set_xlabel(xlabel)
     ax.set_ylabel(ylabel)
     if title:
-        ax.set_title(title, pad=10)
+        ax.set_title(title, pad=12)
     return ax
 
 
@@ -197,12 +221,13 @@ def save_editorial_figure(
     png_path: str | Path | None = None,
     dpi: int = 220,
 ) -> None:
-    """Export a Matplotlib figure to path-outlined SVG (and optional PNG) with cream background."""
+    """Export a Matplotlib figure to path-outlined SVG (and optional PNG) matching figure facecolor."""
     mpl.rcParams["svg.fonttype"] = "path"
+    bg = fig.get_facecolor()
     svg_p = Path(svg_path)
     svg_p.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(svg_p, format="svg", facecolor=CREAM_BG, bbox_inches="tight", pad_inches=0.14)
+    fig.savefig(svg_p, format="svg", facecolor=bg, bbox_inches="tight", pad_inches=0.14)
     if png_path is not None:
         png_p = Path(png_path)
         png_p.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(png_p, format="png", dpi=dpi, facecolor=CREAM_BG, bbox_inches="tight", pad_inches=0.14)
+        fig.savefig(png_p, format="png", dpi=dpi, facecolor=bg, bbox_inches="tight", pad_inches=0.14)
