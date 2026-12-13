@@ -53,23 +53,24 @@ class HomeEditorialHeader extends StatelessWidget {
           children: [
             Row(
               children: [
-                Text(dateStamp, style: AppTheme.labelMeta(context)),
-                const SizedBox(width: 12),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: isOffline ? k.warningSoft : k.successSoft,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    isOffline ? 'OFFLINE' : 'SINCRONIZADO',
-                    style: AppTheme.microMeta(
-                      context,
-                      color: isOffline ? k.warning : k.success,
-                    ),
+                Expanded(
+                  child: Wrap(
+                    spacing: 10,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(dateStamp, style: AppTheme.labelMeta(context)),
+                      Text('·', style: AppTheme.labelMeta(context)),
+                      Text(
+                        isOffline ? 'OFFLINE' : 'SINCRONIZADO',
+                        style: AppTheme.microMeta(
+                          context,
+                          color: isOffline ? k.warning : k.success,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const Spacer(),
                 IconButton(
                   tooltip: 'Actualizar métricas y cola FSRS',
                   onPressed: onRefresh,

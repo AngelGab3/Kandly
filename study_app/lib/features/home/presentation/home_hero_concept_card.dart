@@ -103,19 +103,18 @@ class HomeHeroConceptCard extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           Wrap(
-            spacing: 8,
+            spacing: 10,
             runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               SubjectPill(subjectArea: card.subjectArea),
-              if (card.notebookTitle.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: k.surfaceSunken,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(card.notebookTitle, style: AppTheme.microMeta(context)),
+              if (card.notebookTitle.isNotEmpty) ...[
+                Container(width: 1, height: 11, color: k.borderStrong),
+                Text(
+                  card.notebookTitle,
+                  style: AppTheme.labelMeta(context, color: k.inkSecondary),
                 ),
+              ],
             ],
           ),
           const SizedBox(height: 16),

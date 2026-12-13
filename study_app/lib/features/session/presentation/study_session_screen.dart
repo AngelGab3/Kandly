@@ -136,17 +136,24 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen> {
                   ),
             actions: [
               Padding(
-                padding: const EdgeInsets.only(right: 16),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: s.isOffline ? k.warningSoft : k.successSoft,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    s.isOffline ? 'LOCAL' : 'ONLINE',
-                    style: AppTheme.microMeta(context, color: s.isOffline ? k.warning : k.success),
-                  ),
+                padding: const EdgeInsets.only(right: 18),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 2.5,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: s.isOffline ? k.warning : k.success,
+                        borderRadius: BorderRadius.circular(1),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      s.isOffline ? 'LOCAL' : 'ONLINE',
+                      style: AppTheme.microMeta(context, color: s.isOffline ? k.warning : k.success),
+                    ),
+                  ],
                 ),
               ),
             ],

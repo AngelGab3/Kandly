@@ -126,7 +126,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                                   children: [
                                     SubjectPill(subjectArea: card.subjectArea, compact: true),
                                     const SizedBox(width: 8),
-                                    Text(humanArchetypeLabel(card.archetype), style: AppTheme.microMeta(context)),
+                                    Text('·', style: AppTheme.microMeta(context)),
+                                    const SizedBox(width: 8),
+                                    Text(humanArchetypeLabel(card.archetype).toUpperCase(), style: AppTheme.microMeta(context)),
                                     const Spacer(),
                                     if (card.effectiveBackGraphicUrl != null)
                                       Icon(Icons.auto_graph_rounded, size: 17, color: k.accentInk),

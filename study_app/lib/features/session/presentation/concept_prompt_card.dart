@@ -44,38 +44,26 @@ class ConceptPromptCard extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(right: 22),
                 child: Wrap(
-                  spacing: 8,
+                  spacing: 10,
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                  SubjectPill(subjectArea: card.subjectArea),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: k.surfaceSunken,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      humanArchetypeLabel(card.archetype),
+                    SubjectPill(subjectArea: card.subjectArea),
+                    Container(width: 1, height: 11, color: k.borderStrong),
+                    Text(
+                      humanArchetypeLabel(card.archetype).toUpperCase(),
                       style: AppTheme.labelMeta(context, color: k.inkSecondary),
                     ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: k.borderSubtle),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                      child: Text(
-                        card.language.toUpperCase(),
-                        style: AppTheme.microMeta(context),
-                      ),
+                    Text('·', style: AppTheme.labelMeta(context, color: k.inkMuted)),
+                    Text(
+                      card.language.toUpperCase(),
+                      style: AppTheme.microMeta(context, color: k.inkMuted),
                     ),
                   ],
                 ),
               ),
               if (card.notebookTitle.isNotEmpty) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Text(
                   card.notebookTitle.toUpperCase(),
                   style: AppTheme.microMeta(context, color: k.inkMuted),

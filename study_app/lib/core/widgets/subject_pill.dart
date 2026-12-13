@@ -22,37 +22,26 @@ class SubjectPill extends StatelessWidget {
 
     return Semantics(
       label: 'Materia: ${humanSubjectLabel(subjectArea)}',
-      child: Container(
-        padding: EdgeInsets.symmetric(
-          horizontal: compact ? 8 : 10,
-          vertical: compact ? 3 : 5,
-        ),
-        decoration: BoxDecoration(
-          color: tone.bg,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: tone.dot.withValues(alpha: 0.25)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(
-                color: tone.dot,
-                shape: BoxShape.circle,
-              ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 2.5,
+            height: compact ? 10 : 12,
+            decoration: BoxDecoration(
+              color: tone.dot,
+              borderRadius: BorderRadius.circular(1),
             ),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: (compact
-                      ? AppTheme.microMeta(context, color: tone.fg)
-                      : AppTheme.labelMeta(context, color: tone.fg))
-                  .copyWith(fontWeight: FontWeight.w600),
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 7),
+          Text(
+            label,
+            style: (compact
+                    ? AppTheme.microMeta(context, color: tone.fg)
+                    : AppTheme.labelMeta(context, color: tone.fg))
+                .copyWith(fontWeight: FontWeight.w700),
+          ),
+        ],
       ),
     );
   }

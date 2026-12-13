@@ -28,12 +28,18 @@ void showLibraryCardSheet(BuildContext context, StudyCard card) {
         padding: const EdgeInsets.all(24),
         children: [
           Wrap(
-            spacing: 8,
+            spacing: 10,
             runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               SubjectPill(subjectArea: card.subjectArea),
-              Chip(label: Text(humanArchetypeLabel(card.archetype))),
-              Chip(label: Text('reps=${card.reps}')),
+              Container(width: 1, height: 11, color: k.borderStrong),
+              Text(
+                humanArchetypeLabel(card.archetype).toUpperCase(),
+                style: AppTheme.labelMeta(ctx, color: k.inkSecondary),
+              ),
+              Text('·', style: AppTheme.labelMeta(ctx, color: k.inkMuted)),
+              Text('reps=${card.reps}', style: AppTheme.microMeta(ctx, color: k.inkMuted)),
             ],
           ),
           const SizedBox(height: 14),

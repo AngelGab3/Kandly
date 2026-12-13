@@ -106,7 +106,7 @@ def render_digest_html(
 
     spotlight_html = ""
     if spotlight is not None:
-        sp_subj_lbl, sp_bg, sp_fg = human_subject_meta(str(spotlight.get("subject_area", "")))
+        sp_subj_lbl, _, sp_fg = human_subject_meta(str(spotlight.get("subject_area", "")))
         sp_arch = html.escape(human_archetype_label(str(spotlight.get("archetype", ""))))
         sp_title = html.escape(str(spotlight.get("title", "")))
         sp_nb = html.escape(str(spotlight.get("notebook_title") or "Cuaderno de notas"))
@@ -128,12 +128,12 @@ def render_digest_html(
               <div style="font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;font-weight:600;letter-spacing:0.08em;color:#BD4B00;" class="accent-ink">
                 CONCEPTO DESTACADO DE HOY
               </div>
-              <div style="margin-top:10px;">
-                <span style="display:inline-block;padding:4px 10px;border-radius:999px;background:{sp_bg};color:{sp_fg};font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;font-weight:600;">
-                  ● {html.escape(sp_subj_lbl.upper())}
+              <div style="margin-top:10px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;letter-spacing:0.05em;">
+                <span class="ink-primary" style="display:inline-block;border-left:2.5px solid {sp_fg};padding-left:7px;color:{sp_fg};font-weight:700;">
+                  {html.escape(sp_subj_lbl.upper())}
                 </span>
-                <span style="display:inline-block;margin-left:6px;padding:4px 10px;border-radius:999px;background:#F3EDE1;color:#4A443E;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;font-weight:500;" class="chip-muted">
-                  {sp_arch} · {sp_lang}
+                <span class="ink-secondary" style="margin-left:8px;color:#4A443E;font-weight:500;">
+                  |&nbsp;&nbsp;{sp_arch} · {sp_lang}
                 </span>
               </div>
               <h2 style="margin:12px 0 6px 0;font-family:'Fraunces',Georgia,serif;font-size:22px;line-height:1.22;color:#1A1A1A;" class="ink-primary">
@@ -152,7 +152,7 @@ def render_digest_html(
     cards_rows = []
     for c in remaining:
         title = html.escape(str(c.get("title", "")))
-        subj_lbl, s_bg, s_fg = human_subject_meta(str(c.get("subject_area", "")))
+        subj_lbl, _, s_fg = human_subject_meta(str(c.get("subject_area", "")))
         lang = html.escape(str(c.get("language", "es")).upper())
         arch = html.escape(human_archetype_label(str(c.get("archetype", ""))))
         nb = html.escape(str(c.get("notebook_title") or ""))
@@ -162,11 +162,11 @@ def render_digest_html(
             <tr>
               <td style="padding:14px 4px;border-bottom:1px solid #E8E1D5;" class="row-border">
                 <div style="font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;letter-spacing:0.04em;">
-                  <span style="display:inline-block;padding:2px 8px;border-radius:999px;background:{s_bg};color:{s_fg};font-weight:600;">
+                  <span class="ink-primary" style="display:inline-block;border-left:2.5px solid {s_fg};padding-left:7px;color:{s_fg};font-weight:700;">
                     {html.escape(subj_lbl.upper())}
                   </span>
-                  <span style="margin-left:6px;color:#6B655F;" class="ink-muted">
-                    {arch} · {lang}{svg_badge}
+                  <span style="margin-left:8px;color:#6B655F;" class="ink-muted">
+                    |&nbsp;&nbsp;{arch} · {lang}{svg_badge}
                   </span>
                 </div>
                 <div style="font-family:'Fraunces',Georgia,serif;font-size:17px;font-weight:600;color:#1A1A1A;margin-top:6px;line-height:1.3;" class="ink-primary">
