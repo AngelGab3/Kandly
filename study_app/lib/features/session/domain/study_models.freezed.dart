@@ -843,7 +843,7 @@ as String,
 /// @nodoc
 mixin _$StudyCard {
 
- String get id; String get title; String get archetype; String get language; String get subjectArea; String get notebookTitle; String get promptLatex; String get formalSynthesisLatex; AtomicRubric get atomicRubric; List<String> get glossaryTerms; String? get frontSvgUrl; String? get backSvgUrl; String? get frontPngUrl; String? get backPngUrl; String? get graphicEngine; String get status; String? get due; double? get stability; double? get difficulty; int get reps; int get lapses;
+ String get id; String get title; String get archetype; String get language; String get subjectArea; String get notebookTitle; String get promptLatex; String get formalSynthesisLatex; AtomicRubric get atomicRubric; List<String> get glossaryTerms; String? get frontSvgUrl; String? get backSvgUrl; String? get frontPngUrl; String? get backPngUrl; String? get graphicEngine; String get status; String? get due; double? get stability; double? get difficulty; int get reps; int get lapses; String? get notebookId; String? get pageId; int? get pageIndex; Map<String, double>? get anchorBbox;
 /// Create a copy of StudyCard
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -856,16 +856,16 @@ $StudyCardCopyWith<StudyCard> get copyWith => _$StudyCardCopyWithImpl<StudyCard>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is StudyCard&&(identical(other.id, id) || other.id == id)&&(identical(other.title, title) || other.title == title)&&(identical(other.archetype, archetype) || other.archetype == archetype)&&(identical(other.language, language) || other.language == language)&&(identical(other.subjectArea, subjectArea) || other.subjectArea == subjectArea)&&(identical(other.notebookTitle, notebookTitle) || other.notebookTitle == notebookTitle)&&(identical(other.promptLatex, promptLatex) || other.promptLatex == promptLatex)&&(identical(other.formalSynthesisLatex, formalSynthesisLatex) || other.formalSynthesisLatex == formalSynthesisLatex)&&(identical(other.atomicRubric, atomicRubric) || other.atomicRubric == atomicRubric)&&const DeepCollectionEquality().equals(other.glossaryTerms, glossaryTerms)&&(identical(other.frontSvgUrl, frontSvgUrl) || other.frontSvgUrl == frontSvgUrl)&&(identical(other.backSvgUrl, backSvgUrl) || other.backSvgUrl == backSvgUrl)&&(identical(other.frontPngUrl, frontPngUrl) || other.frontPngUrl == frontPngUrl)&&(identical(other.backPngUrl, backPngUrl) || other.backPngUrl == backPngUrl)&&(identical(other.graphicEngine, graphicEngine) || other.graphicEngine == graphicEngine)&&(identical(other.status, status) || other.status == status)&&(identical(other.due, due) || other.due == due)&&(identical(other.stability, stability) || other.stability == stability)&&(identical(other.difficulty, difficulty) || other.difficulty == difficulty)&&(identical(other.reps, reps) || other.reps == reps)&&(identical(other.lapses, lapses) || other.lapses == lapses));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is StudyCard&&(identical(other.id, id) || other.id == id)&&(identical(other.title, title) || other.title == title)&&(identical(other.archetype, archetype) || other.archetype == archetype)&&(identical(other.language, language) || other.language == language)&&(identical(other.subjectArea, subjectArea) || other.subjectArea == subjectArea)&&(identical(other.notebookTitle, notebookTitle) || other.notebookTitle == notebookTitle)&&(identical(other.promptLatex, promptLatex) || other.promptLatex == promptLatex)&&(identical(other.formalSynthesisLatex, formalSynthesisLatex) || other.formalSynthesisLatex == formalSynthesisLatex)&&(identical(other.atomicRubric, atomicRubric) || other.atomicRubric == atomicRubric)&&const DeepCollectionEquality().equals(other.glossaryTerms, glossaryTerms)&&(identical(other.frontSvgUrl, frontSvgUrl) || other.frontSvgUrl == frontSvgUrl)&&(identical(other.backSvgUrl, backSvgUrl) || other.backSvgUrl == backSvgUrl)&&(identical(other.frontPngUrl, frontPngUrl) || other.frontPngUrl == frontPngUrl)&&(identical(other.backPngUrl, backPngUrl) || other.backPngUrl == backPngUrl)&&(identical(other.graphicEngine, graphicEngine) || other.graphicEngine == graphicEngine)&&(identical(other.status, status) || other.status == status)&&(identical(other.due, due) || other.due == due)&&(identical(other.stability, stability) || other.stability == stability)&&(identical(other.difficulty, difficulty) || other.difficulty == difficulty)&&(identical(other.reps, reps) || other.reps == reps)&&(identical(other.lapses, lapses) || other.lapses == lapses)&&(identical(other.notebookId, notebookId) || other.notebookId == notebookId)&&(identical(other.pageId, pageId) || other.pageId == pageId)&&(identical(other.pageIndex, pageIndex) || other.pageIndex == pageIndex)&&const DeepCollectionEquality().equals(other.anchorBbox, anchorBbox));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hashAll([runtimeType,id,title,archetype,language,subjectArea,notebookTitle,promptLatex,formalSynthesisLatex,atomicRubric,const DeepCollectionEquality().hash(glossaryTerms),frontSvgUrl,backSvgUrl,frontPngUrl,backPngUrl,graphicEngine,status,due,stability,difficulty,reps,lapses]);
+int get hashCode => Object.hashAll([runtimeType,id,title,archetype,language,subjectArea,notebookTitle,promptLatex,formalSynthesisLatex,atomicRubric,const DeepCollectionEquality().hash(glossaryTerms),frontSvgUrl,backSvgUrl,frontPngUrl,backPngUrl,graphicEngine,status,due,stability,difficulty,reps,lapses,notebookId,pageId,pageIndex,const DeepCollectionEquality().hash(anchorBbox)]);
 
 @override
 String toString() {
-  return 'StudyCard(id: $id, title: $title, archetype: $archetype, language: $language, subjectArea: $subjectArea, notebookTitle: $notebookTitle, promptLatex: $promptLatex, formalSynthesisLatex: $formalSynthesisLatex, atomicRubric: $atomicRubric, glossaryTerms: $glossaryTerms, frontSvgUrl: $frontSvgUrl, backSvgUrl: $backSvgUrl, frontPngUrl: $frontPngUrl, backPngUrl: $backPngUrl, graphicEngine: $graphicEngine, status: $status, due: $due, stability: $stability, difficulty: $difficulty, reps: $reps, lapses: $lapses)';
+  return 'StudyCard(id: $id, title: $title, archetype: $archetype, language: $language, subjectArea: $subjectArea, notebookTitle: $notebookTitle, promptLatex: $promptLatex, formalSynthesisLatex: $formalSynthesisLatex, atomicRubric: $atomicRubric, glossaryTerms: $glossaryTerms, frontSvgUrl: $frontSvgUrl, backSvgUrl: $backSvgUrl, frontPngUrl: $frontPngUrl, backPngUrl: $backPngUrl, graphicEngine: $graphicEngine, status: $status, due: $due, stability: $stability, difficulty: $difficulty, reps: $reps, lapses: $lapses, notebookId: $notebookId, pageId: $pageId, pageIndex: $pageIndex, anchorBbox: $anchorBbox)';
 }
 
 
@@ -876,7 +876,7 @@ abstract mixin class $StudyCardCopyWith<$Res>  {
   factory $StudyCardCopyWith(StudyCard value, $Res Function(StudyCard) _then) = _$StudyCardCopyWithImpl;
 @useResult
 $Res call({
- String id, String title, String archetype, String language, String subjectArea, String notebookTitle, String promptLatex, String formalSynthesisLatex, AtomicRubric atomicRubric, List<String> glossaryTerms, String? frontSvgUrl, String? backSvgUrl, String? frontPngUrl, String? backPngUrl, String? graphicEngine, String status, String? due, double? stability, double? difficulty, int reps, int lapses
+ String id, String title, String archetype, String language, String subjectArea, String notebookTitle, String promptLatex, String formalSynthesisLatex, AtomicRubric atomicRubric, List<String> glossaryTerms, String? frontSvgUrl, String? backSvgUrl, String? frontPngUrl, String? backPngUrl, String? graphicEngine, String status, String? due, double? stability, double? difficulty, int reps, int lapses, String? notebookId, String? pageId, int? pageIndex, Map<String, double>? anchorBbox
 });
 
 
@@ -893,7 +893,7 @@ class _$StudyCardCopyWithImpl<$Res>
 
 /// Create a copy of StudyCard
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? title = null,Object? archetype = null,Object? language = null,Object? subjectArea = null,Object? notebookTitle = null,Object? promptLatex = null,Object? formalSynthesisLatex = null,Object? atomicRubric = null,Object? glossaryTerms = null,Object? frontSvgUrl = freezed,Object? backSvgUrl = freezed,Object? frontPngUrl = freezed,Object? backPngUrl = freezed,Object? graphicEngine = freezed,Object? status = null,Object? due = freezed,Object? stability = freezed,Object? difficulty = freezed,Object? reps = null,Object? lapses = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? title = null,Object? archetype = null,Object? language = null,Object? subjectArea = null,Object? notebookTitle = null,Object? promptLatex = null,Object? formalSynthesisLatex = null,Object? atomicRubric = null,Object? glossaryTerms = null,Object? frontSvgUrl = freezed,Object? backSvgUrl = freezed,Object? frontPngUrl = freezed,Object? backPngUrl = freezed,Object? graphicEngine = freezed,Object? status = null,Object? due = freezed,Object? stability = freezed,Object? difficulty = freezed,Object? reps = null,Object? lapses = null,Object? notebookId = freezed,Object? pageId = freezed,Object? pageIndex = freezed,Object? anchorBbox = freezed,}) {
   return _then(_self.copyWith(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,title: null == title ? _self.title : title // ignore: cast_nullable_to_non_nullable
@@ -916,7 +916,11 @@ as String?,stability: freezed == stability ? _self.stability : stability // igno
 as double?,difficulty: freezed == difficulty ? _self.difficulty : difficulty // ignore: cast_nullable_to_non_nullable
 as double?,reps: null == reps ? _self.reps : reps // ignore: cast_nullable_to_non_nullable
 as int,lapses: null == lapses ? _self.lapses : lapses // ignore: cast_nullable_to_non_nullable
-as int,
+as int,notebookId: freezed == notebookId ? _self.notebookId : notebookId // ignore: cast_nullable_to_non_nullable
+as String?,pageId: freezed == pageId ? _self.pageId : pageId // ignore: cast_nullable_to_non_nullable
+as String?,pageIndex: freezed == pageIndex ? _self.pageIndex : pageIndex // ignore: cast_nullable_to_non_nullable
+as int?,anchorBbox: freezed == anchorBbox ? _self.anchorBbox : anchorBbox // ignore: cast_nullable_to_non_nullable
+as Map<String, double>?,
   ));
 }
 /// Create a copy of StudyCard
@@ -1010,10 +1014,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String title,  String archetype,  String language,  String subjectArea,  String notebookTitle,  String promptLatex,  String formalSynthesisLatex,  AtomicRubric atomicRubric,  List<String> glossaryTerms,  String? frontSvgUrl,  String? backSvgUrl,  String? frontPngUrl,  String? backPngUrl,  String? graphicEngine,  String status,  String? due,  double? stability,  double? difficulty,  int reps,  int lapses)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String title,  String archetype,  String language,  String subjectArea,  String notebookTitle,  String promptLatex,  String formalSynthesisLatex,  AtomicRubric atomicRubric,  List<String> glossaryTerms,  String? frontSvgUrl,  String? backSvgUrl,  String? frontPngUrl,  String? backPngUrl,  String? graphicEngine,  String status,  String? due,  double? stability,  double? difficulty,  int reps,  int lapses,  String? notebookId,  String? pageId,  int? pageIndex,  Map<String, double>? anchorBbox)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _StudyCard() when $default != null:
-return $default(_that.id,_that.title,_that.archetype,_that.language,_that.subjectArea,_that.notebookTitle,_that.promptLatex,_that.formalSynthesisLatex,_that.atomicRubric,_that.glossaryTerms,_that.frontSvgUrl,_that.backSvgUrl,_that.frontPngUrl,_that.backPngUrl,_that.graphicEngine,_that.status,_that.due,_that.stability,_that.difficulty,_that.reps,_that.lapses);case _:
+return $default(_that.id,_that.title,_that.archetype,_that.language,_that.subjectArea,_that.notebookTitle,_that.promptLatex,_that.formalSynthesisLatex,_that.atomicRubric,_that.glossaryTerms,_that.frontSvgUrl,_that.backSvgUrl,_that.frontPngUrl,_that.backPngUrl,_that.graphicEngine,_that.status,_that.due,_that.stability,_that.difficulty,_that.reps,_that.lapses,_that.notebookId,_that.pageId,_that.pageIndex,_that.anchorBbox);case _:
   return orElse();
 
 }
@@ -1031,10 +1035,10 @@ return $default(_that.id,_that.title,_that.archetype,_that.language,_that.subjec
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String title,  String archetype,  String language,  String subjectArea,  String notebookTitle,  String promptLatex,  String formalSynthesisLatex,  AtomicRubric atomicRubric,  List<String> glossaryTerms,  String? frontSvgUrl,  String? backSvgUrl,  String? frontPngUrl,  String? backPngUrl,  String? graphicEngine,  String status,  String? due,  double? stability,  double? difficulty,  int reps,  int lapses)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String title,  String archetype,  String language,  String subjectArea,  String notebookTitle,  String promptLatex,  String formalSynthesisLatex,  AtomicRubric atomicRubric,  List<String> glossaryTerms,  String? frontSvgUrl,  String? backSvgUrl,  String? frontPngUrl,  String? backPngUrl,  String? graphicEngine,  String status,  String? due,  double? stability,  double? difficulty,  int reps,  int lapses,  String? notebookId,  String? pageId,  int? pageIndex,  Map<String, double>? anchorBbox)  $default,) {final _that = this;
 switch (_that) {
 case _StudyCard():
-return $default(_that.id,_that.title,_that.archetype,_that.language,_that.subjectArea,_that.notebookTitle,_that.promptLatex,_that.formalSynthesisLatex,_that.atomicRubric,_that.glossaryTerms,_that.frontSvgUrl,_that.backSvgUrl,_that.frontPngUrl,_that.backPngUrl,_that.graphicEngine,_that.status,_that.due,_that.stability,_that.difficulty,_that.reps,_that.lapses);case _:
+return $default(_that.id,_that.title,_that.archetype,_that.language,_that.subjectArea,_that.notebookTitle,_that.promptLatex,_that.formalSynthesisLatex,_that.atomicRubric,_that.glossaryTerms,_that.frontSvgUrl,_that.backSvgUrl,_that.frontPngUrl,_that.backPngUrl,_that.graphicEngine,_that.status,_that.due,_that.stability,_that.difficulty,_that.reps,_that.lapses,_that.notebookId,_that.pageId,_that.pageIndex,_that.anchorBbox);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -1051,10 +1055,10 @@ return $default(_that.id,_that.title,_that.archetype,_that.language,_that.subjec
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String title,  String archetype,  String language,  String subjectArea,  String notebookTitle,  String promptLatex,  String formalSynthesisLatex,  AtomicRubric atomicRubric,  List<String> glossaryTerms,  String? frontSvgUrl,  String? backSvgUrl,  String? frontPngUrl,  String? backPngUrl,  String? graphicEngine,  String status,  String? due,  double? stability,  double? difficulty,  int reps,  int lapses)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String title,  String archetype,  String language,  String subjectArea,  String notebookTitle,  String promptLatex,  String formalSynthesisLatex,  AtomicRubric atomicRubric,  List<String> glossaryTerms,  String? frontSvgUrl,  String? backSvgUrl,  String? frontPngUrl,  String? backPngUrl,  String? graphicEngine,  String status,  String? due,  double? stability,  double? difficulty,  int reps,  int lapses,  String? notebookId,  String? pageId,  int? pageIndex,  Map<String, double>? anchorBbox)?  $default,) {final _that = this;
 switch (_that) {
 case _StudyCard() when $default != null:
-return $default(_that.id,_that.title,_that.archetype,_that.language,_that.subjectArea,_that.notebookTitle,_that.promptLatex,_that.formalSynthesisLatex,_that.atomicRubric,_that.glossaryTerms,_that.frontSvgUrl,_that.backSvgUrl,_that.frontPngUrl,_that.backPngUrl,_that.graphicEngine,_that.status,_that.due,_that.stability,_that.difficulty,_that.reps,_that.lapses);case _:
+return $default(_that.id,_that.title,_that.archetype,_that.language,_that.subjectArea,_that.notebookTitle,_that.promptLatex,_that.formalSynthesisLatex,_that.atomicRubric,_that.glossaryTerms,_that.frontSvgUrl,_that.backSvgUrl,_that.frontPngUrl,_that.backPngUrl,_that.graphicEngine,_that.status,_that.due,_that.stability,_that.difficulty,_that.reps,_that.lapses,_that.notebookId,_that.pageId,_that.pageIndex,_that.anchorBbox);case _:
   return null;
 
 }
@@ -1066,7 +1070,7 @@ return $default(_that.id,_that.title,_that.archetype,_that.language,_that.subjec
 @JsonSerializable()
 
 class _StudyCard extends StudyCard {
-  const _StudyCard({required this.id, required this.title, this.archetype = 'oral_synthesis', this.language = 'en', this.subjectArea = 'interdisciplinary', this.notebookTitle = '', this.promptLatex = '', this.formalSynthesisLatex = '', this.atomicRubric = const AtomicRubric(), final  List<String> glossaryTerms = const [], this.frontSvgUrl, this.backSvgUrl, this.frontPngUrl, this.backPngUrl, this.graphicEngine, this.status = 'active', this.due, this.stability, this.difficulty, this.reps = 0, this.lapses = 0}): _glossaryTerms = glossaryTerms,super._();
+  const _StudyCard({required this.id, required this.title, this.archetype = 'oral_synthesis', this.language = 'en', this.subjectArea = 'interdisciplinary', this.notebookTitle = '', this.promptLatex = '', this.formalSynthesisLatex = '', this.atomicRubric = const AtomicRubric(), final  List<String> glossaryTerms = const [], this.frontSvgUrl, this.backSvgUrl, this.frontPngUrl, this.backPngUrl, this.graphicEngine, this.status = 'active', this.due, this.stability, this.difficulty, this.reps = 0, this.lapses = 0, this.notebookId, this.pageId, this.pageIndex, final  Map<String, double>? anchorBbox}): _glossaryTerms = glossaryTerms,_anchorBbox = anchorBbox,super._();
   factory _StudyCard.fromJson(Map<String, dynamic> json) => _$StudyCardFromJson(json);
 
 @override final  String id;
@@ -1096,6 +1100,18 @@ class _StudyCard extends StudyCard {
 @override final  double? difficulty;
 @override@JsonKey() final  int reps;
 @override@JsonKey() final  int lapses;
+@override final  String? notebookId;
+@override final  String? pageId;
+@override final  int? pageIndex;
+ final  Map<String, double>? _anchorBbox;
+@override Map<String, double>? get anchorBbox {
+  final value = _anchorBbox;
+  if (value == null) return null;
+  if (_anchorBbox is EqualUnmodifiableMapView) return _anchorBbox;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableMapView(value);
+}
+
 
 /// Create a copy of StudyCard
 /// with the given fields replaced by the non-null parameter values.
@@ -1110,16 +1126,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _StudyCard&&(identical(other.id, id) || other.id == id)&&(identical(other.title, title) || other.title == title)&&(identical(other.archetype, archetype) || other.archetype == archetype)&&(identical(other.language, language) || other.language == language)&&(identical(other.subjectArea, subjectArea) || other.subjectArea == subjectArea)&&(identical(other.notebookTitle, notebookTitle) || other.notebookTitle == notebookTitle)&&(identical(other.promptLatex, promptLatex) || other.promptLatex == promptLatex)&&(identical(other.formalSynthesisLatex, formalSynthesisLatex) || other.formalSynthesisLatex == formalSynthesisLatex)&&(identical(other.atomicRubric, atomicRubric) || other.atomicRubric == atomicRubric)&&const DeepCollectionEquality().equals(other._glossaryTerms, _glossaryTerms)&&(identical(other.frontSvgUrl, frontSvgUrl) || other.frontSvgUrl == frontSvgUrl)&&(identical(other.backSvgUrl, backSvgUrl) || other.backSvgUrl == backSvgUrl)&&(identical(other.frontPngUrl, frontPngUrl) || other.frontPngUrl == frontPngUrl)&&(identical(other.backPngUrl, backPngUrl) || other.backPngUrl == backPngUrl)&&(identical(other.graphicEngine, graphicEngine) || other.graphicEngine == graphicEngine)&&(identical(other.status, status) || other.status == status)&&(identical(other.due, due) || other.due == due)&&(identical(other.stability, stability) || other.stability == stability)&&(identical(other.difficulty, difficulty) || other.difficulty == difficulty)&&(identical(other.reps, reps) || other.reps == reps)&&(identical(other.lapses, lapses) || other.lapses == lapses));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _StudyCard&&(identical(other.id, id) || other.id == id)&&(identical(other.title, title) || other.title == title)&&(identical(other.archetype, archetype) || other.archetype == archetype)&&(identical(other.language, language) || other.language == language)&&(identical(other.subjectArea, subjectArea) || other.subjectArea == subjectArea)&&(identical(other.notebookTitle, notebookTitle) || other.notebookTitle == notebookTitle)&&(identical(other.promptLatex, promptLatex) || other.promptLatex == promptLatex)&&(identical(other.formalSynthesisLatex, formalSynthesisLatex) || other.formalSynthesisLatex == formalSynthesisLatex)&&(identical(other.atomicRubric, atomicRubric) || other.atomicRubric == atomicRubric)&&const DeepCollectionEquality().equals(other._glossaryTerms, _glossaryTerms)&&(identical(other.frontSvgUrl, frontSvgUrl) || other.frontSvgUrl == frontSvgUrl)&&(identical(other.backSvgUrl, backSvgUrl) || other.backSvgUrl == backSvgUrl)&&(identical(other.frontPngUrl, frontPngUrl) || other.frontPngUrl == frontPngUrl)&&(identical(other.backPngUrl, backPngUrl) || other.backPngUrl == backPngUrl)&&(identical(other.graphicEngine, graphicEngine) || other.graphicEngine == graphicEngine)&&(identical(other.status, status) || other.status == status)&&(identical(other.due, due) || other.due == due)&&(identical(other.stability, stability) || other.stability == stability)&&(identical(other.difficulty, difficulty) || other.difficulty == difficulty)&&(identical(other.reps, reps) || other.reps == reps)&&(identical(other.lapses, lapses) || other.lapses == lapses)&&(identical(other.notebookId, notebookId) || other.notebookId == notebookId)&&(identical(other.pageId, pageId) || other.pageId == pageId)&&(identical(other.pageIndex, pageIndex) || other.pageIndex == pageIndex)&&const DeepCollectionEquality().equals(other._anchorBbox, _anchorBbox));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hashAll([runtimeType,id,title,archetype,language,subjectArea,notebookTitle,promptLatex,formalSynthesisLatex,atomicRubric,const DeepCollectionEquality().hash(_glossaryTerms),frontSvgUrl,backSvgUrl,frontPngUrl,backPngUrl,graphicEngine,status,due,stability,difficulty,reps,lapses]);
+int get hashCode => Object.hashAll([runtimeType,id,title,archetype,language,subjectArea,notebookTitle,promptLatex,formalSynthesisLatex,atomicRubric,const DeepCollectionEquality().hash(_glossaryTerms),frontSvgUrl,backSvgUrl,frontPngUrl,backPngUrl,graphicEngine,status,due,stability,difficulty,reps,lapses,notebookId,pageId,pageIndex,const DeepCollectionEquality().hash(_anchorBbox)]);
 
 @override
 String toString() {
-  return 'StudyCard(id: $id, title: $title, archetype: $archetype, language: $language, subjectArea: $subjectArea, notebookTitle: $notebookTitle, promptLatex: $promptLatex, formalSynthesisLatex: $formalSynthesisLatex, atomicRubric: $atomicRubric, glossaryTerms: $glossaryTerms, frontSvgUrl: $frontSvgUrl, backSvgUrl: $backSvgUrl, frontPngUrl: $frontPngUrl, backPngUrl: $backPngUrl, graphicEngine: $graphicEngine, status: $status, due: $due, stability: $stability, difficulty: $difficulty, reps: $reps, lapses: $lapses)';
+  return 'StudyCard(id: $id, title: $title, archetype: $archetype, language: $language, subjectArea: $subjectArea, notebookTitle: $notebookTitle, promptLatex: $promptLatex, formalSynthesisLatex: $formalSynthesisLatex, atomicRubric: $atomicRubric, glossaryTerms: $glossaryTerms, frontSvgUrl: $frontSvgUrl, backSvgUrl: $backSvgUrl, frontPngUrl: $frontPngUrl, backPngUrl: $backPngUrl, graphicEngine: $graphicEngine, status: $status, due: $due, stability: $stability, difficulty: $difficulty, reps: $reps, lapses: $lapses, notebookId: $notebookId, pageId: $pageId, pageIndex: $pageIndex, anchorBbox: $anchorBbox)';
 }
 
 
@@ -1130,7 +1146,7 @@ abstract mixin class _$StudyCardCopyWith<$Res> implements $StudyCardCopyWith<$Re
   factory _$StudyCardCopyWith(_StudyCard value, $Res Function(_StudyCard) _then) = __$StudyCardCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String title, String archetype, String language, String subjectArea, String notebookTitle, String promptLatex, String formalSynthesisLatex, AtomicRubric atomicRubric, List<String> glossaryTerms, String? frontSvgUrl, String? backSvgUrl, String? frontPngUrl, String? backPngUrl, String? graphicEngine, String status, String? due, double? stability, double? difficulty, int reps, int lapses
+ String id, String title, String archetype, String language, String subjectArea, String notebookTitle, String promptLatex, String formalSynthesisLatex, AtomicRubric atomicRubric, List<String> glossaryTerms, String? frontSvgUrl, String? backSvgUrl, String? frontPngUrl, String? backPngUrl, String? graphicEngine, String status, String? due, double? stability, double? difficulty, int reps, int lapses, String? notebookId, String? pageId, int? pageIndex, Map<String, double>? anchorBbox
 });
 
 
@@ -1147,7 +1163,7 @@ class __$StudyCardCopyWithImpl<$Res>
 
 /// Create a copy of StudyCard
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? title = null,Object? archetype = null,Object? language = null,Object? subjectArea = null,Object? notebookTitle = null,Object? promptLatex = null,Object? formalSynthesisLatex = null,Object? atomicRubric = null,Object? glossaryTerms = null,Object? frontSvgUrl = freezed,Object? backSvgUrl = freezed,Object? frontPngUrl = freezed,Object? backPngUrl = freezed,Object? graphicEngine = freezed,Object? status = null,Object? due = freezed,Object? stability = freezed,Object? difficulty = freezed,Object? reps = null,Object? lapses = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? title = null,Object? archetype = null,Object? language = null,Object? subjectArea = null,Object? notebookTitle = null,Object? promptLatex = null,Object? formalSynthesisLatex = null,Object? atomicRubric = null,Object? glossaryTerms = null,Object? frontSvgUrl = freezed,Object? backSvgUrl = freezed,Object? frontPngUrl = freezed,Object? backPngUrl = freezed,Object? graphicEngine = freezed,Object? status = null,Object? due = freezed,Object? stability = freezed,Object? difficulty = freezed,Object? reps = null,Object? lapses = null,Object? notebookId = freezed,Object? pageId = freezed,Object? pageIndex = freezed,Object? anchorBbox = freezed,}) {
   return _then(_StudyCard(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,title: null == title ? _self.title : title // ignore: cast_nullable_to_non_nullable
@@ -1170,7 +1186,11 @@ as String?,stability: freezed == stability ? _self.stability : stability // igno
 as double?,difficulty: freezed == difficulty ? _self.difficulty : difficulty // ignore: cast_nullable_to_non_nullable
 as double?,reps: null == reps ? _self.reps : reps // ignore: cast_nullable_to_non_nullable
 as int,lapses: null == lapses ? _self.lapses : lapses // ignore: cast_nullable_to_non_nullable
-as int,
+as int,notebookId: freezed == notebookId ? _self.notebookId : notebookId // ignore: cast_nullable_to_non_nullable
+as String?,pageId: freezed == pageId ? _self.pageId : pageId // ignore: cast_nullable_to_non_nullable
+as String?,pageIndex: freezed == pageIndex ? _self.pageIndex : pageIndex // ignore: cast_nullable_to_non_nullable
+as int?,anchorBbox: freezed == anchorBbox ? _self._anchorBbox : anchorBbox // ignore: cast_nullable_to_non_nullable
+as Map<String, double>?,
   ));
 }
 

@@ -339,10 +339,1109 @@
           }
         }
       }
+    },
+    "/notebooks": {
+      "get": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "List Notebooks",
+        "operationId": "list_notebooks_notebooks_get",
+        "parameters": [
+          {
+            "name": "subject",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Subject"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebooksListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Create Notebook",
+        "operationId": "create_notebook_notebooks_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateNotebookRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookDocumentDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notebooks/{notebook_id}": {
+      "get": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Get Notebook",
+        "operationId": "get_notebook_notebooks__notebook_id__get",
+        "parameters": [
+          {
+            "name": "notebook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Notebook Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookDocumentDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Delete Notebook",
+        "operationId": "delete_notebook_notebooks__notebook_id__delete",
+        "parameters": [
+          {
+            "name": "notebook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Notebook Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Delete Notebook Notebooks  Notebook Id  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notebooks/{notebook_id}/ops": {
+      "post": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Push Notebook Ops",
+        "operationId": "push_notebook_ops_notebooks__notebook_id__ops_post",
+        "parameters": [
+          {
+            "name": "notebook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Notebook Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushNotebookOpsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushNotebookOpsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Pull Notebook Ops",
+        "operationId": "pull_notebook_ops_notebooks__notebook_id__ops_get",
+        "parameters": [
+          {
+            "name": "notebook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Notebook Id"
+            }
+          },
+          {
+            "name": "since_seq",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Since Seq"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PullNotebookOpsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notebooks/import-cnote": {
+      "post": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Import Cnote Endpoint",
+        "operationId": "import_cnote_endpoint_notebooks_import_cnote_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportCnoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookDocumentDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notebooks/import-pdf": {
+      "post": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Import Pdf Endpoint",
+        "operationId": "import_pdf_endpoint_notebooks_import_pdf_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportPdfRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookDocumentDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notebooks/{notebook_id}/pdf-page/{page_index}": {
+      "get": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Render Notebook Pdf Background",
+        "operationId": "render_notebook_pdf_background_notebooks__notebook_id__pdf_page__page_index__get",
+        "parameters": [
+          {
+            "name": "notebook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Notebook Id"
+            }
+          },
+          {
+            "name": "page_index",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Page Index"
+            }
+          },
+          {
+            "name": "dpi",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 300,
+              "minimum": 72,
+              "default": 180,
+              "title": "Dpi"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notebooks/{notebook_id}/pages/{page_id}/pdf-background": {
+      "get": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Render Notebook Pdf Background By Page Id",
+        "operationId": "render_notebook_pdf_background_by_page_id_notebooks__notebook_id__pages__page_id__pdf_background_get",
+        "parameters": [
+          {
+            "name": "notebook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Notebook Id"
+            }
+          },
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Page Id"
+            }
+          },
+          {
+            "name": "dpi",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 300,
+              "minimum": 72,
+              "default": 180,
+              "title": "Dpi"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notebooks/{notebook_id}/export.pdf": {
+      "get": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Export Notebook Pdf",
+        "operationId": "export_notebook_pdf_notebooks__notebook_id__export_pdf_get",
+        "parameters": [
+          {
+            "name": "notebook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Notebook Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notebooks/{notebook_id}/assets/graphics/{filename}": {
+      "get": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Get Notebook Graphic",
+        "operationId": "get_notebook_graphic_notebooks__notebook_id__assets_graphics__filename__get",
+        "parameters": [
+          {
+            "name": "notebook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Notebook Id"
+            }
+          },
+          {
+            "name": "filename",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Filename"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notebooks/{notebook_id}/audio/{page_id}": {
+      "post": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Upload Page Audio",
+        "operationId": "upload_page_audio_notebooks__notebook_id__audio__page_id__post",
+        "parameters": [
+          {
+            "name": "notebook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Notebook Id"
+            }
+          },
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Page Id"
+            }
+          },
+          {
+            "name": "duration_ms",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Duration Ms"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Upload Page Audio Notebooks  Notebook Id  Audio  Page Id  Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Download Page Audio",
+        "operationId": "download_page_audio_notebooks__notebook_id__audio__page_id__get",
+        "parameters": [
+          {
+            "name": "notebook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Notebook Id"
+            }
+          },
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Page Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notebooks/{notebook_id}/anchors": {
+      "get": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Get Notebook Anchors",
+        "operationId": "get_notebook_anchors_notebooks__notebook_id__anchors_get",
+        "parameters": [
+          {
+            "name": "notebook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Notebook Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookAnchorsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/lasso/audit-proof": {
+      "post": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Lasso Audit Endpoint",
+        "operationId": "lasso_audit_endpoint_lasso_audit_proof_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LassoAuditRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LassoAuditResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/lasso/embed-graphic": {
+      "post": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Lasso Graphic Endpoint",
+        "operationId": "lasso_graphic_endpoint_lasso_embed_graphic_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LassoGraphicRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LassoGraphicResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/lasso/distill-cards": {
+      "post": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Lasso Distill Endpoint",
+        "operationId": "lasso_distill_endpoint_lasso_distill_cards_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LassoDistillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LassoDistillResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/search/notebooks": {
+      "get": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Search Notebooks Endpoint",
+        "operationId": "search_notebooks_endpoint_search_notebooks_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 15,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookSearchResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vault/history": {
+      "get": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Vault History",
+        "operationId": "vault_history_vault_history_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 30,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "notebook_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Notebook Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultHistoryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vault/snapshot": {
+      "post": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Vault Snapshot",
+        "operationId": "vault_snapshot_vault_snapshot_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VaultSnapshotRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Vault Snapshot Vault Snapshot Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vault/restore": {
+      "post": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Vault Restore",
+        "operationId": "vault_restore_vault_restore_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VaultRestoreRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultRestoreResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vault/scan-readings": {
+      "post": {
+        "tags": [
+          "Kandly Studio Notebooks"
+        ],
+        "summary": "Vault Scan Readings",
+        "operationId": "vault_scan_readings_vault_scan_readings_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Vault Scan Readings Vault Scan Readings Post"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AnchorBBox": {
+        "properties": {
+          "x": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Y"
+          },
+          "width": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Width"
+          },
+          "height": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Height"
+          }
+        },
+        "type": "object",
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "AnchorBBox"
+      },
       "AtomicRubric": {
         "properties": {
           "propositions": {
@@ -360,6 +1459,72 @@
         },
         "type": "object",
         "title": "AtomicRubric"
+      },
+      "CanvasObjectDto": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "page_id": {
+            "type": "string",
+            "title": "Page Id"
+          },
+          "object_type": {
+            "type": "string",
+            "enum": [
+              "text",
+              "latex",
+              "image",
+              "svg_graphic",
+              "audio_track",
+              "socratic_note"
+            ],
+            "title": "Object Type"
+          },
+          "x": {
+            "type": "number",
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "title": "Y"
+          },
+          "width": {
+            "type": "number",
+            "title": "Width"
+          },
+          "height": {
+            "type": "number",
+            "title": "Height"
+          },
+          "rotation": {
+            "type": "number",
+            "title": "Rotation",
+            "default": 0.0
+          },
+          "z_index": {
+            "type": "integer",
+            "title": "Z Index",
+            "default": 0
+          },
+          "data": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "page_id",
+          "object_type",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "CanvasObjectDto"
       },
       "CardDto": {
         "properties": {
@@ -592,6 +1757,53 @@
               }
             ],
             "title": "Subject Area"
+          },
+          "notebook_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notebook Id"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Id"
+          },
+          "page_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Index"
+          },
+          "anchor_bbox_json": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor Bbox Json"
           }
         },
         "type": "object",
@@ -625,6 +1837,106 @@
           "cards"
         ],
         "title": "CardsListResponse"
+      },
+      "CreateNotebookRequest": {
+        "properties": {
+          "notebook_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notebook Id"
+          },
+          "initial_page_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Page Ids"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "subject_area": {
+            "type": "string",
+            "enum": [
+              "physics",
+              "mathematics",
+              "computer_science",
+              "interdisciplinary"
+            ],
+            "title": "Subject Area",
+            "default": "mathematics"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "es",
+              "en"
+            ],
+            "title": "Language",
+            "default": "es"
+          },
+          "folder_name": {
+            "type": "string",
+            "title": "Folder Name",
+            "default": ""
+          },
+          "cover_color": {
+            "type": "string",
+            "title": "Cover Color",
+            "default": "#E65C00"
+          },
+          "default_template": {
+            "type": "string",
+            "enum": [
+              "blank",
+              "grid_fine",
+              "grid_medium",
+              "dot_grid",
+              "ruled",
+              "cornell",
+              "axes"
+            ],
+            "title": "Default Template",
+            "default": "dot_grid"
+          },
+          "initial_pages": {
+            "type": "integer",
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Initial Pages",
+            "default": 1
+          },
+          "orientation": {
+            "type": "string",
+            "enum": [
+              "portrait",
+              "landscape"
+            ],
+            "title": "Orientation",
+            "default": "portrait"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "CreateNotebookRequest"
       },
       "EvaluateRequest": {
         "properties": {
@@ -861,6 +2173,1013 @@
         ],
         "title": "HomeMetricsResponse"
       },
+      "ImportCnoteRequest": {
+        "properties": {
+          "cnote_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cnote Path"
+          },
+          "cnote_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cnote Base64"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename",
+            "default": "imported.cnote"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "subject_area": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "physics",
+                  "mathematics",
+                  "computer_science",
+                  "interdisciplinary"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject Area"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "es",
+                  "en"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          }
+        },
+        "type": "object",
+        "title": "ImportCnoteRequest"
+      },
+      "ImportPdfRequest": {
+        "properties": {
+          "pdf_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pdf Path"
+          },
+          "pdf_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pdf Base64"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename",
+            "default": "document.pdf"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "subject_area": {
+            "type": "string",
+            "enum": [
+              "physics",
+              "mathematics",
+              "computer_science",
+              "interdisciplinary"
+            ],
+            "title": "Subject Area",
+            "default": "mathematics"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "es",
+              "en"
+            ],
+            "title": "Language",
+            "default": "es"
+          },
+          "target_notebook_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Notebook Id"
+          },
+          "insert_after_page_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Insert After Page Index"
+          }
+        },
+        "type": "object",
+        "title": "ImportPdfRequest"
+      },
+      "KandlyPoint": {
+        "properties": {
+          "x": {
+            "type": "number",
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "title": "Y"
+          },
+          "p": {
+            "type": "number",
+            "title": "P",
+            "default": 1.0
+          },
+          "tilt": {
+            "type": "number",
+            "title": "Tilt",
+            "default": 0.0
+          },
+          "t": {
+            "type": "integer",
+            "title": "T",
+            "default": 0
+          },
+          "audio_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "x",
+          "y"
+        ],
+        "title": "KandlyPoint"
+      },
+      "KandlyStroke": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "tool": {
+            "type": "string",
+            "enum": [
+              "fountain_pen",
+              "technical_pen",
+              "brush",
+              "highlighter",
+              "auto_shape"
+            ],
+            "title": "Tool",
+            "default": "fountain_pen"
+          },
+          "color": {
+            "type": "integer",
+            "title": "Color",
+            "default": 4279900182
+          },
+          "base_width": {
+            "type": "number",
+            "title": "Base Width",
+            "default": 2.6
+          },
+          "opacity": {
+            "type": "number",
+            "title": "Opacity",
+            "default": 1.0
+          },
+          "is_straight_line": {
+            "type": "boolean",
+            "title": "Is Straight Line",
+            "default": false
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "audio_start_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Start Ms"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/KandlyPoint"
+            },
+            "type": "array",
+            "title": "Points"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "KandlyStroke"
+      },
+      "LassoAuditRequest": {
+        "properties": {
+          "notebook_id": {
+            "type": "string",
+            "title": "Notebook Id"
+          },
+          "page_id": {
+            "type": "string",
+            "title": "Page Id"
+          },
+          "anchor_bbox": {
+            "$ref": "#/components/schemas/AnchorBBox"
+          },
+          "image_base64": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Image Base64"
+          },
+          "mime_type": {
+            "type": "string",
+            "title": "Mime Type",
+            "default": "image/png"
+          },
+          "latex_hint": {
+            "type": "string",
+            "title": "Latex Hint",
+            "default": ""
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "es",
+              "en"
+            ],
+            "title": "Language",
+            "default": "es"
+          }
+        },
+        "type": "object",
+        "required": [
+          "notebook_id",
+          "page_id",
+          "anchor_bbox",
+          "image_base64"
+        ],
+        "title": "LassoAuditRequest"
+      },
+      "LassoAuditResponse": {
+        "properties": {
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "sound",
+              "needs_hypothesis",
+              "sign_or_algebra_error",
+              "boundary_missing"
+            ],
+            "title": "Verdict"
+          },
+          "marginal_note": {
+            "type": "string",
+            "title": "Marginal Note"
+          },
+          "socratic_question": {
+            "type": "string",
+            "title": "Socratic Question"
+          },
+          "missing_hypotheses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Hypotheses"
+          }
+        },
+        "type": "object",
+        "required": [
+          "verdict",
+          "marginal_note",
+          "socratic_question"
+        ],
+        "title": "LassoAuditResponse"
+      },
+      "LassoDistillRequest": {
+        "properties": {
+          "notebook_id": {
+            "type": "string",
+            "title": "Notebook Id"
+          },
+          "page_id": {
+            "type": "string",
+            "title": "Page Id"
+          },
+          "page_index": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Page Index",
+            "default": 0
+          },
+          "anchor_bbox": {
+            "$ref": "#/components/schemas/AnchorBBox"
+          },
+          "image_base64": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Image Base64"
+          },
+          "mime_type": {
+            "type": "string",
+            "title": "Mime Type",
+            "default": "image/png"
+          },
+          "latex_hint": {
+            "type": "string",
+            "title": "Latex Hint",
+            "default": ""
+          },
+          "subject_area": {
+            "type": "string",
+            "enum": [
+              "physics",
+              "mathematics",
+              "computer_science",
+              "interdisciplinary"
+            ],
+            "title": "Subject Area",
+            "default": "mathematics"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "es",
+              "en"
+            ],
+            "title": "Language",
+            "default": "es"
+          }
+        },
+        "type": "object",
+        "required": [
+          "notebook_id",
+          "page_id",
+          "anchor_bbox",
+          "image_base64"
+        ],
+        "title": "LassoDistillRequest"
+      },
+      "LassoDistillResponse": {
+        "properties": {
+          "concept_id": {
+            "type": "string",
+            "title": "Concept Id"
+          },
+          "concept_title": {
+            "type": "string",
+            "title": "Concept Title"
+          },
+          "card_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Card Ids"
+          },
+          "anchors": {
+            "items": {
+              "$ref": "#/components/schemas/PageAnchorMarkerDto"
+            },
+            "type": "array",
+            "title": "Anchors"
+          }
+        },
+        "type": "object",
+        "required": [
+          "concept_id",
+          "concept_title"
+        ],
+        "title": "LassoDistillResponse"
+      },
+      "LassoGraphicRequest": {
+        "properties": {
+          "notebook_id": {
+            "type": "string",
+            "title": "Notebook Id"
+          },
+          "page_id": {
+            "type": "string",
+            "title": "Page Id"
+          },
+          "prompt_or_latex": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Prompt Or Latex"
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "tikz",
+              "matplotlib"
+            ],
+            "title": "Engine",
+            "default": "tikz"
+          },
+          "theme_mode": {
+            "type": "string",
+            "enum": [
+              "paper",
+              "ink"
+            ],
+            "title": "Theme Mode",
+            "default": "paper"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "es",
+              "en"
+            ],
+            "title": "Language",
+            "default": "es"
+          }
+        },
+        "type": "object",
+        "required": [
+          "notebook_id",
+          "page_id",
+          "prompt_or_latex"
+        ],
+        "title": "LassoGraphicRequest"
+      },
+      "LassoGraphicResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "tikz",
+              "matplotlib"
+            ],
+            "title": "Engine"
+          },
+          "svg_content": {
+            "type": "string",
+            "title": "Svg Content"
+          },
+          "asset_url": {
+            "type": "string",
+            "title": "Asset Url"
+          },
+          "source_code": {
+            "type": "string",
+            "title": "Source Code"
+          },
+          "audit_approved": {
+            "type": "boolean",
+            "title": "Audit Approved",
+            "default": true
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "engine",
+          "svg_content",
+          "asset_url",
+          "source_code"
+        ],
+        "title": "LassoGraphicResponse"
+      },
+      "NotebookAnchorsResponse": {
+        "properties": {
+          "notebook_id": {
+            "type": "string",
+            "title": "Notebook Id"
+          },
+          "anchors": {
+            "items": {
+              "$ref": "#/components/schemas/PageAnchorMarkerDto"
+            },
+            "type": "array",
+            "title": "Anchors"
+          }
+        },
+        "type": "object",
+        "required": [
+          "notebook_id"
+        ],
+        "title": "NotebookAnchorsResponse"
+      },
+      "NotebookDocumentDto": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "subject_area": {
+            "type": "string",
+            "title": "Subject Area"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language",
+            "default": "es"
+          },
+          "source_type": {
+            "type": "string",
+            "title": "Source Type",
+            "default": "kandly_native"
+          },
+          "source_path": {
+            "type": "string",
+            "title": "Source Path",
+            "default": ""
+          },
+          "folder_name": {
+            "type": "string",
+            "title": "Folder Name",
+            "default": ""
+          },
+          "cover_color": {
+            "type": "string",
+            "title": "Cover Color",
+            "default": "#E65C00"
+          },
+          "default_template": {
+            "type": "string",
+            "enum": [
+              "blank",
+              "grid_fine",
+              "grid_medium",
+              "dot_grid",
+              "ruled",
+              "cornell",
+              "axes"
+            ],
+            "title": "Default Template",
+            "default": "dot_grid"
+          },
+          "page_count": {
+            "type": "integer",
+            "title": "Page Count",
+            "default": 0
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At",
+            "default": ""
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/NotebookPageDto"
+            },
+            "type": "array",
+            "title": "Pages"
+          },
+          "latest_op_seq": {
+            "type": "integer",
+            "title": "Latest Op Seq",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "subject_area"
+        ],
+        "title": "NotebookDocumentDto"
+      },
+      "NotebookOpItem": {
+        "properties": {
+          "client_op_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Client Op Id"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Id"
+          },
+          "op_type": {
+            "type": "string",
+            "enum": [
+              "add_stroke",
+              "delete_stroke",
+              "update_stroke",
+              "replace_strokes",
+              "upsert_object",
+              "delete_object",
+              "page_meta",
+              "page_insert",
+              "page_delete",
+              "page_reorder",
+              "audio_attach"
+            ],
+            "title": "Op Type"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Payload"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "client_op_id",
+          "op_type"
+        ],
+        "title": "NotebookOpItem"
+      },
+      "NotebookPageDto": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "notebook_id": {
+            "type": "string",
+            "title": "Notebook Id"
+          },
+          "page_index": {
+            "type": "integer",
+            "title": "Page Index"
+          },
+          "orientation": {
+            "type": "string",
+            "enum": [
+              "portrait",
+              "landscape"
+            ],
+            "title": "Orientation",
+            "default": "portrait"
+          },
+          "template": {
+            "type": "string",
+            "enum": [
+              "blank",
+              "grid_fine",
+              "grid_medium",
+              "dot_grid",
+              "ruled",
+              "cornell",
+              "axes"
+            ],
+            "title": "Template",
+            "default": "dot_grid"
+          },
+          "is_bookmarked": {
+            "type": "boolean",
+            "title": "Is Bookmarked",
+            "default": false
+          },
+          "pdf_asset_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pdf Asset Path"
+          },
+          "pdf_page_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pdf Page Index"
+          },
+          "page_width": {
+            "type": "number",
+            "title": "Page Width",
+            "default": 816.0
+          },
+          "page_height": {
+            "type": "number",
+            "title": "Page Height",
+            "default": 1056.0
+          },
+          "audio_asset_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Asset Path"
+          },
+          "audio_duration_ms": {
+            "type": "integer",
+            "title": "Audio Duration Ms",
+            "default": 0
+          },
+          "ocr_markdown": {
+            "type": "string",
+            "title": "Ocr Markdown",
+            "default": ""
+          },
+          "strokes": {
+            "items": {
+              "$ref": "#/components/schemas/KandlyStroke"
+            },
+            "type": "array",
+            "title": "Strokes"
+          },
+          "objects": {
+            "items": {
+              "$ref": "#/components/schemas/CanvasObjectDto"
+            },
+            "type": "array",
+            "title": "Objects"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "notebook_id",
+          "page_index"
+        ],
+        "title": "NotebookPageDto"
+      },
+      "NotebookSearchHitDto": {
+        "properties": {
+          "notebook_id": {
+            "type": "string",
+            "title": "Notebook Id"
+          },
+          "notebook_title": {
+            "type": "string",
+            "title": "Notebook Title"
+          },
+          "subject_area": {
+            "type": "string",
+            "title": "Subject Area"
+          },
+          "page_id": {
+            "type": "string",
+            "title": "Page Id"
+          },
+          "page_index": {
+            "type": "integer",
+            "title": "Page Index"
+          },
+          "snippet": {
+            "type": "string",
+            "title": "Snippet"
+          },
+          "anchor_bbox": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnchorBBox"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "notebook_id",
+          "notebook_title",
+          "subject_area",
+          "page_id",
+          "page_index",
+          "snippet",
+          "score"
+        ],
+        "title": "NotebookSearchHitDto"
+      },
+      "NotebookSearchResponse": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "title": "Query"
+          },
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/NotebookSearchHitDto"
+            },
+            "type": "array",
+            "title": "Hits"
+          }
+        },
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "title": "NotebookSearchResponse"
+      },
+      "NotebookSummaryDto": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "subject_area": {
+            "type": "string",
+            "title": "Subject Area"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language",
+            "default": "es"
+          },
+          "source_type": {
+            "type": "string",
+            "title": "Source Type",
+            "default": "kandly_native"
+          },
+          "source_path": {
+            "type": "string",
+            "title": "Source Path",
+            "default": ""
+          },
+          "folder_name": {
+            "type": "string",
+            "title": "Folder Name",
+            "default": ""
+          },
+          "cover_color": {
+            "type": "string",
+            "title": "Cover Color",
+            "default": "#E65C00"
+          },
+          "default_template": {
+            "type": "string",
+            "enum": [
+              "blank",
+              "grid_fine",
+              "grid_medium",
+              "dot_grid",
+              "ruled",
+              "cornell",
+              "axes"
+            ],
+            "title": "Default Template",
+            "default": "dot_grid"
+          },
+          "page_count": {
+            "type": "integer",
+            "title": "Page Count",
+            "default": 0
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "subject_area"
+        ],
+        "title": "NotebookSummaryDto"
+      },
+      "NotebooksListResponse": {
+        "properties": {
+          "notebooks": {
+            "items": {
+              "$ref": "#/components/schemas/NotebookSummaryDto"
+            },
+            "type": "array",
+            "title": "Notebooks"
+          }
+        },
+        "type": "object",
+        "title": "NotebooksListResponse"
+      },
       "OverrideRatingRequest": {
         "properties": {
           "rating": {
@@ -973,6 +3292,101 @@
         ],
         "title": "OverrideRatingResponse"
       },
+      "PageAnchorMarkerDto": {
+        "properties": {
+          "card_id": {
+            "type": "string",
+            "title": "Card Id"
+          },
+          "concept_id": {
+            "type": "string",
+            "title": "Concept Id"
+          },
+          "notebook_id": {
+            "type": "string",
+            "title": "Notebook Id"
+          },
+          "page_id": {
+            "type": "string",
+            "title": "Page Id"
+          },
+          "page_index": {
+            "type": "integer",
+            "title": "Page Index"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "archetype": {
+            "type": "string",
+            "title": "Archetype"
+          },
+          "anchor_bbox": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnchorBBox"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stability"
+          },
+          "difficulty": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difficulty"
+          },
+          "retrievability": {
+            "type": "number",
+            "title": "Retrievability",
+            "default": 0.0
+          },
+          "reps": {
+            "type": "integer",
+            "title": "Reps",
+            "default": 0
+          },
+          "has_hypercorrection": {
+            "type": "boolean",
+            "title": "Has Hypercorrection",
+            "default": false
+          },
+          "due": {
+            "type": "string",
+            "title": "Due",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "card_id",
+          "concept_id",
+          "notebook_id",
+          "page_id",
+          "page_index",
+          "title",
+          "archetype"
+        ],
+        "title": "PageAnchorMarkerDto"
+      },
       "PencilToLatexRequest": {
         "properties": {
           "image_base64": {
@@ -1059,6 +3473,121 @@
         ],
         "title": "Proposition"
       },
+      "PullNotebookOpsResponse": {
+        "properties": {
+          "notebook_id": {
+            "type": "string",
+            "title": "Notebook Id"
+          },
+          "latest_op_seq": {
+            "type": "integer",
+            "title": "Latest Op Seq"
+          },
+          "ops": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Ops"
+          }
+        },
+        "type": "object",
+        "required": [
+          "notebook_id",
+          "latest_op_seq"
+        ],
+        "title": "PullNotebookOpsResponse"
+      },
+      "PushNotebookOpsRequest": {
+        "properties": {
+          "ops": {
+            "items": {
+              "$ref": "#/components/schemas/NotebookOpItem"
+            },
+            "type": "array",
+            "title": "Ops"
+          },
+          "auto_materialize": {
+            "type": "boolean",
+            "title": "Auto Materialize",
+            "default": true
+          },
+          "create_snapshot": {
+            "type": "boolean",
+            "title": "Create Snapshot",
+            "default": false
+          },
+          "snapshot_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Message"
+          }
+        },
+        "type": "object",
+        "title": "PushNotebookOpsRequest"
+      },
+      "PushNotebookOpsResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "notebook_id": {
+            "type": "string",
+            "title": "Notebook Id"
+          },
+          "applied_count": {
+            "type": "integer",
+            "title": "Applied Count"
+          },
+          "skipped_duplicates": {
+            "type": "integer",
+            "title": "Skipped Duplicates"
+          },
+          "latest_op_seq": {
+            "type": "integer",
+            "title": "Latest Op Seq"
+          },
+          "materialized_pdf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Materialized Pdf"
+          },
+          "snapshot_commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Commit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "notebook_id",
+          "applied_count",
+          "skipped_duplicates",
+          "latest_op_seq"
+        ],
+        "title": "PushNotebookOpsResponse"
+      },
       "SubjectMasteryStat": {
         "properties": {
           "subject_area": {
@@ -1126,6 +3655,152 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VaultCommitDto": {
+        "properties": {
+          "commit_hash": {
+            "type": "string",
+            "title": "Commit Hash"
+          },
+          "short_hash": {
+            "type": "string",
+            "title": "Short Hash"
+          },
+          "timestamp": {
+            "type": "string",
+            "title": "Timestamp"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "files_changed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Files Changed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "commit_hash",
+          "short_hash",
+          "timestamp",
+          "message"
+        ],
+        "title": "VaultCommitDto"
+      },
+      "VaultHistoryResponse": {
+        "properties": {
+          "repo_initialized": {
+            "type": "boolean",
+            "title": "Repo Initialized",
+            "default": true
+          },
+          "commits": {
+            "items": {
+              "$ref": "#/components/schemas/VaultCommitDto"
+            },
+            "type": "array",
+            "title": "Commits"
+          }
+        },
+        "type": "object",
+        "title": "VaultHistoryResponse"
+      },
+      "VaultRestoreRequest": {
+        "properties": {
+          "commit_hash": {
+            "type": "string",
+            "minLength": 4,
+            "title": "Commit Hash"
+          },
+          "notebook_id": {
+            "type": "string",
+            "title": "Notebook Id"
+          },
+          "page_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Index"
+          }
+        },
+        "type": "object",
+        "required": [
+          "commit_hash",
+          "notebook_id"
+        ],
+        "title": "VaultRestoreRequest"
+      },
+      "VaultRestoreResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "backup_commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backup Commit"
+          },
+          "restored_commit": {
+            "type": "string",
+            "title": "Restored Commit"
+          },
+          "notebook_id": {
+            "type": "string",
+            "title": "Notebook Id"
+          },
+          "page_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Index"
+          },
+          "restored_files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Restored Files"
+          }
+        },
+        "type": "object",
+        "required": [
+          "restored_commit",
+          "notebook_id"
+        ],
+        "title": "VaultRestoreResponse"
+      },
+      "VaultSnapshotRequest": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "Manual Studio snapshot"
+          }
+        },
+        "type": "object",
+        "title": "VaultSnapshotRequest"
       }
     }
   }

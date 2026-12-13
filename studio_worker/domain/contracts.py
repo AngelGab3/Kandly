@@ -51,6 +51,10 @@ class CardDto(BaseModel):
     concept_title: str | None = None
     notebook_title: str | None = None
     subject_area: str | None = None
+    notebook_id: str | None = None
+    page_id: str | None = None
+    page_index: int | None = None
+    anchor_bbox_json: dict[str, float] | None = None
 
 
 class CardsListResponse(BaseModel):

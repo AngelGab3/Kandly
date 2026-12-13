@@ -129,9 +129,12 @@ class SupabaseCloudClient {
       throw const ValidationFailure('Configura URL y Anon Key de Supabase');
     }
     // Explicitly disambiguate concept_id FK (cards also holds bridge_concept_id -> PGRST201 fix)
+    // and include notebook/page anchor metadata for bidirectional "Abrir en mi cuaderno" deep-links.
     final uri = Uri.parse(
       '$base/rest/v1/cards'
-      '?select=*,fsrs_states(*),concepts!cards_concept_id_fkey(subject_area,notebooks(title))'
+      '?select=*,fsrs_states(*),'
+      'concepts!cards_concept_id_fkey(subject_area,notebook_id,page_id,anchor_bbox_json,notebooks(id,title)),'
+      'note_pages!cards_anchor_page_id_fkey(page_index)'
       '&order=created_at.desc',
     );
     final resp = await _client

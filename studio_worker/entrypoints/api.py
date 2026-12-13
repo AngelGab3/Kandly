@@ -31,6 +31,7 @@ from studio_worker.domain.contracts import (
     PencilToLatexRequest,
     PencilToLatexResponse,
 )
+from studio_worker.entrypoints.notebooks_router import build_notebooks_router
 from studio_worker.services.evaluator import evaluate_answer, override_card_rating
 from studio_worker.services.pencil import recognize_handwritten_math
 
@@ -83,7 +84,7 @@ def create_app(
         allow_origins=_allowed_origins_from_env(),
         allow_origin_regex=r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$",
         allow_credentials=False,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
         allow_headers=["authorization", "x-client-info", "apikey", "content-type"],
     )
 
@@ -256,6 +257,14 @@ def create_app(
             finally:
                 vault.close()
         return OverrideRatingResponse(**res)
+
+    app.include_router(
+        build_notebooks_router(
+            cfg=resolved_cfg,
+            router_llm=resolved_router,
+            vault_lock=vault_lock,
+        )
+    )
 
     @app.get("/{full_path:path}", include_in_schema=False)
     def serve_web_spa(full_path: str) -> Response:

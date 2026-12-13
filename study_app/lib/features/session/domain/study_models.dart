@@ -82,6 +82,10 @@ abstract class StudyCard with _$StudyCard {
     double? difficulty,
     @Default(0) int reps,
     @Default(0) int lapses,
+    String? notebookId,
+    String? pageId,
+    int? pageIndex,
+    Map<String, double>? anchorBbox,
   }) = _StudyCard;
 
   String? get preferredFrontGraphicUrl => frontPngUrl ?? frontSvgUrl;
@@ -102,6 +106,7 @@ abstract class StudyCard with _$StudyCard {
     }
     final conceptMap = json['concepts'] as Map<String, dynamic>?;
     final nbMap = conceptMap?['notebooks'] as Map<String, dynamic>?;
+    final pageMap = json['note_pages'] as Map<String, dynamic>?;
 
     return StudyCard(
       id: json['id']?.toString() ?? '',
@@ -145,7 +150,32 @@ abstract class StudyCard with _$StudyCard {
           (json['lapses'] as num?)?.toInt() ??
           (fsrsMap?['lapses'] as num?)?.toInt() ??
           0,
+      notebookId:
+          json['notebook_id']?.toString() ??
+          conceptMap?['notebook_id']?.toString() ??
+          nbMap?['id']?.toString(),
+      pageId:
+          json['page_id']?.toString() ??
+          json['anchor_page_id']?.toString() ??
+          conceptMap?['page_id']?.toString(),
+      pageIndex:
+          (json['page_index'] as num?)?.toInt() ??
+          (pageMap?['page_index'] as num?)?.toInt(),
+      anchorBbox: _parseBboxMap(json['anchor_bbox_json']),
     );
+  }
+
+  static Map<String, double>? _parseBboxMap(Object? raw) {
+    if (raw is Map) {
+      final x = (raw['x'] as num?)?.toDouble();
+      final y = (raw['y'] as num?)?.toDouble();
+      final w = (raw['width'] as num?)?.toDouble();
+      final h = (raw['height'] as num?)?.toDouble();
+      if (x != null && y != null && w != null && h != null) {
+        return {'x': x, 'y': y, 'width': w, 'height': h};
+      }
+    }
+    return null;
   }
 
   factory StudyCard.fromJson(Map<String, dynamic> json) =>

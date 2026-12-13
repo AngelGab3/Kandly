@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
+import '../../features/notebooks/domain/notebook_models.dart';
 import '../../features/session/domain/study_models.dart';
 
 part 'app_database.g.dart';
@@ -29,6 +30,10 @@ class CachedCards extends Table {
   RealColumn get difficulty => real().nullable()();
   IntColumn get reps => integer().withDefault(const Constant(0))();
   IntColumn get lapses => integer().withDefault(const Constant(0))();
+  TextColumn get notebookId => text().nullable()();
+  TextColumn get pageId => text().nullable()();
+  IntColumn get pageIndex => integer().nullable()();
+  TextColumn get anchorBboxJson => text().nullable()();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 
   @override
@@ -85,6 +90,57 @@ class PendingSyncQueue extends Table {
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 }
 
+class LocalNotebooks extends Table {
+  TextColumn get id => text()();
+  TextColumn get title => text()();
+  TextColumn get subjectArea => text()();
+  TextColumn get language => text().withDefault(const Constant('es'))();
+  TextColumn get sourceType =>
+      text().withDefault(const Constant('kandly_native'))();
+  TextColumn get folderName => text().withDefault(const Constant(''))();
+  TextColumn get coverColor => text().withDefault(const Constant('#E65C00'))();
+  TextColumn get defaultTemplate =>
+      text().withDefault(const Constant('dot_grid'))();
+  IntColumn get pageCount => integer().withDefault(const Constant(1))();
+  IntColumn get latestOpSeq => integer().withDefault(const Constant(0))();
+  TextColumn get updatedAt => text().withDefault(const Constant(''))();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+class LocalNotebookPages extends Table {
+  TextColumn get id => text()();
+  TextColumn get notebookId => text()();
+  IntColumn get pageIndex => integer()();
+  TextColumn get orientation =>
+      text().withDefault(const Constant('portrait'))();
+  TextColumn get template => text().withDefault(const Constant('dot_grid'))();
+  BoolColumn get isBookmarked =>
+      boolean().withDefault(const Constant(false))();
+  TextColumn get pdfAssetPath => text().nullable()();
+  IntColumn get pdfPageIndex => integer().nullable()();
+  TextColumn get audioAssetPath => text().nullable()();
+  IntColumn get audioDurationMs => integer().withDefault(const Constant(0))();
+  TextColumn get ocrMarkdown => text().withDefault(const Constant(''))();
+  TextColumn get strokesJson => text().withDefault(const Constant('[]'))();
+  TextColumn get objectsJson => text().withDefault(const Constant('[]'))();
+  TextColumn get updatedAt => text().withDefault(const Constant(''))();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+class PendingNotebookOps extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get clientOpId => text().unique()();
+  TextColumn get notebookId => text()();
+  TextColumn get pageId => text().nullable()();
+  TextColumn get opType => text()();
+  TextColumn get payloadJson => text()();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+}
+
 @DriftDatabase(
   tables: [
     CachedCards,
@@ -92,6 +148,9 @@ class PendingSyncQueue extends Table {
     CachedFsrsStates,
     CachedReviewLogs,
     PendingSyncQueue,
+    LocalNotebooks,
+    LocalNotebookPages,
+    PendingNotebookOps,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -100,7 +159,23 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) => m.createAll(),
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.addColumn(cachedCards, cachedCards.notebookId);
+        await m.addColumn(cachedCards, cachedCards.pageId);
+        await m.addColumn(cachedCards, cachedCards.pageIndex);
+        await m.addColumn(cachedCards, cachedCards.anchorBboxJson);
+        await m.createTable(localNotebooks);
+        await m.createTable(localNotebookPages);
+        await m.createTable(pendingNotebookOps);
+      }
+    },
+  );
 
   static QueryExecutor _openConnection() {
     return driftDatabase(
@@ -145,6 +220,12 @@ class AppDatabase extends _$AppDatabase {
             difficulty: Value(c.difficulty),
             reps: Value(c.reps),
             lapses: Value(c.lapses),
+            notebookId: Value(c.notebookId),
+            pageId: Value(c.pageId),
+            pageIndex: Value(c.pageIndex),
+            anchorBboxJson: Value(
+              c.anchorBbox != null ? jsonEncode(c.anchorBbox) : null,
+            ),
             updatedAt: Value(DateTime.now().toUtc()),
           ),
         );
@@ -214,6 +295,12 @@ class AppDatabase extends _$AppDatabase {
         difficulty: Value(card.difficulty),
         reps: Value(card.reps),
         lapses: Value(card.lapses),
+        notebookId: Value(card.notebookId),
+        pageId: Value(card.pageId),
+        pageIndex: Value(card.pageIndex),
+        anchorBboxJson: Value(
+          card.anchorBbox != null ? jsonEncode(card.anchorBbox) : null,
+        ),
         updatedAt: Value(DateTime.now().toUtc()),
       ),
     );
@@ -387,6 +474,262 @@ class AppDatabase extends _$AppDatabase {
       difficulty: r.difficulty,
       reps: r.reps,
       lapses: r.lapses,
+      notebookId: r.notebookId,
+      pageId: r.pageId,
+      pageIndex: r.pageIndex,
+      anchorBbox: _decodeBbox(r.anchorBboxJson),
     );
+  }
+
+  Map<String, double>? _decodeBbox(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      return {
+        'x': (map['x'] as num).toDouble(),
+        'y': (map['y'] as num).toDouble(),
+        'width': (map['width'] as num).toDouble(),
+        'height': (map['height'] as num).toDouble(),
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ---------------- Kandly Studio Notebooks Offline Storage ----------------
+
+  Future<void> upsertLocalNotebook(StudioNotebook notebook) async {
+    await transaction(() async {
+      await into(localNotebooks).insertOnConflictUpdate(
+        LocalNotebooksCompanion.insert(
+          id: notebook.id,
+          title: notebook.title,
+          subjectArea: notebook.subjectArea,
+          language: Value(notebook.language),
+          sourceType: Value(notebook.sourceType),
+          folderName: Value(notebook.folderName),
+          coverColor: Value(notebook.coverColor),
+          defaultTemplate: Value(notebook.defaultTemplate.wire),
+          pageCount: Value(
+            notebook.pages.isNotEmpty ? notebook.pages.length : notebook.pageCount,
+          ),
+          latestOpSeq: Value(notebook.latestOpSeq),
+          updatedAt: Value(
+            notebook.updatedAt.isNotEmpty
+                ? notebook.updatedAt
+                : DateTime.now().toUtc().toIso8601String(),
+          ),
+        ),
+      );
+      if (notebook.pages.isNotEmpty) {
+        final incomingPageIds = notebook.pages.map((p) => p.id).toSet();
+        final existing = await (select(localNotebookPages)
+              ..where((t) => t.notebookId.equals(notebook.id)))
+            .get();
+        for (final row in existing) {
+          if (!incomingPageIds.contains(row.id)) {
+            await (delete(localNotebookPages)
+                  ..where((t) => t.id.equals(row.id)))
+                .go();
+          }
+        }
+        for (final p in notebook.pages) {
+          await upsertLocalNotebookPage(p);
+        }
+      }
+    });
+  }
+
+  Future<void> upsertLocalNotebookPage(NotebookPage page) async {
+    await into(localNotebookPages).insertOnConflictUpdate(
+      LocalNotebookPagesCompanion.insert(
+        id: page.id,
+        notebookId: page.notebookId,
+        pageIndex: page.pageIndex,
+        orientation: Value(page.orientation.wire),
+        template: Value(page.template.wire),
+        isBookmarked: Value(page.isBookmarked),
+        pdfAssetPath: Value(page.pdfAssetPath),
+        pdfPageIndex: Value(page.pdfPageIndex),
+        audioAssetPath: Value(page.audioAssetPath),
+        audioDurationMs: Value(page.audioDurationMs),
+        ocrMarkdown: Value(page.ocrMarkdown),
+        strokesJson: Value(
+          jsonEncode(page.strokes.map((s) => s.toJson()).toList()),
+        ),
+        objectsJson: Value(
+          jsonEncode(page.objects.map((o) => o.toJson()).toList()),
+        ),
+        updatedAt: Value(
+          page.updatedAt.isNotEmpty
+              ? page.updatedAt
+              : DateTime.now().toUtc().toIso8601String(),
+        ),
+      ),
+    );
+  }
+
+  Future<List<StudioNotebook>> loadLocalNotebooks() async {
+    final rows = await (select(localNotebooks)
+          ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)]))
+        .get();
+    return rows
+        .map(
+          (r) => StudioNotebook(
+            id: r.id,
+            title: r.title,
+            subjectArea: r.subjectArea,
+            language: r.language,
+            sourceType: r.sourceType,
+            folderName: r.folderName,
+            coverColor: r.coverColor,
+            defaultTemplate: PaperTemplate.fromWire(r.defaultTemplate),
+            pageCount: r.pageCount,
+            updatedAt: r.updatedAt,
+            latestOpSeq: r.latestOpSeq,
+          ),
+        )
+        .toList();
+  }
+
+  Future<StudioNotebook?> loadLocalNotebookDocument(String notebookId) async {
+    final nb = await (select(localNotebooks)
+          ..where((t) => t.id.equals(notebookId)))
+        .getSingleOrNull();
+    if (nb == null) return null;
+    final pageRows = await (select(localNotebookPages)
+          ..where((t) => t.notebookId.equals(notebookId))
+          ..orderBy([(t) => OrderingTerm.asc(t.pageIndex)]))
+        .get();
+    final pages = pageRows.map((p) {
+      final strokes = (jsonDecode(p.strokesJson) as List<dynamic>)
+          .whereType<Map<String, dynamic>>()
+          .map(InkStroke.fromJson)
+          .toList();
+      final objects = (jsonDecode(p.objectsJson) as List<dynamic>)
+          .whereType<Map<String, dynamic>>()
+          .map(CanvasObject.fromJson)
+          .toList();
+      return NotebookPage(
+        id: p.id,
+        notebookId: p.notebookId,
+        pageIndex: p.pageIndex,
+        orientation: PageOrientation.fromWire(p.orientation),
+        template: PaperTemplate.fromWire(p.template),
+        isBookmarked: p.isBookmarked,
+        pdfAssetPath: p.pdfAssetPath,
+        pdfPageIndex: p.pdfPageIndex,
+        audioAssetPath: p.audioAssetPath,
+        audioDurationMs: p.audioDurationMs,
+        ocrMarkdown: p.ocrMarkdown,
+        strokes: strokes,
+        objects: objects,
+        updatedAt: p.updatedAt,
+      );
+    }).toList();
+
+    return StudioNotebook(
+      id: nb.id,
+      title: nb.title,
+      subjectArea: nb.subjectArea,
+      language: nb.language,
+      sourceType: nb.sourceType,
+      folderName: nb.folderName,
+      coverColor: nb.coverColor,
+      defaultTemplate: PaperTemplate.fromWire(nb.defaultTemplate),
+      pageCount: pages.length,
+      updatedAt: nb.updatedAt,
+      pages: pages,
+      latestOpSeq: nb.latestOpSeq,
+    );
+  }
+
+  Future<void> deleteLocalNotebook(String notebookId) async {
+    await transaction(() async {
+      await (delete(localNotebookPages)
+            ..where((t) => t.notebookId.equals(notebookId)))
+          .go();
+      await (delete(pendingNotebookOps)
+            ..where((t) => t.notebookId.equals(notebookId)))
+          .go();
+      await (delete(localNotebooks)..where((t) => t.id.equals(notebookId)))
+          .go();
+    });
+  }
+
+  Future<void> enqueueNotebookOp(NotebookOp op) async {
+    await into(pendingNotebookOps).insert(
+      PendingNotebookOpsCompanion.insert(
+        clientOpId: op.clientOpId,
+        notebookId: op.notebookId,
+        pageId: Value(op.pageId),
+        opType: op.opType,
+        payloadJson: jsonEncode(op.payload),
+      ),
+      mode: InsertMode.insertOrIgnore,
+    );
+  }
+
+  Future<List<PendingNotebookOp>> loadPendingNotebookOps([
+    String? notebookId,
+  ]) async {
+    final query = select(pendingNotebookOps)
+      ..orderBy([(t) => OrderingTerm.asc(t.id)]);
+    if (notebookId != null) {
+      query.where((t) => t.notebookId.equals(notebookId));
+    }
+    return query.get();
+  }
+
+  Future<void> clearPendingNotebookOps(List<int> ids) async {
+    if (ids.isEmpty) return;
+    await (delete(pendingNotebookOps)..where((t) => t.id.isIn(ids))).go();
+  }
+
+  Future<int> countPendingNotebookOps() async {
+    final all = await select(pendingNotebookOps).get();
+    return all.length;
+  }
+
+  Future<List<NotebookSearchHit>> searchLocalNotebookPages(String query) async {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return const [];
+    final nbs = await loadLocalNotebooks();
+    final nbMap = {for (final n in nbs) n.id: n};
+    final pages = await select(localNotebookPages).get();
+    final hits = <NotebookSearchHit>[];
+    for (final p in pages) {
+      final nb = nbMap[p.notebookId];
+      if (nb == null) continue;
+      final buf = StringBuffer()
+        ..writeln(nb.title)
+        ..writeln(p.ocrMarkdown);
+      try {
+        final objs = (jsonDecode(p.objectsJson) as List<dynamic>)
+            .whereType<Map<String, dynamic>>();
+        for (final o in objs) {
+          final data = o['data'] as Map<String, dynamic>? ?? const {};
+          for (final k in const ['text', 'latex', 'marginal_note']) {
+            final v = data[k]?.toString();
+            if (v != null && v.isNotEmpty) buf.writeln(v);
+          }
+        }
+      } catch (_) {}
+      final combined = buf.toString();
+      if (combined.toLowerCase().contains(q)) {
+        hits.add(
+          NotebookSearchHit(
+            notebookId: nb.id,
+            notebookTitle: nb.title,
+            subjectArea: nb.subjectArea,
+            pageId: p.id,
+            pageIndex: p.pageIndex,
+            snippet: combined.trim().replaceAll(RegExp(r'\s+'), ' '),
+            score: 0.75,
+          ),
+        );
+      }
+    }
+    return hits;
   }
 }

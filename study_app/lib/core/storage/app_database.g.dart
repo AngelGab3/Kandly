@@ -232,6 +232,48 @@ class $CachedCardsTable extends CachedCards
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _notebookIdMeta = const VerificationMeta(
+    'notebookId',
+  );
+  @override
+  late final GeneratedColumn<String> notebookId = GeneratedColumn<String>(
+    'notebook_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _pageIdMeta = const VerificationMeta('pageId');
+  @override
+  late final GeneratedColumn<String> pageId = GeneratedColumn<String>(
+    'page_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _pageIndexMeta = const VerificationMeta(
+    'pageIndex',
+  );
+  @override
+  late final GeneratedColumn<int> pageIndex = GeneratedColumn<int>(
+    'page_index',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _anchorBboxJsonMeta = const VerificationMeta(
+    'anchorBboxJson',
+  );
+  @override
+  late final GeneratedColumn<String> anchorBboxJson = GeneratedColumn<String>(
+    'anchor_bbox_json',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
   );
@@ -267,6 +309,10 @@ class $CachedCardsTable extends CachedCards
     difficulty,
     reps,
     lapses,
+    notebookId,
+    pageId,
+    pageIndex,
+    anchorBboxJson,
     updatedAt,
   ];
   @override
@@ -457,6 +503,33 @@ class $CachedCardsTable extends CachedCards
         lapses.isAcceptableOrUnknown(data['lapses']!, _lapsesMeta),
       );
     }
+    if (data.containsKey('notebook_id')) {
+      context.handle(
+        _notebookIdMeta,
+        notebookId.isAcceptableOrUnknown(data['notebook_id']!, _notebookIdMeta),
+      );
+    }
+    if (data.containsKey('page_id')) {
+      context.handle(
+        _pageIdMeta,
+        pageId.isAcceptableOrUnknown(data['page_id']!, _pageIdMeta),
+      );
+    }
+    if (data.containsKey('page_index')) {
+      context.handle(
+        _pageIndexMeta,
+        pageIndex.isAcceptableOrUnknown(data['page_index']!, _pageIndexMeta),
+      );
+    }
+    if (data.containsKey('anchor_bbox_json')) {
+      context.handle(
+        _anchorBboxJsonMeta,
+        anchorBboxJson.isAcceptableOrUnknown(
+          data['anchor_bbox_json']!,
+          _anchorBboxJsonMeta,
+        ),
+      );
+    }
     if (data.containsKey('updated_at')) {
       context.handle(
         _updatedAtMeta,
@@ -556,6 +629,22 @@ class $CachedCardsTable extends CachedCards
         DriftSqlType.int,
         data['${effectivePrefix}lapses'],
       )!,
+      notebookId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}notebook_id'],
+      ),
+      pageId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}page_id'],
+      ),
+      pageIndex: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}page_index'],
+      ),
+      anchorBboxJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}anchor_bbox_json'],
+      ),
       updatedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
@@ -591,6 +680,10 @@ class CachedCard extends DataClass implements Insertable<CachedCard> {
   final double? difficulty;
   final int reps;
   final int lapses;
+  final String? notebookId;
+  final String? pageId;
+  final int? pageIndex;
+  final String? anchorBboxJson;
   final DateTime updatedAt;
   const CachedCard({
     required this.id,
@@ -614,6 +707,10 @@ class CachedCard extends DataClass implements Insertable<CachedCard> {
     this.difficulty,
     required this.reps,
     required this.lapses,
+    this.notebookId,
+    this.pageId,
+    this.pageIndex,
+    this.anchorBboxJson,
     required this.updatedAt,
   });
   @override
@@ -656,6 +753,18 @@ class CachedCard extends DataClass implements Insertable<CachedCard> {
     }
     map['reps'] = Variable<int>(reps);
     map['lapses'] = Variable<int>(lapses);
+    if (!nullToAbsent || notebookId != null) {
+      map['notebook_id'] = Variable<String>(notebookId);
+    }
+    if (!nullToAbsent || pageId != null) {
+      map['page_id'] = Variable<String>(pageId);
+    }
+    if (!nullToAbsent || pageIndex != null) {
+      map['page_index'] = Variable<int>(pageIndex);
+    }
+    if (!nullToAbsent || anchorBboxJson != null) {
+      map['anchor_bbox_json'] = Variable<String>(anchorBboxJson);
+    }
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
@@ -697,6 +806,18 @@ class CachedCard extends DataClass implements Insertable<CachedCard> {
           : Value(difficulty),
       reps: Value(reps),
       lapses: Value(lapses),
+      notebookId: notebookId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(notebookId),
+      pageId: pageId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pageId),
+      pageIndex: pageIndex == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pageIndex),
+      anchorBboxJson: anchorBboxJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(anchorBboxJson),
       updatedAt: Value(updatedAt),
     );
   }
@@ -730,6 +851,10 @@ class CachedCard extends DataClass implements Insertable<CachedCard> {
       difficulty: serializer.fromJson<double?>(json['difficulty']),
       reps: serializer.fromJson<int>(json['reps']),
       lapses: serializer.fromJson<int>(json['lapses']),
+      notebookId: serializer.fromJson<String?>(json['notebookId']),
+      pageId: serializer.fromJson<String?>(json['pageId']),
+      pageIndex: serializer.fromJson<int?>(json['pageIndex']),
+      anchorBboxJson: serializer.fromJson<String?>(json['anchorBboxJson']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
@@ -758,6 +883,10 @@ class CachedCard extends DataClass implements Insertable<CachedCard> {
       'difficulty': serializer.toJson<double?>(difficulty),
       'reps': serializer.toJson<int>(reps),
       'lapses': serializer.toJson<int>(lapses),
+      'notebookId': serializer.toJson<String?>(notebookId),
+      'pageId': serializer.toJson<String?>(pageId),
+      'pageIndex': serializer.toJson<int?>(pageIndex),
+      'anchorBboxJson': serializer.toJson<String?>(anchorBboxJson),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
@@ -784,6 +913,10 @@ class CachedCard extends DataClass implements Insertable<CachedCard> {
     Value<double?> difficulty = const Value.absent(),
     int? reps,
     int? lapses,
+    Value<String?> notebookId = const Value.absent(),
+    Value<String?> pageId = const Value.absent(),
+    Value<int?> pageIndex = const Value.absent(),
+    Value<String?> anchorBboxJson = const Value.absent(),
     DateTime? updatedAt,
   }) => CachedCard(
     id: id ?? this.id,
@@ -809,6 +942,12 @@ class CachedCard extends DataClass implements Insertable<CachedCard> {
     difficulty: difficulty.present ? difficulty.value : this.difficulty,
     reps: reps ?? this.reps,
     lapses: lapses ?? this.lapses,
+    notebookId: notebookId.present ? notebookId.value : this.notebookId,
+    pageId: pageId.present ? pageId.value : this.pageId,
+    pageIndex: pageIndex.present ? pageIndex.value : this.pageIndex,
+    anchorBboxJson: anchorBboxJson.present
+        ? anchorBboxJson.value
+        : this.anchorBboxJson,
     updatedAt: updatedAt ?? this.updatedAt,
   );
   CachedCard copyWithCompanion(CachedCardsCompanion data) {
@@ -858,6 +997,14 @@ class CachedCard extends DataClass implements Insertable<CachedCard> {
           : this.difficulty,
       reps: data.reps.present ? data.reps.value : this.reps,
       lapses: data.lapses.present ? data.lapses.value : this.lapses,
+      notebookId: data.notebookId.present
+          ? data.notebookId.value
+          : this.notebookId,
+      pageId: data.pageId.present ? data.pageId.value : this.pageId,
+      pageIndex: data.pageIndex.present ? data.pageIndex.value : this.pageIndex,
+      anchorBboxJson: data.anchorBboxJson.present
+          ? data.anchorBboxJson.value
+          : this.anchorBboxJson,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
@@ -886,6 +1033,10 @@ class CachedCard extends DataClass implements Insertable<CachedCard> {
           ..write('difficulty: $difficulty, ')
           ..write('reps: $reps, ')
           ..write('lapses: $lapses, ')
+          ..write('notebookId: $notebookId, ')
+          ..write('pageId: $pageId, ')
+          ..write('pageIndex: $pageIndex, ')
+          ..write('anchorBboxJson: $anchorBboxJson, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
@@ -914,6 +1065,10 @@ class CachedCard extends DataClass implements Insertable<CachedCard> {
     difficulty,
     reps,
     lapses,
+    notebookId,
+    pageId,
+    pageIndex,
+    anchorBboxJson,
     updatedAt,
   ]);
   @override
@@ -941,6 +1096,10 @@ class CachedCard extends DataClass implements Insertable<CachedCard> {
           other.difficulty == this.difficulty &&
           other.reps == this.reps &&
           other.lapses == this.lapses &&
+          other.notebookId == this.notebookId &&
+          other.pageId == this.pageId &&
+          other.pageIndex == this.pageIndex &&
+          other.anchorBboxJson == this.anchorBboxJson &&
           other.updatedAt == this.updatedAt);
 }
 
@@ -966,6 +1125,10 @@ class CachedCardsCompanion extends UpdateCompanion<CachedCard> {
   final Value<double?> difficulty;
   final Value<int> reps;
   final Value<int> lapses;
+  final Value<String?> notebookId;
+  final Value<String?> pageId;
+  final Value<int?> pageIndex;
+  final Value<String?> anchorBboxJson;
   final Value<DateTime> updatedAt;
   final Value<int> rowid;
   const CachedCardsCompanion({
@@ -990,6 +1153,10 @@ class CachedCardsCompanion extends UpdateCompanion<CachedCard> {
     this.difficulty = const Value.absent(),
     this.reps = const Value.absent(),
     this.lapses = const Value.absent(),
+    this.notebookId = const Value.absent(),
+    this.pageId = const Value.absent(),
+    this.pageIndex = const Value.absent(),
+    this.anchorBboxJson = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -1015,6 +1182,10 @@ class CachedCardsCompanion extends UpdateCompanion<CachedCard> {
     this.difficulty = const Value.absent(),
     this.reps = const Value.absent(),
     this.lapses = const Value.absent(),
+    this.notebookId = const Value.absent(),
+    this.pageId = const Value.absent(),
+    this.pageIndex = const Value.absent(),
+    this.anchorBboxJson = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -1049,6 +1220,10 @@ class CachedCardsCompanion extends UpdateCompanion<CachedCard> {
     Expression<double>? difficulty,
     Expression<int>? reps,
     Expression<int>? lapses,
+    Expression<String>? notebookId,
+    Expression<String>? pageId,
+    Expression<int>? pageIndex,
+    Expression<String>? anchorBboxJson,
     Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
   }) {
@@ -1075,6 +1250,10 @@ class CachedCardsCompanion extends UpdateCompanion<CachedCard> {
       if (difficulty != null) 'difficulty': difficulty,
       if (reps != null) 'reps': reps,
       if (lapses != null) 'lapses': lapses,
+      if (notebookId != null) 'notebook_id': notebookId,
+      if (pageId != null) 'page_id': pageId,
+      if (pageIndex != null) 'page_index': pageIndex,
+      if (anchorBboxJson != null) 'anchor_bbox_json': anchorBboxJson,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -1102,6 +1281,10 @@ class CachedCardsCompanion extends UpdateCompanion<CachedCard> {
     Value<double?>? difficulty,
     Value<int>? reps,
     Value<int>? lapses,
+    Value<String?>? notebookId,
+    Value<String?>? pageId,
+    Value<int?>? pageIndex,
+    Value<String?>? anchorBboxJson,
     Value<DateTime>? updatedAt,
     Value<int>? rowid,
   }) {
@@ -1127,6 +1310,10 @@ class CachedCardsCompanion extends UpdateCompanion<CachedCard> {
       difficulty: difficulty ?? this.difficulty,
       reps: reps ?? this.reps,
       lapses: lapses ?? this.lapses,
+      notebookId: notebookId ?? this.notebookId,
+      pageId: pageId ?? this.pageId,
+      pageIndex: pageIndex ?? this.pageIndex,
+      anchorBboxJson: anchorBboxJson ?? this.anchorBboxJson,
       updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
     );
@@ -1200,6 +1387,18 @@ class CachedCardsCompanion extends UpdateCompanion<CachedCard> {
     if (lapses.present) {
       map['lapses'] = Variable<int>(lapses.value);
     }
+    if (notebookId.present) {
+      map['notebook_id'] = Variable<String>(notebookId.value);
+    }
+    if (pageId.present) {
+      map['page_id'] = Variable<String>(pageId.value);
+    }
+    if (pageIndex.present) {
+      map['page_index'] = Variable<int>(pageIndex.value);
+    }
+    if (anchorBboxJson.present) {
+      map['anchor_bbox_json'] = Variable<String>(anchorBboxJson.value);
+    }
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
@@ -1233,6 +1432,10 @@ class CachedCardsCompanion extends UpdateCompanion<CachedCard> {
           ..write('difficulty: $difficulty, ')
           ..write('reps: $reps, ')
           ..write('lapses: $lapses, ')
+          ..write('notebookId: $notebookId, ')
+          ..write('pageId: $pageId, ')
+          ..write('pageIndex: $pageIndex, ')
+          ..write('anchorBboxJson: $anchorBboxJson, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -3059,6 +3262,1968 @@ class PendingSyncQueueCompanion extends UpdateCompanion<PendingSyncQueueData> {
   }
 }
 
+class $LocalNotebooksTable extends LocalNotebooks
+    with TableInfo<$LocalNotebooksTable, LocalNotebook> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $LocalNotebooksTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _subjectAreaMeta = const VerificationMeta(
+    'subjectArea',
+  );
+  @override
+  late final GeneratedColumn<String> subjectArea = GeneratedColumn<String>(
+    'subject_area',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _languageMeta = const VerificationMeta(
+    'language',
+  );
+  @override
+  late final GeneratedColumn<String> language = GeneratedColumn<String>(
+    'language',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('es'),
+  );
+  static const VerificationMeta _sourceTypeMeta = const VerificationMeta(
+    'sourceType',
+  );
+  @override
+  late final GeneratedColumn<String> sourceType = GeneratedColumn<String>(
+    'source_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('kandly_native'),
+  );
+  static const VerificationMeta _folderNameMeta = const VerificationMeta(
+    'folderName',
+  );
+  @override
+  late final GeneratedColumn<String> folderName = GeneratedColumn<String>(
+    'folder_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _coverColorMeta = const VerificationMeta(
+    'coverColor',
+  );
+  @override
+  late final GeneratedColumn<String> coverColor = GeneratedColumn<String>(
+    'cover_color',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('#E65C00'),
+  );
+  static const VerificationMeta _defaultTemplateMeta = const VerificationMeta(
+    'defaultTemplate',
+  );
+  @override
+  late final GeneratedColumn<String> defaultTemplate = GeneratedColumn<String>(
+    'default_template',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('dot_grid'),
+  );
+  static const VerificationMeta _pageCountMeta = const VerificationMeta(
+    'pageCount',
+  );
+  @override
+  late final GeneratedColumn<int> pageCount = GeneratedColumn<int>(
+    'page_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(1),
+  );
+  static const VerificationMeta _latestOpSeqMeta = const VerificationMeta(
+    'latestOpSeq',
+  );
+  @override
+  late final GeneratedColumn<int> latestOpSeq = GeneratedColumn<int>(
+    'latest_op_seq',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<String> updatedAt = GeneratedColumn<String>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    title,
+    subjectArea,
+    language,
+    sourceType,
+    folderName,
+    coverColor,
+    defaultTemplate,
+    pageCount,
+    latestOpSeq,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'local_notebooks';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<LocalNotebook> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('subject_area')) {
+      context.handle(
+        _subjectAreaMeta,
+        subjectArea.isAcceptableOrUnknown(
+          data['subject_area']!,
+          _subjectAreaMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_subjectAreaMeta);
+    }
+    if (data.containsKey('language')) {
+      context.handle(
+        _languageMeta,
+        language.isAcceptableOrUnknown(data['language']!, _languageMeta),
+      );
+    }
+    if (data.containsKey('source_type')) {
+      context.handle(
+        _sourceTypeMeta,
+        sourceType.isAcceptableOrUnknown(data['source_type']!, _sourceTypeMeta),
+      );
+    }
+    if (data.containsKey('folder_name')) {
+      context.handle(
+        _folderNameMeta,
+        folderName.isAcceptableOrUnknown(data['folder_name']!, _folderNameMeta),
+      );
+    }
+    if (data.containsKey('cover_color')) {
+      context.handle(
+        _coverColorMeta,
+        coverColor.isAcceptableOrUnknown(data['cover_color']!, _coverColorMeta),
+      );
+    }
+    if (data.containsKey('default_template')) {
+      context.handle(
+        _defaultTemplateMeta,
+        defaultTemplate.isAcceptableOrUnknown(
+          data['default_template']!,
+          _defaultTemplateMeta,
+        ),
+      );
+    }
+    if (data.containsKey('page_count')) {
+      context.handle(
+        _pageCountMeta,
+        pageCount.isAcceptableOrUnknown(data['page_count']!, _pageCountMeta),
+      );
+    }
+    if (data.containsKey('latest_op_seq')) {
+      context.handle(
+        _latestOpSeqMeta,
+        latestOpSeq.isAcceptableOrUnknown(
+          data['latest_op_seq']!,
+          _latestOpSeqMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  LocalNotebook map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return LocalNotebook(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      subjectArea: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}subject_area'],
+      )!,
+      language: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}language'],
+      )!,
+      sourceType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_type'],
+      )!,
+      folderName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}folder_name'],
+      )!,
+      coverColor: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cover_color'],
+      )!,
+      defaultTemplate: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}default_template'],
+      )!,
+      pageCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}page_count'],
+      )!,
+      latestOpSeq: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}latest_op_seq'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $LocalNotebooksTable createAlias(String alias) {
+    return $LocalNotebooksTable(attachedDatabase, alias);
+  }
+}
+
+class LocalNotebook extends DataClass implements Insertable<LocalNotebook> {
+  final String id;
+  final String title;
+  final String subjectArea;
+  final String language;
+  final String sourceType;
+  final String folderName;
+  final String coverColor;
+  final String defaultTemplate;
+  final int pageCount;
+  final int latestOpSeq;
+  final String updatedAt;
+  const LocalNotebook({
+    required this.id,
+    required this.title,
+    required this.subjectArea,
+    required this.language,
+    required this.sourceType,
+    required this.folderName,
+    required this.coverColor,
+    required this.defaultTemplate,
+    required this.pageCount,
+    required this.latestOpSeq,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['title'] = Variable<String>(title);
+    map['subject_area'] = Variable<String>(subjectArea);
+    map['language'] = Variable<String>(language);
+    map['source_type'] = Variable<String>(sourceType);
+    map['folder_name'] = Variable<String>(folderName);
+    map['cover_color'] = Variable<String>(coverColor);
+    map['default_template'] = Variable<String>(defaultTemplate);
+    map['page_count'] = Variable<int>(pageCount);
+    map['latest_op_seq'] = Variable<int>(latestOpSeq);
+    map['updated_at'] = Variable<String>(updatedAt);
+    return map;
+  }
+
+  LocalNotebooksCompanion toCompanion(bool nullToAbsent) {
+    return LocalNotebooksCompanion(
+      id: Value(id),
+      title: Value(title),
+      subjectArea: Value(subjectArea),
+      language: Value(language),
+      sourceType: Value(sourceType),
+      folderName: Value(folderName),
+      coverColor: Value(coverColor),
+      defaultTemplate: Value(defaultTemplate),
+      pageCount: Value(pageCount),
+      latestOpSeq: Value(latestOpSeq),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory LocalNotebook.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return LocalNotebook(
+      id: serializer.fromJson<String>(json['id']),
+      title: serializer.fromJson<String>(json['title']),
+      subjectArea: serializer.fromJson<String>(json['subjectArea']),
+      language: serializer.fromJson<String>(json['language']),
+      sourceType: serializer.fromJson<String>(json['sourceType']),
+      folderName: serializer.fromJson<String>(json['folderName']),
+      coverColor: serializer.fromJson<String>(json['coverColor']),
+      defaultTemplate: serializer.fromJson<String>(json['defaultTemplate']),
+      pageCount: serializer.fromJson<int>(json['pageCount']),
+      latestOpSeq: serializer.fromJson<int>(json['latestOpSeq']),
+      updatedAt: serializer.fromJson<String>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'title': serializer.toJson<String>(title),
+      'subjectArea': serializer.toJson<String>(subjectArea),
+      'language': serializer.toJson<String>(language),
+      'sourceType': serializer.toJson<String>(sourceType),
+      'folderName': serializer.toJson<String>(folderName),
+      'coverColor': serializer.toJson<String>(coverColor),
+      'defaultTemplate': serializer.toJson<String>(defaultTemplate),
+      'pageCount': serializer.toJson<int>(pageCount),
+      'latestOpSeq': serializer.toJson<int>(latestOpSeq),
+      'updatedAt': serializer.toJson<String>(updatedAt),
+    };
+  }
+
+  LocalNotebook copyWith({
+    String? id,
+    String? title,
+    String? subjectArea,
+    String? language,
+    String? sourceType,
+    String? folderName,
+    String? coverColor,
+    String? defaultTemplate,
+    int? pageCount,
+    int? latestOpSeq,
+    String? updatedAt,
+  }) => LocalNotebook(
+    id: id ?? this.id,
+    title: title ?? this.title,
+    subjectArea: subjectArea ?? this.subjectArea,
+    language: language ?? this.language,
+    sourceType: sourceType ?? this.sourceType,
+    folderName: folderName ?? this.folderName,
+    coverColor: coverColor ?? this.coverColor,
+    defaultTemplate: defaultTemplate ?? this.defaultTemplate,
+    pageCount: pageCount ?? this.pageCount,
+    latestOpSeq: latestOpSeq ?? this.latestOpSeq,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  LocalNotebook copyWithCompanion(LocalNotebooksCompanion data) {
+    return LocalNotebook(
+      id: data.id.present ? data.id.value : this.id,
+      title: data.title.present ? data.title.value : this.title,
+      subjectArea: data.subjectArea.present
+          ? data.subjectArea.value
+          : this.subjectArea,
+      language: data.language.present ? data.language.value : this.language,
+      sourceType: data.sourceType.present
+          ? data.sourceType.value
+          : this.sourceType,
+      folderName: data.folderName.present
+          ? data.folderName.value
+          : this.folderName,
+      coverColor: data.coverColor.present
+          ? data.coverColor.value
+          : this.coverColor,
+      defaultTemplate: data.defaultTemplate.present
+          ? data.defaultTemplate.value
+          : this.defaultTemplate,
+      pageCount: data.pageCount.present ? data.pageCount.value : this.pageCount,
+      latestOpSeq: data.latestOpSeq.present
+          ? data.latestOpSeq.value
+          : this.latestOpSeq,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LocalNotebook(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('subjectArea: $subjectArea, ')
+          ..write('language: $language, ')
+          ..write('sourceType: $sourceType, ')
+          ..write('folderName: $folderName, ')
+          ..write('coverColor: $coverColor, ')
+          ..write('defaultTemplate: $defaultTemplate, ')
+          ..write('pageCount: $pageCount, ')
+          ..write('latestOpSeq: $latestOpSeq, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    title,
+    subjectArea,
+    language,
+    sourceType,
+    folderName,
+    coverColor,
+    defaultTemplate,
+    pageCount,
+    latestOpSeq,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is LocalNotebook &&
+          other.id == this.id &&
+          other.title == this.title &&
+          other.subjectArea == this.subjectArea &&
+          other.language == this.language &&
+          other.sourceType == this.sourceType &&
+          other.folderName == this.folderName &&
+          other.coverColor == this.coverColor &&
+          other.defaultTemplate == this.defaultTemplate &&
+          other.pageCount == this.pageCount &&
+          other.latestOpSeq == this.latestOpSeq &&
+          other.updatedAt == this.updatedAt);
+}
+
+class LocalNotebooksCompanion extends UpdateCompanion<LocalNotebook> {
+  final Value<String> id;
+  final Value<String> title;
+  final Value<String> subjectArea;
+  final Value<String> language;
+  final Value<String> sourceType;
+  final Value<String> folderName;
+  final Value<String> coverColor;
+  final Value<String> defaultTemplate;
+  final Value<int> pageCount;
+  final Value<int> latestOpSeq;
+  final Value<String> updatedAt;
+  final Value<int> rowid;
+  const LocalNotebooksCompanion({
+    this.id = const Value.absent(),
+    this.title = const Value.absent(),
+    this.subjectArea = const Value.absent(),
+    this.language = const Value.absent(),
+    this.sourceType = const Value.absent(),
+    this.folderName = const Value.absent(),
+    this.coverColor = const Value.absent(),
+    this.defaultTemplate = const Value.absent(),
+    this.pageCount = const Value.absent(),
+    this.latestOpSeq = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  LocalNotebooksCompanion.insert({
+    required String id,
+    required String title,
+    required String subjectArea,
+    this.language = const Value.absent(),
+    this.sourceType = const Value.absent(),
+    this.folderName = const Value.absent(),
+    this.coverColor = const Value.absent(),
+    this.defaultTemplate = const Value.absent(),
+    this.pageCount = const Value.absent(),
+    this.latestOpSeq = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       title = Value(title),
+       subjectArea = Value(subjectArea);
+  static Insertable<LocalNotebook> custom({
+    Expression<String>? id,
+    Expression<String>? title,
+    Expression<String>? subjectArea,
+    Expression<String>? language,
+    Expression<String>? sourceType,
+    Expression<String>? folderName,
+    Expression<String>? coverColor,
+    Expression<String>? defaultTemplate,
+    Expression<int>? pageCount,
+    Expression<int>? latestOpSeq,
+    Expression<String>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (title != null) 'title': title,
+      if (subjectArea != null) 'subject_area': subjectArea,
+      if (language != null) 'language': language,
+      if (sourceType != null) 'source_type': sourceType,
+      if (folderName != null) 'folder_name': folderName,
+      if (coverColor != null) 'cover_color': coverColor,
+      if (defaultTemplate != null) 'default_template': defaultTemplate,
+      if (pageCount != null) 'page_count': pageCount,
+      if (latestOpSeq != null) 'latest_op_seq': latestOpSeq,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  LocalNotebooksCompanion copyWith({
+    Value<String>? id,
+    Value<String>? title,
+    Value<String>? subjectArea,
+    Value<String>? language,
+    Value<String>? sourceType,
+    Value<String>? folderName,
+    Value<String>? coverColor,
+    Value<String>? defaultTemplate,
+    Value<int>? pageCount,
+    Value<int>? latestOpSeq,
+    Value<String>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return LocalNotebooksCompanion(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      subjectArea: subjectArea ?? this.subjectArea,
+      language: language ?? this.language,
+      sourceType: sourceType ?? this.sourceType,
+      folderName: folderName ?? this.folderName,
+      coverColor: coverColor ?? this.coverColor,
+      defaultTemplate: defaultTemplate ?? this.defaultTemplate,
+      pageCount: pageCount ?? this.pageCount,
+      latestOpSeq: latestOpSeq ?? this.latestOpSeq,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (subjectArea.present) {
+      map['subject_area'] = Variable<String>(subjectArea.value);
+    }
+    if (language.present) {
+      map['language'] = Variable<String>(language.value);
+    }
+    if (sourceType.present) {
+      map['source_type'] = Variable<String>(sourceType.value);
+    }
+    if (folderName.present) {
+      map['folder_name'] = Variable<String>(folderName.value);
+    }
+    if (coverColor.present) {
+      map['cover_color'] = Variable<String>(coverColor.value);
+    }
+    if (defaultTemplate.present) {
+      map['default_template'] = Variable<String>(defaultTemplate.value);
+    }
+    if (pageCount.present) {
+      map['page_count'] = Variable<int>(pageCount.value);
+    }
+    if (latestOpSeq.present) {
+      map['latest_op_seq'] = Variable<int>(latestOpSeq.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<String>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LocalNotebooksCompanion(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('subjectArea: $subjectArea, ')
+          ..write('language: $language, ')
+          ..write('sourceType: $sourceType, ')
+          ..write('folderName: $folderName, ')
+          ..write('coverColor: $coverColor, ')
+          ..write('defaultTemplate: $defaultTemplate, ')
+          ..write('pageCount: $pageCount, ')
+          ..write('latestOpSeq: $latestOpSeq, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $LocalNotebookPagesTable extends LocalNotebookPages
+    with TableInfo<$LocalNotebookPagesTable, LocalNotebookPage> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $LocalNotebookPagesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _notebookIdMeta = const VerificationMeta(
+    'notebookId',
+  );
+  @override
+  late final GeneratedColumn<String> notebookId = GeneratedColumn<String>(
+    'notebook_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _pageIndexMeta = const VerificationMeta(
+    'pageIndex',
+  );
+  @override
+  late final GeneratedColumn<int> pageIndex = GeneratedColumn<int>(
+    'page_index',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _orientationMeta = const VerificationMeta(
+    'orientation',
+  );
+  @override
+  late final GeneratedColumn<String> orientation = GeneratedColumn<String>(
+    'orientation',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('portrait'),
+  );
+  static const VerificationMeta _templateMeta = const VerificationMeta(
+    'template',
+  );
+  @override
+  late final GeneratedColumn<String> template = GeneratedColumn<String>(
+    'template',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('dot_grid'),
+  );
+  static const VerificationMeta _isBookmarkedMeta = const VerificationMeta(
+    'isBookmarked',
+  );
+  @override
+  late final GeneratedColumn<bool> isBookmarked = GeneratedColumn<bool>(
+    'is_bookmarked',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_bookmarked" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _pdfAssetPathMeta = const VerificationMeta(
+    'pdfAssetPath',
+  );
+  @override
+  late final GeneratedColumn<String> pdfAssetPath = GeneratedColumn<String>(
+    'pdf_asset_path',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _pdfPageIndexMeta = const VerificationMeta(
+    'pdfPageIndex',
+  );
+  @override
+  late final GeneratedColumn<int> pdfPageIndex = GeneratedColumn<int>(
+    'pdf_page_index',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _audioAssetPathMeta = const VerificationMeta(
+    'audioAssetPath',
+  );
+  @override
+  late final GeneratedColumn<String> audioAssetPath = GeneratedColumn<String>(
+    'audio_asset_path',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _audioDurationMsMeta = const VerificationMeta(
+    'audioDurationMs',
+  );
+  @override
+  late final GeneratedColumn<int> audioDurationMs = GeneratedColumn<int>(
+    'audio_duration_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _ocrMarkdownMeta = const VerificationMeta(
+    'ocrMarkdown',
+  );
+  @override
+  late final GeneratedColumn<String> ocrMarkdown = GeneratedColumn<String>(
+    'ocr_markdown',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _strokesJsonMeta = const VerificationMeta(
+    'strokesJson',
+  );
+  @override
+  late final GeneratedColumn<String> strokesJson = GeneratedColumn<String>(
+    'strokes_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _objectsJsonMeta = const VerificationMeta(
+    'objectsJson',
+  );
+  @override
+  late final GeneratedColumn<String> objectsJson = GeneratedColumn<String>(
+    'objects_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<String> updatedAt = GeneratedColumn<String>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    notebookId,
+    pageIndex,
+    orientation,
+    template,
+    isBookmarked,
+    pdfAssetPath,
+    pdfPageIndex,
+    audioAssetPath,
+    audioDurationMs,
+    ocrMarkdown,
+    strokesJson,
+    objectsJson,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'local_notebook_pages';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<LocalNotebookPage> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('notebook_id')) {
+      context.handle(
+        _notebookIdMeta,
+        notebookId.isAcceptableOrUnknown(data['notebook_id']!, _notebookIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_notebookIdMeta);
+    }
+    if (data.containsKey('page_index')) {
+      context.handle(
+        _pageIndexMeta,
+        pageIndex.isAcceptableOrUnknown(data['page_index']!, _pageIndexMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_pageIndexMeta);
+    }
+    if (data.containsKey('orientation')) {
+      context.handle(
+        _orientationMeta,
+        orientation.isAcceptableOrUnknown(
+          data['orientation']!,
+          _orientationMeta,
+        ),
+      );
+    }
+    if (data.containsKey('template')) {
+      context.handle(
+        _templateMeta,
+        template.isAcceptableOrUnknown(data['template']!, _templateMeta),
+      );
+    }
+    if (data.containsKey('is_bookmarked')) {
+      context.handle(
+        _isBookmarkedMeta,
+        isBookmarked.isAcceptableOrUnknown(
+          data['is_bookmarked']!,
+          _isBookmarkedMeta,
+        ),
+      );
+    }
+    if (data.containsKey('pdf_asset_path')) {
+      context.handle(
+        _pdfAssetPathMeta,
+        pdfAssetPath.isAcceptableOrUnknown(
+          data['pdf_asset_path']!,
+          _pdfAssetPathMeta,
+        ),
+      );
+    }
+    if (data.containsKey('pdf_page_index')) {
+      context.handle(
+        _pdfPageIndexMeta,
+        pdfPageIndex.isAcceptableOrUnknown(
+          data['pdf_page_index']!,
+          _pdfPageIndexMeta,
+        ),
+      );
+    }
+    if (data.containsKey('audio_asset_path')) {
+      context.handle(
+        _audioAssetPathMeta,
+        audioAssetPath.isAcceptableOrUnknown(
+          data['audio_asset_path']!,
+          _audioAssetPathMeta,
+        ),
+      );
+    }
+    if (data.containsKey('audio_duration_ms')) {
+      context.handle(
+        _audioDurationMsMeta,
+        audioDurationMs.isAcceptableOrUnknown(
+          data['audio_duration_ms']!,
+          _audioDurationMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('ocr_markdown')) {
+      context.handle(
+        _ocrMarkdownMeta,
+        ocrMarkdown.isAcceptableOrUnknown(
+          data['ocr_markdown']!,
+          _ocrMarkdownMeta,
+        ),
+      );
+    }
+    if (data.containsKey('strokes_json')) {
+      context.handle(
+        _strokesJsonMeta,
+        strokesJson.isAcceptableOrUnknown(
+          data['strokes_json']!,
+          _strokesJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('objects_json')) {
+      context.handle(
+        _objectsJsonMeta,
+        objectsJson.isAcceptableOrUnknown(
+          data['objects_json']!,
+          _objectsJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  LocalNotebookPage map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return LocalNotebookPage(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      notebookId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}notebook_id'],
+      )!,
+      pageIndex: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}page_index'],
+      )!,
+      orientation: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}orientation'],
+      )!,
+      template: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}template'],
+      )!,
+      isBookmarked: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_bookmarked'],
+      )!,
+      pdfAssetPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pdf_asset_path'],
+      ),
+      pdfPageIndex: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}pdf_page_index'],
+      ),
+      audioAssetPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}audio_asset_path'],
+      ),
+      audioDurationMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}audio_duration_ms'],
+      )!,
+      ocrMarkdown: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}ocr_markdown'],
+      )!,
+      strokesJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}strokes_json'],
+      )!,
+      objectsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}objects_json'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $LocalNotebookPagesTable createAlias(String alias) {
+    return $LocalNotebookPagesTable(attachedDatabase, alias);
+  }
+}
+
+class LocalNotebookPage extends DataClass
+    implements Insertable<LocalNotebookPage> {
+  final String id;
+  final String notebookId;
+  final int pageIndex;
+  final String orientation;
+  final String template;
+  final bool isBookmarked;
+  final String? pdfAssetPath;
+  final int? pdfPageIndex;
+  final String? audioAssetPath;
+  final int audioDurationMs;
+  final String ocrMarkdown;
+  final String strokesJson;
+  final String objectsJson;
+  final String updatedAt;
+  const LocalNotebookPage({
+    required this.id,
+    required this.notebookId,
+    required this.pageIndex,
+    required this.orientation,
+    required this.template,
+    required this.isBookmarked,
+    this.pdfAssetPath,
+    this.pdfPageIndex,
+    this.audioAssetPath,
+    required this.audioDurationMs,
+    required this.ocrMarkdown,
+    required this.strokesJson,
+    required this.objectsJson,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['notebook_id'] = Variable<String>(notebookId);
+    map['page_index'] = Variable<int>(pageIndex);
+    map['orientation'] = Variable<String>(orientation);
+    map['template'] = Variable<String>(template);
+    map['is_bookmarked'] = Variable<bool>(isBookmarked);
+    if (!nullToAbsent || pdfAssetPath != null) {
+      map['pdf_asset_path'] = Variable<String>(pdfAssetPath);
+    }
+    if (!nullToAbsent || pdfPageIndex != null) {
+      map['pdf_page_index'] = Variable<int>(pdfPageIndex);
+    }
+    if (!nullToAbsent || audioAssetPath != null) {
+      map['audio_asset_path'] = Variable<String>(audioAssetPath);
+    }
+    map['audio_duration_ms'] = Variable<int>(audioDurationMs);
+    map['ocr_markdown'] = Variable<String>(ocrMarkdown);
+    map['strokes_json'] = Variable<String>(strokesJson);
+    map['objects_json'] = Variable<String>(objectsJson);
+    map['updated_at'] = Variable<String>(updatedAt);
+    return map;
+  }
+
+  LocalNotebookPagesCompanion toCompanion(bool nullToAbsent) {
+    return LocalNotebookPagesCompanion(
+      id: Value(id),
+      notebookId: Value(notebookId),
+      pageIndex: Value(pageIndex),
+      orientation: Value(orientation),
+      template: Value(template),
+      isBookmarked: Value(isBookmarked),
+      pdfAssetPath: pdfAssetPath == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pdfAssetPath),
+      pdfPageIndex: pdfPageIndex == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pdfPageIndex),
+      audioAssetPath: audioAssetPath == null && nullToAbsent
+          ? const Value.absent()
+          : Value(audioAssetPath),
+      audioDurationMs: Value(audioDurationMs),
+      ocrMarkdown: Value(ocrMarkdown),
+      strokesJson: Value(strokesJson),
+      objectsJson: Value(objectsJson),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory LocalNotebookPage.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return LocalNotebookPage(
+      id: serializer.fromJson<String>(json['id']),
+      notebookId: serializer.fromJson<String>(json['notebookId']),
+      pageIndex: serializer.fromJson<int>(json['pageIndex']),
+      orientation: serializer.fromJson<String>(json['orientation']),
+      template: serializer.fromJson<String>(json['template']),
+      isBookmarked: serializer.fromJson<bool>(json['isBookmarked']),
+      pdfAssetPath: serializer.fromJson<String?>(json['pdfAssetPath']),
+      pdfPageIndex: serializer.fromJson<int?>(json['pdfPageIndex']),
+      audioAssetPath: serializer.fromJson<String?>(json['audioAssetPath']),
+      audioDurationMs: serializer.fromJson<int>(json['audioDurationMs']),
+      ocrMarkdown: serializer.fromJson<String>(json['ocrMarkdown']),
+      strokesJson: serializer.fromJson<String>(json['strokesJson']),
+      objectsJson: serializer.fromJson<String>(json['objectsJson']),
+      updatedAt: serializer.fromJson<String>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'notebookId': serializer.toJson<String>(notebookId),
+      'pageIndex': serializer.toJson<int>(pageIndex),
+      'orientation': serializer.toJson<String>(orientation),
+      'template': serializer.toJson<String>(template),
+      'isBookmarked': serializer.toJson<bool>(isBookmarked),
+      'pdfAssetPath': serializer.toJson<String?>(pdfAssetPath),
+      'pdfPageIndex': serializer.toJson<int?>(pdfPageIndex),
+      'audioAssetPath': serializer.toJson<String?>(audioAssetPath),
+      'audioDurationMs': serializer.toJson<int>(audioDurationMs),
+      'ocrMarkdown': serializer.toJson<String>(ocrMarkdown),
+      'strokesJson': serializer.toJson<String>(strokesJson),
+      'objectsJson': serializer.toJson<String>(objectsJson),
+      'updatedAt': serializer.toJson<String>(updatedAt),
+    };
+  }
+
+  LocalNotebookPage copyWith({
+    String? id,
+    String? notebookId,
+    int? pageIndex,
+    String? orientation,
+    String? template,
+    bool? isBookmarked,
+    Value<String?> pdfAssetPath = const Value.absent(),
+    Value<int?> pdfPageIndex = const Value.absent(),
+    Value<String?> audioAssetPath = const Value.absent(),
+    int? audioDurationMs,
+    String? ocrMarkdown,
+    String? strokesJson,
+    String? objectsJson,
+    String? updatedAt,
+  }) => LocalNotebookPage(
+    id: id ?? this.id,
+    notebookId: notebookId ?? this.notebookId,
+    pageIndex: pageIndex ?? this.pageIndex,
+    orientation: orientation ?? this.orientation,
+    template: template ?? this.template,
+    isBookmarked: isBookmarked ?? this.isBookmarked,
+    pdfAssetPath: pdfAssetPath.present ? pdfAssetPath.value : this.pdfAssetPath,
+    pdfPageIndex: pdfPageIndex.present ? pdfPageIndex.value : this.pdfPageIndex,
+    audioAssetPath: audioAssetPath.present
+        ? audioAssetPath.value
+        : this.audioAssetPath,
+    audioDurationMs: audioDurationMs ?? this.audioDurationMs,
+    ocrMarkdown: ocrMarkdown ?? this.ocrMarkdown,
+    strokesJson: strokesJson ?? this.strokesJson,
+    objectsJson: objectsJson ?? this.objectsJson,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  LocalNotebookPage copyWithCompanion(LocalNotebookPagesCompanion data) {
+    return LocalNotebookPage(
+      id: data.id.present ? data.id.value : this.id,
+      notebookId: data.notebookId.present
+          ? data.notebookId.value
+          : this.notebookId,
+      pageIndex: data.pageIndex.present ? data.pageIndex.value : this.pageIndex,
+      orientation: data.orientation.present
+          ? data.orientation.value
+          : this.orientation,
+      template: data.template.present ? data.template.value : this.template,
+      isBookmarked: data.isBookmarked.present
+          ? data.isBookmarked.value
+          : this.isBookmarked,
+      pdfAssetPath: data.pdfAssetPath.present
+          ? data.pdfAssetPath.value
+          : this.pdfAssetPath,
+      pdfPageIndex: data.pdfPageIndex.present
+          ? data.pdfPageIndex.value
+          : this.pdfPageIndex,
+      audioAssetPath: data.audioAssetPath.present
+          ? data.audioAssetPath.value
+          : this.audioAssetPath,
+      audioDurationMs: data.audioDurationMs.present
+          ? data.audioDurationMs.value
+          : this.audioDurationMs,
+      ocrMarkdown: data.ocrMarkdown.present
+          ? data.ocrMarkdown.value
+          : this.ocrMarkdown,
+      strokesJson: data.strokesJson.present
+          ? data.strokesJson.value
+          : this.strokesJson,
+      objectsJson: data.objectsJson.present
+          ? data.objectsJson.value
+          : this.objectsJson,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LocalNotebookPage(')
+          ..write('id: $id, ')
+          ..write('notebookId: $notebookId, ')
+          ..write('pageIndex: $pageIndex, ')
+          ..write('orientation: $orientation, ')
+          ..write('template: $template, ')
+          ..write('isBookmarked: $isBookmarked, ')
+          ..write('pdfAssetPath: $pdfAssetPath, ')
+          ..write('pdfPageIndex: $pdfPageIndex, ')
+          ..write('audioAssetPath: $audioAssetPath, ')
+          ..write('audioDurationMs: $audioDurationMs, ')
+          ..write('ocrMarkdown: $ocrMarkdown, ')
+          ..write('strokesJson: $strokesJson, ')
+          ..write('objectsJson: $objectsJson, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    notebookId,
+    pageIndex,
+    orientation,
+    template,
+    isBookmarked,
+    pdfAssetPath,
+    pdfPageIndex,
+    audioAssetPath,
+    audioDurationMs,
+    ocrMarkdown,
+    strokesJson,
+    objectsJson,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is LocalNotebookPage &&
+          other.id == this.id &&
+          other.notebookId == this.notebookId &&
+          other.pageIndex == this.pageIndex &&
+          other.orientation == this.orientation &&
+          other.template == this.template &&
+          other.isBookmarked == this.isBookmarked &&
+          other.pdfAssetPath == this.pdfAssetPath &&
+          other.pdfPageIndex == this.pdfPageIndex &&
+          other.audioAssetPath == this.audioAssetPath &&
+          other.audioDurationMs == this.audioDurationMs &&
+          other.ocrMarkdown == this.ocrMarkdown &&
+          other.strokesJson == this.strokesJson &&
+          other.objectsJson == this.objectsJson &&
+          other.updatedAt == this.updatedAt);
+}
+
+class LocalNotebookPagesCompanion extends UpdateCompanion<LocalNotebookPage> {
+  final Value<String> id;
+  final Value<String> notebookId;
+  final Value<int> pageIndex;
+  final Value<String> orientation;
+  final Value<String> template;
+  final Value<bool> isBookmarked;
+  final Value<String?> pdfAssetPath;
+  final Value<int?> pdfPageIndex;
+  final Value<String?> audioAssetPath;
+  final Value<int> audioDurationMs;
+  final Value<String> ocrMarkdown;
+  final Value<String> strokesJson;
+  final Value<String> objectsJson;
+  final Value<String> updatedAt;
+  final Value<int> rowid;
+  const LocalNotebookPagesCompanion({
+    this.id = const Value.absent(),
+    this.notebookId = const Value.absent(),
+    this.pageIndex = const Value.absent(),
+    this.orientation = const Value.absent(),
+    this.template = const Value.absent(),
+    this.isBookmarked = const Value.absent(),
+    this.pdfAssetPath = const Value.absent(),
+    this.pdfPageIndex = const Value.absent(),
+    this.audioAssetPath = const Value.absent(),
+    this.audioDurationMs = const Value.absent(),
+    this.ocrMarkdown = const Value.absent(),
+    this.strokesJson = const Value.absent(),
+    this.objectsJson = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  LocalNotebookPagesCompanion.insert({
+    required String id,
+    required String notebookId,
+    required int pageIndex,
+    this.orientation = const Value.absent(),
+    this.template = const Value.absent(),
+    this.isBookmarked = const Value.absent(),
+    this.pdfAssetPath = const Value.absent(),
+    this.pdfPageIndex = const Value.absent(),
+    this.audioAssetPath = const Value.absent(),
+    this.audioDurationMs = const Value.absent(),
+    this.ocrMarkdown = const Value.absent(),
+    this.strokesJson = const Value.absent(),
+    this.objectsJson = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       notebookId = Value(notebookId),
+       pageIndex = Value(pageIndex);
+  static Insertable<LocalNotebookPage> custom({
+    Expression<String>? id,
+    Expression<String>? notebookId,
+    Expression<int>? pageIndex,
+    Expression<String>? orientation,
+    Expression<String>? template,
+    Expression<bool>? isBookmarked,
+    Expression<String>? pdfAssetPath,
+    Expression<int>? pdfPageIndex,
+    Expression<String>? audioAssetPath,
+    Expression<int>? audioDurationMs,
+    Expression<String>? ocrMarkdown,
+    Expression<String>? strokesJson,
+    Expression<String>? objectsJson,
+    Expression<String>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (notebookId != null) 'notebook_id': notebookId,
+      if (pageIndex != null) 'page_index': pageIndex,
+      if (orientation != null) 'orientation': orientation,
+      if (template != null) 'template': template,
+      if (isBookmarked != null) 'is_bookmarked': isBookmarked,
+      if (pdfAssetPath != null) 'pdf_asset_path': pdfAssetPath,
+      if (pdfPageIndex != null) 'pdf_page_index': pdfPageIndex,
+      if (audioAssetPath != null) 'audio_asset_path': audioAssetPath,
+      if (audioDurationMs != null) 'audio_duration_ms': audioDurationMs,
+      if (ocrMarkdown != null) 'ocr_markdown': ocrMarkdown,
+      if (strokesJson != null) 'strokes_json': strokesJson,
+      if (objectsJson != null) 'objects_json': objectsJson,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  LocalNotebookPagesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? notebookId,
+    Value<int>? pageIndex,
+    Value<String>? orientation,
+    Value<String>? template,
+    Value<bool>? isBookmarked,
+    Value<String?>? pdfAssetPath,
+    Value<int?>? pdfPageIndex,
+    Value<String?>? audioAssetPath,
+    Value<int>? audioDurationMs,
+    Value<String>? ocrMarkdown,
+    Value<String>? strokesJson,
+    Value<String>? objectsJson,
+    Value<String>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return LocalNotebookPagesCompanion(
+      id: id ?? this.id,
+      notebookId: notebookId ?? this.notebookId,
+      pageIndex: pageIndex ?? this.pageIndex,
+      orientation: orientation ?? this.orientation,
+      template: template ?? this.template,
+      isBookmarked: isBookmarked ?? this.isBookmarked,
+      pdfAssetPath: pdfAssetPath ?? this.pdfAssetPath,
+      pdfPageIndex: pdfPageIndex ?? this.pdfPageIndex,
+      audioAssetPath: audioAssetPath ?? this.audioAssetPath,
+      audioDurationMs: audioDurationMs ?? this.audioDurationMs,
+      ocrMarkdown: ocrMarkdown ?? this.ocrMarkdown,
+      strokesJson: strokesJson ?? this.strokesJson,
+      objectsJson: objectsJson ?? this.objectsJson,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (notebookId.present) {
+      map['notebook_id'] = Variable<String>(notebookId.value);
+    }
+    if (pageIndex.present) {
+      map['page_index'] = Variable<int>(pageIndex.value);
+    }
+    if (orientation.present) {
+      map['orientation'] = Variable<String>(orientation.value);
+    }
+    if (template.present) {
+      map['template'] = Variable<String>(template.value);
+    }
+    if (isBookmarked.present) {
+      map['is_bookmarked'] = Variable<bool>(isBookmarked.value);
+    }
+    if (pdfAssetPath.present) {
+      map['pdf_asset_path'] = Variable<String>(pdfAssetPath.value);
+    }
+    if (pdfPageIndex.present) {
+      map['pdf_page_index'] = Variable<int>(pdfPageIndex.value);
+    }
+    if (audioAssetPath.present) {
+      map['audio_asset_path'] = Variable<String>(audioAssetPath.value);
+    }
+    if (audioDurationMs.present) {
+      map['audio_duration_ms'] = Variable<int>(audioDurationMs.value);
+    }
+    if (ocrMarkdown.present) {
+      map['ocr_markdown'] = Variable<String>(ocrMarkdown.value);
+    }
+    if (strokesJson.present) {
+      map['strokes_json'] = Variable<String>(strokesJson.value);
+    }
+    if (objectsJson.present) {
+      map['objects_json'] = Variable<String>(objectsJson.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<String>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LocalNotebookPagesCompanion(')
+          ..write('id: $id, ')
+          ..write('notebookId: $notebookId, ')
+          ..write('pageIndex: $pageIndex, ')
+          ..write('orientation: $orientation, ')
+          ..write('template: $template, ')
+          ..write('isBookmarked: $isBookmarked, ')
+          ..write('pdfAssetPath: $pdfAssetPath, ')
+          ..write('pdfPageIndex: $pdfPageIndex, ')
+          ..write('audioAssetPath: $audioAssetPath, ')
+          ..write('audioDurationMs: $audioDurationMs, ')
+          ..write('ocrMarkdown: $ocrMarkdown, ')
+          ..write('strokesJson: $strokesJson, ')
+          ..write('objectsJson: $objectsJson, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $PendingNotebookOpsTable extends PendingNotebookOps
+    with TableInfo<$PendingNotebookOpsTable, PendingNotebookOp> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $PendingNotebookOpsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _clientOpIdMeta = const VerificationMeta(
+    'clientOpId',
+  );
+  @override
+  late final GeneratedColumn<String> clientOpId = GeneratedColumn<String>(
+    'client_op_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
+  );
+  static const VerificationMeta _notebookIdMeta = const VerificationMeta(
+    'notebookId',
+  );
+  @override
+  late final GeneratedColumn<String> notebookId = GeneratedColumn<String>(
+    'notebook_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _pageIdMeta = const VerificationMeta('pageId');
+  @override
+  late final GeneratedColumn<String> pageId = GeneratedColumn<String>(
+    'page_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _opTypeMeta = const VerificationMeta('opType');
+  @override
+  late final GeneratedColumn<String> opType = GeneratedColumn<String>(
+    'op_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payloadJsonMeta = const VerificationMeta(
+    'payloadJson',
+  );
+  @override
+  late final GeneratedColumn<String> payloadJson = GeneratedColumn<String>(
+    'payload_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    clientOpId,
+    notebookId,
+    pageId,
+    opType,
+    payloadJson,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'pending_notebook_ops';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<PendingNotebookOp> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('client_op_id')) {
+      context.handle(
+        _clientOpIdMeta,
+        clientOpId.isAcceptableOrUnknown(
+          data['client_op_id']!,
+          _clientOpIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_clientOpIdMeta);
+    }
+    if (data.containsKey('notebook_id')) {
+      context.handle(
+        _notebookIdMeta,
+        notebookId.isAcceptableOrUnknown(data['notebook_id']!, _notebookIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_notebookIdMeta);
+    }
+    if (data.containsKey('page_id')) {
+      context.handle(
+        _pageIdMeta,
+        pageId.isAcceptableOrUnknown(data['page_id']!, _pageIdMeta),
+      );
+    }
+    if (data.containsKey('op_type')) {
+      context.handle(
+        _opTypeMeta,
+        opType.isAcceptableOrUnknown(data['op_type']!, _opTypeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_opTypeMeta);
+    }
+    if (data.containsKey('payload_json')) {
+      context.handle(
+        _payloadJsonMeta,
+        payloadJson.isAcceptableOrUnknown(
+          data['payload_json']!,
+          _payloadJsonMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadJsonMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  PendingNotebookOp map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PendingNotebookOp(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      clientOpId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}client_op_id'],
+      )!,
+      notebookId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}notebook_id'],
+      )!,
+      pageId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}page_id'],
+      ),
+      opType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}op_type'],
+      )!,
+      payloadJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_json'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $PendingNotebookOpsTable createAlias(String alias) {
+    return $PendingNotebookOpsTable(attachedDatabase, alias);
+  }
+}
+
+class PendingNotebookOp extends DataClass
+    implements Insertable<PendingNotebookOp> {
+  final int id;
+  final String clientOpId;
+  final String notebookId;
+  final String? pageId;
+  final String opType;
+  final String payloadJson;
+  final DateTime createdAt;
+  const PendingNotebookOp({
+    required this.id,
+    required this.clientOpId,
+    required this.notebookId,
+    this.pageId,
+    required this.opType,
+    required this.payloadJson,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['client_op_id'] = Variable<String>(clientOpId);
+    map['notebook_id'] = Variable<String>(notebookId);
+    if (!nullToAbsent || pageId != null) {
+      map['page_id'] = Variable<String>(pageId);
+    }
+    map['op_type'] = Variable<String>(opType);
+    map['payload_json'] = Variable<String>(payloadJson);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  PendingNotebookOpsCompanion toCompanion(bool nullToAbsent) {
+    return PendingNotebookOpsCompanion(
+      id: Value(id),
+      clientOpId: Value(clientOpId),
+      notebookId: Value(notebookId),
+      pageId: pageId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pageId),
+      opType: Value(opType),
+      payloadJson: Value(payloadJson),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory PendingNotebookOp.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PendingNotebookOp(
+      id: serializer.fromJson<int>(json['id']),
+      clientOpId: serializer.fromJson<String>(json['clientOpId']),
+      notebookId: serializer.fromJson<String>(json['notebookId']),
+      pageId: serializer.fromJson<String?>(json['pageId']),
+      opType: serializer.fromJson<String>(json['opType']),
+      payloadJson: serializer.fromJson<String>(json['payloadJson']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'clientOpId': serializer.toJson<String>(clientOpId),
+      'notebookId': serializer.toJson<String>(notebookId),
+      'pageId': serializer.toJson<String?>(pageId),
+      'opType': serializer.toJson<String>(opType),
+      'payloadJson': serializer.toJson<String>(payloadJson),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  PendingNotebookOp copyWith({
+    int? id,
+    String? clientOpId,
+    String? notebookId,
+    Value<String?> pageId = const Value.absent(),
+    String? opType,
+    String? payloadJson,
+    DateTime? createdAt,
+  }) => PendingNotebookOp(
+    id: id ?? this.id,
+    clientOpId: clientOpId ?? this.clientOpId,
+    notebookId: notebookId ?? this.notebookId,
+    pageId: pageId.present ? pageId.value : this.pageId,
+    opType: opType ?? this.opType,
+    payloadJson: payloadJson ?? this.payloadJson,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  PendingNotebookOp copyWithCompanion(PendingNotebookOpsCompanion data) {
+    return PendingNotebookOp(
+      id: data.id.present ? data.id.value : this.id,
+      clientOpId: data.clientOpId.present
+          ? data.clientOpId.value
+          : this.clientOpId,
+      notebookId: data.notebookId.present
+          ? data.notebookId.value
+          : this.notebookId,
+      pageId: data.pageId.present ? data.pageId.value : this.pageId,
+      opType: data.opType.present ? data.opType.value : this.opType,
+      payloadJson: data.payloadJson.present
+          ? data.payloadJson.value
+          : this.payloadJson,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PendingNotebookOp(')
+          ..write('id: $id, ')
+          ..write('clientOpId: $clientOpId, ')
+          ..write('notebookId: $notebookId, ')
+          ..write('pageId: $pageId, ')
+          ..write('opType: $opType, ')
+          ..write('payloadJson: $payloadJson, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    clientOpId,
+    notebookId,
+    pageId,
+    opType,
+    payloadJson,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PendingNotebookOp &&
+          other.id == this.id &&
+          other.clientOpId == this.clientOpId &&
+          other.notebookId == this.notebookId &&
+          other.pageId == this.pageId &&
+          other.opType == this.opType &&
+          other.payloadJson == this.payloadJson &&
+          other.createdAt == this.createdAt);
+}
+
+class PendingNotebookOpsCompanion extends UpdateCompanion<PendingNotebookOp> {
+  final Value<int> id;
+  final Value<String> clientOpId;
+  final Value<String> notebookId;
+  final Value<String?> pageId;
+  final Value<String> opType;
+  final Value<String> payloadJson;
+  final Value<DateTime> createdAt;
+  const PendingNotebookOpsCompanion({
+    this.id = const Value.absent(),
+    this.clientOpId = const Value.absent(),
+    this.notebookId = const Value.absent(),
+    this.pageId = const Value.absent(),
+    this.opType = const Value.absent(),
+    this.payloadJson = const Value.absent(),
+    this.createdAt = const Value.absent(),
+  });
+  PendingNotebookOpsCompanion.insert({
+    this.id = const Value.absent(),
+    required String clientOpId,
+    required String notebookId,
+    this.pageId = const Value.absent(),
+    required String opType,
+    required String payloadJson,
+    this.createdAt = const Value.absent(),
+  }) : clientOpId = Value(clientOpId),
+       notebookId = Value(notebookId),
+       opType = Value(opType),
+       payloadJson = Value(payloadJson);
+  static Insertable<PendingNotebookOp> custom({
+    Expression<int>? id,
+    Expression<String>? clientOpId,
+    Expression<String>? notebookId,
+    Expression<String>? pageId,
+    Expression<String>? opType,
+    Expression<String>? payloadJson,
+    Expression<DateTime>? createdAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (clientOpId != null) 'client_op_id': clientOpId,
+      if (notebookId != null) 'notebook_id': notebookId,
+      if (pageId != null) 'page_id': pageId,
+      if (opType != null) 'op_type': opType,
+      if (payloadJson != null) 'payload_json': payloadJson,
+      if (createdAt != null) 'created_at': createdAt,
+    });
+  }
+
+  PendingNotebookOpsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? clientOpId,
+    Value<String>? notebookId,
+    Value<String?>? pageId,
+    Value<String>? opType,
+    Value<String>? payloadJson,
+    Value<DateTime>? createdAt,
+  }) {
+    return PendingNotebookOpsCompanion(
+      id: id ?? this.id,
+      clientOpId: clientOpId ?? this.clientOpId,
+      notebookId: notebookId ?? this.notebookId,
+      pageId: pageId ?? this.pageId,
+      opType: opType ?? this.opType,
+      payloadJson: payloadJson ?? this.payloadJson,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (clientOpId.present) {
+      map['client_op_id'] = Variable<String>(clientOpId.value);
+    }
+    if (notebookId.present) {
+      map['notebook_id'] = Variable<String>(notebookId.value);
+    }
+    if (pageId.present) {
+      map['page_id'] = Variable<String>(pageId.value);
+    }
+    if (opType.present) {
+      map['op_type'] = Variable<String>(opType.value);
+    }
+    if (payloadJson.present) {
+      map['payload_json'] = Variable<String>(payloadJson.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PendingNotebookOpsCompanion(')
+          ..write('id: $id, ')
+          ..write('clientOpId: $clientOpId, ')
+          ..write('notebookId: $notebookId, ')
+          ..write('pageId: $pageId, ')
+          ..write('opType: $opType, ')
+          ..write('payloadJson: $payloadJson, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -3073,6 +5238,11 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $PendingSyncQueueTable pendingSyncQueue = $PendingSyncQueueTable(
     this,
   );
+  late final $LocalNotebooksTable localNotebooks = $LocalNotebooksTable(this);
+  late final $LocalNotebookPagesTable localNotebookPages =
+      $LocalNotebookPagesTable(this);
+  late final $PendingNotebookOpsTable pendingNotebookOps =
+      $PendingNotebookOpsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -3083,6 +5253,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     cachedFsrsStates,
     cachedReviewLogs,
     pendingSyncQueue,
+    localNotebooks,
+    localNotebookPages,
+    pendingNotebookOps,
   ];
 }
 
@@ -3109,6 +5282,10 @@ typedef $$CachedCardsTableCreateCompanionBuilder =
       Value<double?> difficulty,
       Value<int> reps,
       Value<int> lapses,
+      Value<String?> notebookId,
+      Value<String?> pageId,
+      Value<int?> pageIndex,
+      Value<String?> anchorBboxJson,
       Value<DateTime> updatedAt,
       Value<int> rowid,
     });
@@ -3135,6 +5312,10 @@ typedef $$CachedCardsTableUpdateCompanionBuilder =
       Value<double?> difficulty,
       Value<int> reps,
       Value<int> lapses,
+      Value<String?> notebookId,
+      Value<String?> pageId,
+      Value<int?> pageIndex,
+      Value<String?> anchorBboxJson,
       Value<DateTime> updatedAt,
       Value<int> rowid,
     });
@@ -3250,6 +5431,26 @@ class $$CachedCardsTableFilterComposer
 
   ColumnFilters<int> get lapses => $composableBuilder(
     column: $table.lapses,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get notebookId => $composableBuilder(
+    column: $table.notebookId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pageId => $composableBuilder(
+    column: $table.pageId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get pageIndex => $composableBuilder(
+    column: $table.pageIndex,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get anchorBboxJson => $composableBuilder(
+    column: $table.anchorBboxJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3373,6 +5574,26 @@ class $$CachedCardsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get notebookId => $composableBuilder(
+    column: $table.notebookId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get pageId => $composableBuilder(
+    column: $table.pageId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get pageIndex => $composableBuilder(
+    column: $table.pageIndex,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get anchorBboxJson => $composableBuilder(
+    column: $table.anchorBboxJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
@@ -3475,6 +5696,22 @@ class $$CachedCardsTableAnnotationComposer
   GeneratedColumn<int> get lapses =>
       $composableBuilder(column: $table.lapses, builder: (column) => column);
 
+  GeneratedColumn<String> get notebookId => $composableBuilder(
+    column: $table.notebookId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get pageId =>
+      $composableBuilder(column: $table.pageId, builder: (column) => column);
+
+  GeneratedColumn<int> get pageIndex =>
+      $composableBuilder(column: $table.pageIndex, builder: (column) => column);
+
+  GeneratedColumn<String> get anchorBboxJson => $composableBuilder(
+    column: $table.anchorBboxJson,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<DateTime> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 }
@@ -3531,6 +5768,10 @@ class $$CachedCardsTableTableManager
                 Value<double?> difficulty = const Value.absent(),
                 Value<int> reps = const Value.absent(),
                 Value<int> lapses = const Value.absent(),
+                Value<String?> notebookId = const Value.absent(),
+                Value<String?> pageId = const Value.absent(),
+                Value<int?> pageIndex = const Value.absent(),
+                Value<String?> anchorBboxJson = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CachedCardsCompanion(
@@ -3555,6 +5796,10 @@ class $$CachedCardsTableTableManager
                 difficulty: difficulty,
                 reps: reps,
                 lapses: lapses,
+                notebookId: notebookId,
+                pageId: pageId,
+                pageIndex: pageIndex,
+                anchorBboxJson: anchorBboxJson,
                 updatedAt: updatedAt,
                 rowid: rowid,
               ),
@@ -3581,6 +5826,10 @@ class $$CachedCardsTableTableManager
                 Value<double?> difficulty = const Value.absent(),
                 Value<int> reps = const Value.absent(),
                 Value<int> lapses = const Value.absent(),
+                Value<String?> notebookId = const Value.absent(),
+                Value<String?> pageId = const Value.absent(),
+                Value<int?> pageIndex = const Value.absent(),
+                Value<String?> anchorBboxJson = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CachedCardsCompanion.insert(
@@ -3605,6 +5854,10 @@ class $$CachedCardsTableTableManager
                 difficulty: difficulty,
                 reps: reps,
                 lapses: lapses,
+                notebookId: notebookId,
+                pageId: pageId,
+                pageIndex: pageIndex,
+                anchorBboxJson: anchorBboxJson,
                 updatedAt: updatedAt,
                 rowid: rowid,
               ),
@@ -4606,6 +6859,989 @@ typedef $$PendingSyncQueueTableProcessedTableManager =
       PendingSyncQueueData,
       PrefetchHooks Function()
     >;
+typedef $$LocalNotebooksTableCreateCompanionBuilder =
+    LocalNotebooksCompanion Function({
+      required String id,
+      required String title,
+      required String subjectArea,
+      Value<String> language,
+      Value<String> sourceType,
+      Value<String> folderName,
+      Value<String> coverColor,
+      Value<String> defaultTemplate,
+      Value<int> pageCount,
+      Value<int> latestOpSeq,
+      Value<String> updatedAt,
+      Value<int> rowid,
+    });
+typedef $$LocalNotebooksTableUpdateCompanionBuilder =
+    LocalNotebooksCompanion Function({
+      Value<String> id,
+      Value<String> title,
+      Value<String> subjectArea,
+      Value<String> language,
+      Value<String> sourceType,
+      Value<String> folderName,
+      Value<String> coverColor,
+      Value<String> defaultTemplate,
+      Value<int> pageCount,
+      Value<int> latestOpSeq,
+      Value<String> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$LocalNotebooksTableFilterComposer
+    extends Composer<_$AppDatabase, $LocalNotebooksTable> {
+  $$LocalNotebooksTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get subjectArea => $composableBuilder(
+    column: $table.subjectArea,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get language => $composableBuilder(
+    column: $table.language,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceType => $composableBuilder(
+    column: $table.sourceType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get folderName => $composableBuilder(
+    column: $table.folderName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get coverColor => $composableBuilder(
+    column: $table.coverColor,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get defaultTemplate => $composableBuilder(
+    column: $table.defaultTemplate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get pageCount => $composableBuilder(
+    column: $table.pageCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get latestOpSeq => $composableBuilder(
+    column: $table.latestOpSeq,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$LocalNotebooksTableOrderingComposer
+    extends Composer<_$AppDatabase, $LocalNotebooksTable> {
+  $$LocalNotebooksTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get subjectArea => $composableBuilder(
+    column: $table.subjectArea,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get language => $composableBuilder(
+    column: $table.language,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sourceType => $composableBuilder(
+    column: $table.sourceType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get folderName => $composableBuilder(
+    column: $table.folderName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get coverColor => $composableBuilder(
+    column: $table.coverColor,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get defaultTemplate => $composableBuilder(
+    column: $table.defaultTemplate,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get pageCount => $composableBuilder(
+    column: $table.pageCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get latestOpSeq => $composableBuilder(
+    column: $table.latestOpSeq,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$LocalNotebooksTableAnnotationComposer
+    extends Composer<_$AppDatabase, $LocalNotebooksTable> {
+  $$LocalNotebooksTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get subjectArea => $composableBuilder(
+    column: $table.subjectArea,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get language =>
+      $composableBuilder(column: $table.language, builder: (column) => column);
+
+  GeneratedColumn<String> get sourceType => $composableBuilder(
+    column: $table.sourceType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get folderName => $composableBuilder(
+    column: $table.folderName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get coverColor => $composableBuilder(
+    column: $table.coverColor,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get defaultTemplate => $composableBuilder(
+    column: $table.defaultTemplate,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get pageCount =>
+      $composableBuilder(column: $table.pageCount, builder: (column) => column);
+
+  GeneratedColumn<int> get latestOpSeq => $composableBuilder(
+    column: $table.latestOpSeq,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$LocalNotebooksTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $LocalNotebooksTable,
+          LocalNotebook,
+          $$LocalNotebooksTableFilterComposer,
+          $$LocalNotebooksTableOrderingComposer,
+          $$LocalNotebooksTableAnnotationComposer,
+          $$LocalNotebooksTableCreateCompanionBuilder,
+          $$LocalNotebooksTableUpdateCompanionBuilder,
+          (
+            LocalNotebook,
+            BaseReferences<_$AppDatabase, $LocalNotebooksTable, LocalNotebook>,
+          ),
+          LocalNotebook,
+          PrefetchHooks Function()
+        > {
+  $$LocalNotebooksTableTableManager(
+    _$AppDatabase db,
+    $LocalNotebooksTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$LocalNotebooksTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$LocalNotebooksTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$LocalNotebooksTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> subjectArea = const Value.absent(),
+                Value<String> language = const Value.absent(),
+                Value<String> sourceType = const Value.absent(),
+                Value<String> folderName = const Value.absent(),
+                Value<String> coverColor = const Value.absent(),
+                Value<String> defaultTemplate = const Value.absent(),
+                Value<int> pageCount = const Value.absent(),
+                Value<int> latestOpSeq = const Value.absent(),
+                Value<String> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => LocalNotebooksCompanion(
+                id: id,
+                title: title,
+                subjectArea: subjectArea,
+                language: language,
+                sourceType: sourceType,
+                folderName: folderName,
+                coverColor: coverColor,
+                defaultTemplate: defaultTemplate,
+                pageCount: pageCount,
+                latestOpSeq: latestOpSeq,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String title,
+                required String subjectArea,
+                Value<String> language = const Value.absent(),
+                Value<String> sourceType = const Value.absent(),
+                Value<String> folderName = const Value.absent(),
+                Value<String> coverColor = const Value.absent(),
+                Value<String> defaultTemplate = const Value.absent(),
+                Value<int> pageCount = const Value.absent(),
+                Value<int> latestOpSeq = const Value.absent(),
+                Value<String> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => LocalNotebooksCompanion.insert(
+                id: id,
+                title: title,
+                subjectArea: subjectArea,
+                language: language,
+                sourceType: sourceType,
+                folderName: folderName,
+                coverColor: coverColor,
+                defaultTemplate: defaultTemplate,
+                pageCount: pageCount,
+                latestOpSeq: latestOpSeq,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$LocalNotebooksTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $LocalNotebooksTable,
+      LocalNotebook,
+      $$LocalNotebooksTableFilterComposer,
+      $$LocalNotebooksTableOrderingComposer,
+      $$LocalNotebooksTableAnnotationComposer,
+      $$LocalNotebooksTableCreateCompanionBuilder,
+      $$LocalNotebooksTableUpdateCompanionBuilder,
+      (
+        LocalNotebook,
+        BaseReferences<_$AppDatabase, $LocalNotebooksTable, LocalNotebook>,
+      ),
+      LocalNotebook,
+      PrefetchHooks Function()
+    >;
+typedef $$LocalNotebookPagesTableCreateCompanionBuilder =
+    LocalNotebookPagesCompanion Function({
+      required String id,
+      required String notebookId,
+      required int pageIndex,
+      Value<String> orientation,
+      Value<String> template,
+      Value<bool> isBookmarked,
+      Value<String?> pdfAssetPath,
+      Value<int?> pdfPageIndex,
+      Value<String?> audioAssetPath,
+      Value<int> audioDurationMs,
+      Value<String> ocrMarkdown,
+      Value<String> strokesJson,
+      Value<String> objectsJson,
+      Value<String> updatedAt,
+      Value<int> rowid,
+    });
+typedef $$LocalNotebookPagesTableUpdateCompanionBuilder =
+    LocalNotebookPagesCompanion Function({
+      Value<String> id,
+      Value<String> notebookId,
+      Value<int> pageIndex,
+      Value<String> orientation,
+      Value<String> template,
+      Value<bool> isBookmarked,
+      Value<String?> pdfAssetPath,
+      Value<int?> pdfPageIndex,
+      Value<String?> audioAssetPath,
+      Value<int> audioDurationMs,
+      Value<String> ocrMarkdown,
+      Value<String> strokesJson,
+      Value<String> objectsJson,
+      Value<String> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$LocalNotebookPagesTableFilterComposer
+    extends Composer<_$AppDatabase, $LocalNotebookPagesTable> {
+  $$LocalNotebookPagesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get notebookId => $composableBuilder(
+    column: $table.notebookId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get pageIndex => $composableBuilder(
+    column: $table.pageIndex,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get orientation => $composableBuilder(
+    column: $table.orientation,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get template => $composableBuilder(
+    column: $table.template,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isBookmarked => $composableBuilder(
+    column: $table.isBookmarked,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pdfAssetPath => $composableBuilder(
+    column: $table.pdfAssetPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get pdfPageIndex => $composableBuilder(
+    column: $table.pdfPageIndex,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get audioAssetPath => $composableBuilder(
+    column: $table.audioAssetPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get audioDurationMs => $composableBuilder(
+    column: $table.audioDurationMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get ocrMarkdown => $composableBuilder(
+    column: $table.ocrMarkdown,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get strokesJson => $composableBuilder(
+    column: $table.strokesJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get objectsJson => $composableBuilder(
+    column: $table.objectsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$LocalNotebookPagesTableOrderingComposer
+    extends Composer<_$AppDatabase, $LocalNotebookPagesTable> {
+  $$LocalNotebookPagesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get notebookId => $composableBuilder(
+    column: $table.notebookId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get pageIndex => $composableBuilder(
+    column: $table.pageIndex,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get orientation => $composableBuilder(
+    column: $table.orientation,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get template => $composableBuilder(
+    column: $table.template,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isBookmarked => $composableBuilder(
+    column: $table.isBookmarked,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get pdfAssetPath => $composableBuilder(
+    column: $table.pdfAssetPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get pdfPageIndex => $composableBuilder(
+    column: $table.pdfPageIndex,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get audioAssetPath => $composableBuilder(
+    column: $table.audioAssetPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get audioDurationMs => $composableBuilder(
+    column: $table.audioDurationMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get ocrMarkdown => $composableBuilder(
+    column: $table.ocrMarkdown,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get strokesJson => $composableBuilder(
+    column: $table.strokesJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get objectsJson => $composableBuilder(
+    column: $table.objectsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$LocalNotebookPagesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $LocalNotebookPagesTable> {
+  $$LocalNotebookPagesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get notebookId => $composableBuilder(
+    column: $table.notebookId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get pageIndex =>
+      $composableBuilder(column: $table.pageIndex, builder: (column) => column);
+
+  GeneratedColumn<String> get orientation => $composableBuilder(
+    column: $table.orientation,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get template =>
+      $composableBuilder(column: $table.template, builder: (column) => column);
+
+  GeneratedColumn<bool> get isBookmarked => $composableBuilder(
+    column: $table.isBookmarked,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get pdfAssetPath => $composableBuilder(
+    column: $table.pdfAssetPath,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get pdfPageIndex => $composableBuilder(
+    column: $table.pdfPageIndex,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get audioAssetPath => $composableBuilder(
+    column: $table.audioAssetPath,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get audioDurationMs => $composableBuilder(
+    column: $table.audioDurationMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get ocrMarkdown => $composableBuilder(
+    column: $table.ocrMarkdown,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get strokesJson => $composableBuilder(
+    column: $table.strokesJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get objectsJson => $composableBuilder(
+    column: $table.objectsJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$LocalNotebookPagesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $LocalNotebookPagesTable,
+          LocalNotebookPage,
+          $$LocalNotebookPagesTableFilterComposer,
+          $$LocalNotebookPagesTableOrderingComposer,
+          $$LocalNotebookPagesTableAnnotationComposer,
+          $$LocalNotebookPagesTableCreateCompanionBuilder,
+          $$LocalNotebookPagesTableUpdateCompanionBuilder,
+          (
+            LocalNotebookPage,
+            BaseReferences<
+              _$AppDatabase,
+              $LocalNotebookPagesTable,
+              LocalNotebookPage
+            >,
+          ),
+          LocalNotebookPage,
+          PrefetchHooks Function()
+        > {
+  $$LocalNotebookPagesTableTableManager(
+    _$AppDatabase db,
+    $LocalNotebookPagesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$LocalNotebookPagesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$LocalNotebookPagesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$LocalNotebookPagesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> notebookId = const Value.absent(),
+                Value<int> pageIndex = const Value.absent(),
+                Value<String> orientation = const Value.absent(),
+                Value<String> template = const Value.absent(),
+                Value<bool> isBookmarked = const Value.absent(),
+                Value<String?> pdfAssetPath = const Value.absent(),
+                Value<int?> pdfPageIndex = const Value.absent(),
+                Value<String?> audioAssetPath = const Value.absent(),
+                Value<int> audioDurationMs = const Value.absent(),
+                Value<String> ocrMarkdown = const Value.absent(),
+                Value<String> strokesJson = const Value.absent(),
+                Value<String> objectsJson = const Value.absent(),
+                Value<String> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => LocalNotebookPagesCompanion(
+                id: id,
+                notebookId: notebookId,
+                pageIndex: pageIndex,
+                orientation: orientation,
+                template: template,
+                isBookmarked: isBookmarked,
+                pdfAssetPath: pdfAssetPath,
+                pdfPageIndex: pdfPageIndex,
+                audioAssetPath: audioAssetPath,
+                audioDurationMs: audioDurationMs,
+                ocrMarkdown: ocrMarkdown,
+                strokesJson: strokesJson,
+                objectsJson: objectsJson,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String notebookId,
+                required int pageIndex,
+                Value<String> orientation = const Value.absent(),
+                Value<String> template = const Value.absent(),
+                Value<bool> isBookmarked = const Value.absent(),
+                Value<String?> pdfAssetPath = const Value.absent(),
+                Value<int?> pdfPageIndex = const Value.absent(),
+                Value<String?> audioAssetPath = const Value.absent(),
+                Value<int> audioDurationMs = const Value.absent(),
+                Value<String> ocrMarkdown = const Value.absent(),
+                Value<String> strokesJson = const Value.absent(),
+                Value<String> objectsJson = const Value.absent(),
+                Value<String> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => LocalNotebookPagesCompanion.insert(
+                id: id,
+                notebookId: notebookId,
+                pageIndex: pageIndex,
+                orientation: orientation,
+                template: template,
+                isBookmarked: isBookmarked,
+                pdfAssetPath: pdfAssetPath,
+                pdfPageIndex: pdfPageIndex,
+                audioAssetPath: audioAssetPath,
+                audioDurationMs: audioDurationMs,
+                ocrMarkdown: ocrMarkdown,
+                strokesJson: strokesJson,
+                objectsJson: objectsJson,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$LocalNotebookPagesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $LocalNotebookPagesTable,
+      LocalNotebookPage,
+      $$LocalNotebookPagesTableFilterComposer,
+      $$LocalNotebookPagesTableOrderingComposer,
+      $$LocalNotebookPagesTableAnnotationComposer,
+      $$LocalNotebookPagesTableCreateCompanionBuilder,
+      $$LocalNotebookPagesTableUpdateCompanionBuilder,
+      (
+        LocalNotebookPage,
+        BaseReferences<
+          _$AppDatabase,
+          $LocalNotebookPagesTable,
+          LocalNotebookPage
+        >,
+      ),
+      LocalNotebookPage,
+      PrefetchHooks Function()
+    >;
+typedef $$PendingNotebookOpsTableCreateCompanionBuilder =
+    PendingNotebookOpsCompanion Function({
+      Value<int> id,
+      required String clientOpId,
+      required String notebookId,
+      Value<String?> pageId,
+      required String opType,
+      required String payloadJson,
+      Value<DateTime> createdAt,
+    });
+typedef $$PendingNotebookOpsTableUpdateCompanionBuilder =
+    PendingNotebookOpsCompanion Function({
+      Value<int> id,
+      Value<String> clientOpId,
+      Value<String> notebookId,
+      Value<String?> pageId,
+      Value<String> opType,
+      Value<String> payloadJson,
+      Value<DateTime> createdAt,
+    });
+
+class $$PendingNotebookOpsTableFilterComposer
+    extends Composer<_$AppDatabase, $PendingNotebookOpsTable> {
+  $$PendingNotebookOpsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get clientOpId => $composableBuilder(
+    column: $table.clientOpId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get notebookId => $composableBuilder(
+    column: $table.notebookId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pageId => $composableBuilder(
+    column: $table.pageId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get opType => $composableBuilder(
+    column: $table.opType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$PendingNotebookOpsTableOrderingComposer
+    extends Composer<_$AppDatabase, $PendingNotebookOpsTable> {
+  $$PendingNotebookOpsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get clientOpId => $composableBuilder(
+    column: $table.clientOpId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get notebookId => $composableBuilder(
+    column: $table.notebookId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get pageId => $composableBuilder(
+    column: $table.pageId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get opType => $composableBuilder(
+    column: $table.opType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$PendingNotebookOpsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $PendingNotebookOpsTable> {
+  $$PendingNotebookOpsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get clientOpId => $composableBuilder(
+    column: $table.clientOpId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get notebookId => $composableBuilder(
+    column: $table.notebookId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get pageId =>
+      $composableBuilder(column: $table.pageId, builder: (column) => column);
+
+  GeneratedColumn<String> get opType =>
+      $composableBuilder(column: $table.opType, builder: (column) => column);
+
+  GeneratedColumn<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$PendingNotebookOpsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $PendingNotebookOpsTable,
+          PendingNotebookOp,
+          $$PendingNotebookOpsTableFilterComposer,
+          $$PendingNotebookOpsTableOrderingComposer,
+          $$PendingNotebookOpsTableAnnotationComposer,
+          $$PendingNotebookOpsTableCreateCompanionBuilder,
+          $$PendingNotebookOpsTableUpdateCompanionBuilder,
+          (
+            PendingNotebookOp,
+            BaseReferences<
+              _$AppDatabase,
+              $PendingNotebookOpsTable,
+              PendingNotebookOp
+            >,
+          ),
+          PendingNotebookOp,
+          PrefetchHooks Function()
+        > {
+  $$PendingNotebookOpsTableTableManager(
+    _$AppDatabase db,
+    $PendingNotebookOpsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$PendingNotebookOpsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$PendingNotebookOpsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$PendingNotebookOpsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> clientOpId = const Value.absent(),
+                Value<String> notebookId = const Value.absent(),
+                Value<String?> pageId = const Value.absent(),
+                Value<String> opType = const Value.absent(),
+                Value<String> payloadJson = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+              }) => PendingNotebookOpsCompanion(
+                id: id,
+                clientOpId: clientOpId,
+                notebookId: notebookId,
+                pageId: pageId,
+                opType: opType,
+                payloadJson: payloadJson,
+                createdAt: createdAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String clientOpId,
+                required String notebookId,
+                Value<String?> pageId = const Value.absent(),
+                required String opType,
+                required String payloadJson,
+                Value<DateTime> createdAt = const Value.absent(),
+              }) => PendingNotebookOpsCompanion.insert(
+                id: id,
+                clientOpId: clientOpId,
+                notebookId: notebookId,
+                pageId: pageId,
+                opType: opType,
+                payloadJson: payloadJson,
+                createdAt: createdAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$PendingNotebookOpsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $PendingNotebookOpsTable,
+      PendingNotebookOp,
+      $$PendingNotebookOpsTableFilterComposer,
+      $$PendingNotebookOpsTableOrderingComposer,
+      $$PendingNotebookOpsTableAnnotationComposer,
+      $$PendingNotebookOpsTableCreateCompanionBuilder,
+      $$PendingNotebookOpsTableUpdateCompanionBuilder,
+      (
+        PendingNotebookOp,
+        BaseReferences<
+          _$AppDatabase,
+          $PendingNotebookOpsTable,
+          PendingNotebookOp
+        >,
+      ),
+      PendingNotebookOp,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -4620,4 +7856,10 @@ class $AppDatabaseManager {
       $$CachedReviewLogsTableTableManager(_db, _db.cachedReviewLogs);
   $$PendingSyncQueueTableTableManager get pendingSyncQueue =>
       $$PendingSyncQueueTableTableManager(_db, _db.pendingSyncQueue);
+  $$LocalNotebooksTableTableManager get localNotebooks =>
+      $$LocalNotebooksTableTableManager(_db, _db.localNotebooks);
+  $$LocalNotebookPagesTableTableManager get localNotebookPages =>
+      $$LocalNotebookPagesTableTableManager(_db, _db.localNotebookPages);
+  $$PendingNotebookOpsTableTableManager get pendingNotebookOps =>
+      $$PendingNotebookOpsTableTableManager(_db, _db.pendingNotebookOps);
 }

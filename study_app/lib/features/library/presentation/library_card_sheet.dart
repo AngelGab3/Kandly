@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/utils/discipline_labels.dart';
 import '../../../core/widgets/subject_dot.dart';
+import '../../notebooks/domain/notebook_models.dart';
 import '../../session/domain/study_models.dart';
 import '../../session/presentation/graphic_zoom_viewer.dart';
 import '../../session/presentation/math_markdown_text.dart';
@@ -85,14 +86,36 @@ void showLibraryCardSheet(BuildContext context, StudyCard card) {
               ),
             ],
             const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: () {
-                HapticFeedback.lightImpact();
-                Navigator.of(ctx).pop();
-                context.go('/session', extra: card.id);
-              },
-              icon: const Icon(CupertinoIcons.play_fill, size: 16),
-              label: const Text('Repasar ahora'),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                FilledButton.icon(
+                  onPressed: () {
+                    HapticFeedback.lightImpact();
+                    Navigator.of(ctx).pop();
+                    context.go('/session', extra: card.id);
+                  },
+                  icon: const Icon(CupertinoIcons.play_fill, size: 16),
+                  label: const Text('Repasar ahora'),
+                ),
+                if (card.notebookId != null && card.notebookId!.isNotEmpty)
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      Navigator.of(ctx).pop();
+                      final pageIdx = card.pageIndex ?? 0;
+                      final bbox = card.anchorBbox != null
+                          ? '&bbox=${AnchorBBox.fromJson(card.anchorBbox!).toQueryParam()}'
+                          : '';
+                      context.go(
+                        '/notebooks/${card.notebookId}?page=$pageIdx$bbox',
+                      );
+                    },
+                    icon: const Icon(CupertinoIcons.doc_richtext, size: 16),
+                    label: const Text('Abrir en mi cuaderno'),
+                  ),
+              ],
             ),
           ],
         ),

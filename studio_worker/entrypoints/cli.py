@@ -12,6 +12,10 @@ from typing import Annotated
 import typer
 
 from studio_worker.adapters.anki_exporter import export_anki_apkg
+from studio_worker.adapters.collanote_importer import (
+    import_cnote_to_studio,
+    import_pdf_to_studio,
+)
 from studio_worker.adapters.collanote_reader import (
     render_cpage_to_png,
     scan_sources,
@@ -24,8 +28,10 @@ from studio_worker.adapters.graphic_compiler import (
     compile_with_visual_healing,
 )
 from studio_worker.adapters.llm_router import ModelRouter
+from studio_worker.adapters.obsidian_pdf_materializer import materialize_notebook
 from studio_worker.adapters.state_store import StateStore
 from studio_worker.adapters.supabase_client import SupabaseSyncClient
+from studio_worker.adapters.vault_git import VaultTimeMachine
 from studio_worker.adapters.vault_sqlite import VaultRepository
 from studio_worker.config import load_app_config
 from studio_worker.entrypoints.api import export_openapi_schema, run_local_server
@@ -35,6 +41,15 @@ from studio_worker.services.evaluator import evaluate_answer
 from studio_worker.services.hypercorrection import resolve_pending_hypercorrections
 from studio_worker.services.pencil import recognize_handwritten_math
 from studio_worker.services.pipeline import process_notebook
+from studio_worker.services.semantic_search import (
+    reindex_all_notebooks,
+    search_notebooks_semantic,
+)
+from studio_worker.services.vault_daemon import (
+    materialize_all_notebooks,
+    run_vault_daemon,
+    scan_and_ingest_readings_once,
+)
 
 app = typer.Typer(
     name="studio_worker",
@@ -320,12 +335,20 @@ def sync_supabase(
             )
             return
         if pull_only:
-            res = sync_client.pull_reviews(vault)
-            print(json.dumps(res, indent=2, ensure_ascii=False))
+            res_reviews = sync_client.pull_reviews(vault)
+            res_nb = sync_client.pull_notebook_ops(vault)
+            print(json.dumps({"reviews": res_reviews, "notebooks": res_nb}, indent=2, ensure_ascii=False))
             return
+        nb_pull_res = sync_client.pull_notebook_ops(vault)
         push_res = sync_client.push_all(vault)
         pull_res = sync_client.pull_reviews(vault)
-        print(json.dumps({"push": push_res, "pull": pull_res}, indent=2, ensure_ascii=False))
+        print(
+            json.dumps(
+                {"pull_notebooks": nb_pull_res, "push": push_res, "pull_reviews": pull_res},
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
     finally:
         vault.close()
 
@@ -404,6 +427,202 @@ def daily_run(
     finally:
         vault.close()
         state_db.close()
+
+
+@app.command("import-cnote")
+def import_cnote(
+    cnote_path: Annotated[str, typer.Argument(help="Path to a .cnote file")],
+    title: Annotated[str | None, typer.Option("--title")] = None,
+    subject: Annotated[str | None, typer.Option("--subject")] = None,
+    language: Annotated[str | None, typer.Option("--language")] = None,
+) -> None:
+    """Import a CollaNote (.cnote) notebook into a native US Letter Kandly Studio notebook."""
+    cfg = load_app_config()
+    vault = VaultRepository(cfg.paths.vault_dir)
+    try:
+        res = import_cnote_to_studio(
+            Path(cnote_path).expanduser(),
+            vault,
+            title=title,
+            subject_area=subject,
+            language=language,
+        )
+        print(
+            json.dumps(
+                {
+                    "notebook_id": res["notebook"]["id"],
+                    "title": res["notebook"]["title"],
+                    "imported_pages": res["imported_pages"],
+                    "imported_strokes": res["imported_strokes"],
+                    "has_pdf_background": res["has_pdf_background"],
+                    "materialized": res["materialized"],
+                    "snapshot_commit": res["snapshot_commit"],
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+    finally:
+        vault.close()
+
+
+@app.command("import-pdf")
+def import_pdf(
+    pdf_path: Annotated[str, typer.Argument(help="Path to a PDF file")],
+    title: Annotated[str | None, typer.Option("--title")] = None,
+    subject: Annotated[str | None, typer.Option("--subject")] = None,
+    notebook_id: Annotated[str | None, typer.Option("--notebook-id")] = None,
+) -> None:
+    """Import a PDF as a native Kandly notebook or insert its pages into an existing notebook."""
+    cfg = load_app_config()
+    router = ModelRouter()
+    vault = VaultRepository(cfg.paths.vault_dir)
+    try:
+        res = import_pdf_to_studio(
+            Path(pdf_path).expanduser(),
+            vault,
+            title=title,
+            subject_area=subject,
+            target_notebook_id=notebook_id,
+            router=router,
+        )
+        print(
+            json.dumps(
+                {
+                    "notebook_id": res["notebook"]["id"],
+                    "title": res["notebook"]["title"],
+                    "imported_pages": res["imported_pages"],
+                    "materialized": res.get("materialized"),
+                    "snapshot_commit": res.get("snapshot_commit"),
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+    finally:
+        vault.close()
+
+
+@app.command("materialize-vault")
+def materialize_vault(
+    notebook_id: Annotated[str | None, typer.Option("--notebook-id")] = None,
+    no_pdf: Annotated[bool, typer.Option("--no-pdf")] = False,
+) -> None:
+    """Materialize Kandly Studio notebooks into Finder/Obsidian (.knote.json, .pdf, .md, .tex)."""
+    cfg = load_app_config()
+    vault = VaultRepository(cfg.paths.vault_dir)
+    try:
+        if notebook_id:
+            res: object = materialize_notebook(vault, notebook_id, generate_pdf=not no_pdf)
+        else:
+            res = materialize_all_notebooks(cfg, vault, generate_pdf=not no_pdf)
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    finally:
+        vault.close()
+
+
+@app.command("watch-vault")
+def watch_vault(
+    once: Annotated[bool, typer.Option("--once", help="Run a single scan sweep and exit")] = False,
+) -> None:
+    """Watch Finder readings/ and inbox_pdfs/ for PDFs and keep Obsidian/PDF/Git vault synced."""
+    cfg = load_app_config()
+    router = ModelRouter()
+    if once:
+        vault = VaultRepository(cfg.paths.vault_dir)
+        try:
+            res = scan_and_ingest_readings_once(cfg, vault, router=router)
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        finally:
+            vault.close()
+        return
+    run_vault_daemon(cfg, router=router)
+
+
+@app.command("search-notes")
+def search_notes(
+    query: Annotated[str, typer.Argument(help="Semantic or mathematical search query")],
+    limit: Annotated[int, typer.Option("--limit")] = 10,
+) -> None:
+    """Search handwritten notebooks and anchored concepts semantically."""
+    cfg = load_app_config()
+    router = ModelRouter()
+    vault = VaultRepository(cfg.paths.vault_dir)
+    try:
+        hits = search_notebooks_semantic(query, vault=vault, router=router, limit=limit)
+        print(json.dumps([h.model_dump() for h in hits], indent=2, ensure_ascii=False))
+    finally:
+        vault.close()
+
+
+@app.command("index-notebooks")
+def index_notebooks(
+    notebook_id: Annotated[str | None, typer.Option("--notebook-id", help="Optional notebook ID to reindex")] = None,
+) -> None:
+    """Backfill or refresh 768d semantic search embeddings across notebook pages in the vault."""
+    cfg = load_app_config()
+    router = ModelRouter()
+    vault = VaultRepository(cfg.paths.vault_dir)
+    try:
+        res = reindex_all_notebooks(vault=vault, router=router, notebook_id=notebook_id)
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    finally:
+        vault.close()
+
+
+@app.command("vault-history")
+def vault_history(
+    limit: Annotated[int, typer.Option("--limit")] = 20,
+    path: Annotated[str | None, typer.Option("--path", help="Optional relative path filter inside vault/")] = None,
+) -> None:
+    """Inspect isolated Git Time Machine commit history inside vault/."""
+    cfg = load_app_config()
+    tm = VaultTimeMachine(cfg.paths.vault_dir)
+    commits = tm.list_history(limit=limit, path_filter=path)
+    print(json.dumps([asdict(c) for c in commits], indent=2, ensure_ascii=False))
+
+
+@app.command("vault-restore")
+def vault_restore(
+    commit: Annotated[str, typer.Argument(help="Git commit hash inside vault/")],
+    notebook_rel_dir: Annotated[str, typer.Argument(help="Relative notebook folder under vault/ (e.g. notebooks/Physics/Quantum)")],
+    page_index: Annotated[int | None, typer.Option("--page-index", help="Restore only a single page index")] = None,
+) -> None:
+    """Safely restore a notebook or single page from vault Git Time Machine (takes backup snapshot first)."""
+    cfg = load_app_config()
+    tm = VaultTimeMachine(cfg.paths.vault_dir)
+    vault = VaultRepository(cfg.paths.vault_dir)
+    try:
+        res = tm.restore_notebook_from_commit(
+            commit_hash=commit,
+            notebook_rel_dir=notebook_rel_dir,
+            page_index=page_index,
+            auto_commit=False,
+        )
+        doc = res["document"]
+        vault.restore_notebook_document(doc, page_index_only=page_index)
+        materialize_notebook(vault, str(doc["id"]), generate_pdf=True)
+        after = tm.snapshot(
+            f"restore(time-machine): {notebook_rel_dir}"
+            + (f" page {page_index}" if page_index is not None else "")
+            + f" from {commit[:8]}"
+        )
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "backup_commit": res["backup_commit"],
+                    "restored_commit": after.commit_hash if after else res["restored_commit"],
+                    "notebook_id": doc["id"],
+                    "page_index": page_index,
+                    "restored_files": res["restored_files"],
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+    finally:
+        vault.close()
 
 
 def main() -> int:

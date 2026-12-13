@@ -269,3 +269,85 @@ export async function runPencilToLatexWithFallback(
 
   throw new Error(`No vision provider succeeded for pencil-to-latex: ${errors.join(" | ")}`);
 }
+
+export async function runVisionJsonWithFallback(
+  prompt: string,
+  imageBase64: string,
+  mimeType: string,
+  cfg: EdgeRouterConfig,
+): Promise<unknown> {
+  const errors: string[] = [];
+
+  if (cfg.geminiKey) {
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.visionRealtimePrimary)}:generateContent?key=${encodeURIComponent(cfg.geminiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  { text: prompt },
+                  { inline_data: { mime_type: mimeType, data: imageBase64 } },
+                ],
+              },
+            ],
+            generationConfig: {
+              temperature: 0.1,
+              responseMimeType: "application/json",
+            },
+          }),
+        },
+      );
+      if (resp.ok) {
+        const data = await resp.json();
+        const rawText = String(data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}");
+        return parseLlmJson(rawText);
+      }
+      errors.push(`Gemini(${resp.status}): ${await resp.text()}`);
+    } catch (err) {
+      errors.push(`Gemini: ${String(err)}`);
+    }
+  }
+
+  if (cfg.nvidiaKey) {
+    try {
+      const resp = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${cfg.nvidiaKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: cfg.visionRealtimeFallback,
+          temperature: 0.1,
+          max_tokens: 2048,
+          messages: [
+            {
+              role: "user",
+              content: [
+                { type: "text", text: prompt },
+                {
+                  type: "image_url",
+                  image_url: { url: `data:${mimeType};base64,${imageBase64}` },
+                },
+              ],
+            },
+          ],
+        }),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        const rawText = String(data?.choices?.[0]?.message?.content ?? "{}");
+        return parseLlmJson(rawText);
+      }
+      errors.push(`NVIDIA(${resp.status}): ${await resp.text()}`);
+    } catch (err) {
+      errors.push(`NVIDIA: ${String(err)}`);
+    }
+  }
+
+  throw new Error(`No vision provider succeeded for lasso-action: ${errors.join(" | ")}`);
+}

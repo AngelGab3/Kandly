@@ -10,7 +10,7 @@ import '../theme/kandly_theme.dart';
 import 'kandly_glass_bar.dart';
 import 'paper_grain_overlay.dart';
 
-enum KandlyNavTab { home, session, library, settings }
+enum KandlyNavTab { home, notebooks, session, library, settings }
 
 class _NavItemData {
   const _NavItemData({
@@ -35,6 +35,13 @@ const _navItems = <_NavItemData>[
     route: '/',
     icon: CupertinoIcons.book,
     activeIcon: CupertinoIcons.book_fill,
+  ),
+  _NavItemData(
+    tab: KandlyNavTab.notebooks,
+    label: 'Cuadernos',
+    route: '/notebooks',
+    icon: CupertinoIcons.doc_richtext,
+    activeIcon: CupertinoIcons.doc_richtext,
   ),
   _NavItemData(
     tab: KandlyNavTab.session,

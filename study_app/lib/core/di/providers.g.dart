@@ -416,6 +416,54 @@ final class BackendRepositoryProvider
 
 String _$backendRepositoryHash() => r'0c7b829afea109fdadb8e95e1f68926111a11684';
 
+@ProviderFor(notebookRepository)
+final notebookRepositoryProvider = NotebookRepositoryProvider._();
+
+final class NotebookRepositoryProvider
+    extends
+        $FunctionalProvider<
+          NotebookRepository,
+          NotebookRepository,
+          NotebookRepository
+        >
+    with $Provider<NotebookRepository> {
+  NotebookRepositoryProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'notebookRepositoryProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$notebookRepositoryHash();
+
+  @$internal
+  @override
+  $ProviderElement<NotebookRepository> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  NotebookRepository create(Ref ref) {
+    return notebookRepository(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(NotebookRepository value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<NotebookRepository>(value),
+    );
+  }
+}
+
+String _$notebookRepositoryHash() =>
+    r'154b71232ad0de49d1db01d54d054931e1fcd6e8';
+
 @ProviderFor(ThemeModeNotifier)
 final themeModeProvider = ThemeModeNotifierProvider._();
 

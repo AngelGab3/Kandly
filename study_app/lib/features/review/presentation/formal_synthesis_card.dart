@@ -1,9 +1,12 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/widgets/kandly_surface_card.dart';
+import '../../notebooks/domain/notebook_models.dart';
 import '../../session/domain/study_models.dart';
 import '../../session/presentation/graphic_zoom_viewer.dart';
 import '../../session/presentation/math_markdown_text.dart';
@@ -53,6 +56,21 @@ class FormalSynthesisCard extends StatelessWidget {
               graphicUrl: backGraphic,
               engineLabel: card.graphicEngine,
               caption: 'Diagrama de síntesis',
+            ),
+          ],
+          if (card.notebookId != null && card.notebookId!.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                final pageIdx = card.pageIndex ?? 0;
+                final bbox = card.anchorBbox != null
+                    ? '&bbox=${AnchorBBox.fromJson(card.anchorBbox!).toQueryParam()}'
+                    : '';
+                context.go('/notebooks/${card.notebookId}?page=$pageIdx$bbox');
+              },
+              icon: const Icon(CupertinoIcons.doc_richtext, size: 15),
+              label: const Text('Abrir en mi cuaderno'),
             ),
           ],
         ],

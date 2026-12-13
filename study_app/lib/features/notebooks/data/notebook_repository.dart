@@ -1,0 +1,1610 @@
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:http/http.dart' as http;
+
+import '../../../core/storage/app_database.dart';
+import '../../../core/storage/graphic_cache_store.dart';
+import '../../session/data/local_mirror_repository.dart';
+import '../../session/domain/study_models.dart';
+import '../domain/notebook_models.dart';
+
+/// Infers audio MIME type from file header magic bytes for cached offline playback.
+String detectAudioMimeType(Uint8List bytes) {
+  if (bytes.length >= 12) {
+    // RIFF....WAVE
+    if (bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46) {
+      return 'audio/wav';
+    }
+    // ....ftyp (MP4 / M4A)
+    if (bytes[4] == 0x66 &&
+        bytes[5] == 0x74 &&
+        bytes[6] == 0x79 &&
+        bytes[7] == 0x70) {
+      return 'audio/mp4';
+    }
+    // OggS
+    if (bytes[0] == 0x4F &&
+        bytes[1] == 0x67 &&
+        bytes[2] == 0x67 &&
+        bytes[3] == 0x53) {
+      return 'audio/ogg';
+    }
+    // EBML header (WebM / Matroska)
+    if (bytes[0] == 0x1A &&
+        bytes[1] == 0x45 &&
+        bytes[2] == 0xDF &&
+        bytes[3] == 0xA3) {
+      return 'audio/webm';
+    }
+  }
+  return 'audio/webm';
+}
+
+final _uuidRng = math.Random();
+
+/// Generates an RFC-4122 UUID v4 string compatible with Postgres `uuid` columns.
+String generateStudioUuid() {
+  final b = List<int>.generate(16, (_) => _uuidRng.nextInt(256));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  String h(int v) => v.toRadixString(16).padLeft(2, '0');
+  return '${h(b[0])}${h(b[1])}${h(b[2])}${h(b[3])}-'
+      '${h(b[4])}${h(b[5])}-'
+      '${h(b[6])}${h(b[7])}-'
+      '${h(b[8])}${h(b[9])}-'
+      '${h(b[10])}${h(b[11])}${h(b[12])}${h(b[13])}${h(b[14])}${h(b[15])}';
+}
+
+enum StudioTransport { localMacLan, supabaseCloud, offline }
+
+class NotebookSyncState {
+  const NotebookSyncState({
+    required this.transport,
+    this.pendingOpsCount = 0,
+    this.lastSyncedIso,
+  });
+
+  final StudioTransport transport;
+  final int pendingOpsCount;
+  final String? lastSyncedIso;
+}
+
+/// Offline-first repository for Kandly Studio Notebooks with Hybrid LAN Fast-Path -> Supabase fallback.
+class NotebookRepository {
+  NotebookRepository({
+    required AppDatabase db,
+    required http.Client client,
+    required BackendConfig Function() readConfig,
+    GraphicCacheStore? cacheStore,
+  }) : _db = db,
+       _client = client,
+       _readConfig = readConfig,
+       _cacheStore = cacheStore ?? GraphicCacheStore.create();
+
+  final AppDatabase _db;
+  final http.Client _client;
+  final BackendConfig Function() _readConfig;
+  final GraphicCacheStore _cacheStore;
+
+  static String pdfBackgroundCacheKey(
+    String notebookId, {
+    required String pageId,
+    String? pdfAssetPath,
+    int? pdfPageIndex,
+  }) {
+    if (pdfAssetPath != null &&
+        pdfAssetPath.isNotEmpty &&
+        pdfPageIndex != null) {
+      return 'pdfbg_${notebookId}_${pdfAssetPath}_$pdfPageIndex';
+    }
+    return 'pdfbg_${notebookId}_$pageId';
+  }
+
+  static String pageAudioCacheKey(String notebookId, String pageId) =>
+      'audio_${notebookId}_$pageId';
+
+  bool? _lastLanReachable;
+  DateTime? _lastLanCheck;
+
+  String _localBaseUrl(BackendConfig cfg) {
+    final trimmed = cfg.localBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    return trimmed.isNotEmpty
+        ? trimmed
+        : LocalMirrorClient.detectDefaultLocalUrl();
+  }
+
+  String _supabaseBaseUrl(BackendConfig cfg) =>
+      cfg.supabaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+
+  Map<String, String> _supabaseHeaders(BackendConfig cfg) {
+    final token = cfg.supabaseAccessToken.isNotEmpty
+        ? cfg.supabaseAccessToken
+        : cfg.supabaseAnonKey;
+    return {
+      'apikey': cfg.supabaseAnonKey,
+      'Authorization': 'Bearer $token',
+      'Content-Type': 'application/json',
+    };
+  }
+
+  /// Hybrid Smart Routing probe: prefers Mac FastAPI LAN fast-path when reachable.
+  Future<StudioTransport> detectTransport({bool forceProbe = false}) async {
+    final cfg = _readConfig();
+    final now = DateTime.now();
+    final cacheValid =
+        !forceProbe &&
+        _lastLanCheck != null &&
+        now.difference(_lastLanCheck!).inSeconds < 12 &&
+        _lastLanReachable != null;
+
+    if (cacheValid && _lastLanReachable == true) {
+      return StudioTransport.localMacLan;
+    }
+
+    final localUrl = _localBaseUrl(cfg);
+    if (localUrl.isNotEmpty) {
+      try {
+        final resp = await _client
+            .get(Uri.parse('$localUrl/health'))
+            .timeout(const Duration(milliseconds: 1400));
+        if (resp.statusCode == 200) {
+          _lastLanReachable = true;
+          _lastLanCheck = now;
+          return StudioTransport.localMacLan;
+        }
+      } catch (_) {}
+    }
+
+    _lastLanReachable = false;
+    _lastLanCheck = now;
+
+    if (cfg.supabaseUrl.isNotEmpty && cfg.supabaseAnonKey.isNotEmpty) {
+      return StudioTransport.supabaseCloud;
+    }
+    return StudioTransport.offline;
+  }
+
+  Future<({List<StudioNotebook> notebooks, StudioTransport transport})>
+  listNotebooks() async {
+    final transport = await detectTransport();
+    final cfg = _readConfig();
+
+    if (transport == StudioTransport.localMacLan) {
+      try {
+        final resp = await _client
+            .get(Uri.parse('${_localBaseUrl(cfg)}/notebooks'))
+            .timeout(const Duration(seconds: 6));
+        if (resp.statusCode == 200) {
+          final decoded =
+              jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+          final remote = (decoded['notebooks'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .map(StudioNotebook.fromJson)
+              .toList();
+          for (final nb in remote) {
+            final existing = await _db.loadLocalNotebookDocument(nb.id);
+            await _db.upsertLocalNotebook(
+              existing != null
+                  ? nb.copyWith(pages: existing.pages)
+                  : nb,
+            );
+          }
+          final merged = await _db.loadLocalNotebooks();
+          return (notebooks: merged, transport: transport);
+        }
+      } catch (_) {}
+    } else if (transport == StudioTransport.supabaseCloud) {
+      try {
+        final resp = await _client
+            .get(
+              Uri.parse(
+                '${_supabaseBaseUrl(cfg)}/rest/v1/notebooks?select=*&order=updated_at.desc',
+              ),
+              headers: _supabaseHeaders(cfg),
+            )
+            .timeout(const Duration(seconds: 8));
+        if (resp.statusCode == 200) {
+          final list = (jsonDecode(utf8.decode(resp.bodyBytes)) as List<dynamic>)
+              .whereType<Map<String, dynamic>>()
+              .map(StudioNotebook.fromJson)
+              .toList();
+          for (final nb in list) {
+            final existing = await _db.loadLocalNotebookDocument(nb.id);
+            await _db.upsertLocalNotebook(
+              existing != null ? nb.copyWith(pages: existing.pages) : nb,
+            );
+          }
+        }
+      } catch (_) {}
+    }
+
+    final local = await _db.loadLocalNotebooks();
+    return (
+      notebooks: local,
+      transport: local.isEmpty ? StudioTransport.offline : transport,
+    );
+  }
+
+  Future<StudioNotebook> createNotebook({
+    required String title,
+    required String subjectArea,
+    String language = 'es',
+    String folderName = '',
+    String coverColor = '#E65C00',
+    PaperTemplate defaultTemplate = PaperTemplate.dotGrid,
+    PageOrientation orientation = PageOrientation.portrait,
+    int initialPages = 1,
+  }) async {
+    final transport = await detectTransport();
+    final cfg = _readConfig();
+
+    if (transport == StudioTransport.localMacLan) {
+      try {
+        final resp = await _client
+            .post(
+              Uri.parse('${_localBaseUrl(cfg)}/notebooks'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'title': title,
+                'subject_area': subjectArea,
+                'language': language,
+                'folder_name': folderName,
+                'cover_color': coverColor,
+                'default_template': defaultTemplate.wire,
+                'initial_pages': initialPages,
+                'orientation': orientation.wire,
+              }),
+            )
+            .timeout(const Duration(seconds: 8));
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          final doc = StudioNotebook.fromJson(
+            jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+          );
+          await _db.upsertLocalNotebook(doc);
+          return doc;
+        }
+      } catch (_) {}
+    }
+
+    // Pure offline / Supabase-cloud creation using real RFC-4122 UUIDs
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final nbId = generateStudioUuid();
+    final pages = [
+      for (var i = 0; i < initialPages; i++)
+        NotebookPage(
+          id: generateStudioUuid(),
+          notebookId: nbId,
+          pageIndex: i,
+          orientation: orientation,
+          template: defaultTemplate,
+          updatedAt: nowIso,
+        ),
+    ];
+    final localDoc = StudioNotebook(
+      id: nbId,
+      title: title,
+      subjectArea: subjectArea,
+      language: language,
+      folderName: folderName,
+      coverColor: coverColor,
+      defaultTemplate: defaultTemplate,
+      pageCount: pages.length,
+      updatedAt: nowIso,
+      pages: pages,
+    );
+    await _db.upsertLocalNotebook(localDoc);
+    if (transport == StudioTransport.supabaseCloud) {
+      await _ensureNotebookExistsInSupabase(cfg, localDoc);
+    }
+    return localDoc;
+  }
+
+  Future<bool> _ensureNotebookExistsOnMac(
+    BackendConfig cfg,
+    StudioNotebook localDoc,
+  ) async {
+    try {
+      final resp = await _client
+          .post(
+            Uri.parse('${_localBaseUrl(cfg)}/notebooks'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'notebook_id': localDoc.id,
+              'initial_page_ids': localDoc.pages.map((p) => p.id).toList(),
+              'title': localDoc.title,
+              'subject_area': localDoc.subjectArea,
+              'language': localDoc.language,
+              'folder_name': localDoc.folderName,
+              'cover_color': localDoc.coverColor,
+              'default_template': localDoc.defaultTemplate.wire,
+              'initial_pages': localDoc.pages.isNotEmpty
+                  ? localDoc.pages.length
+                  : 1,
+              'orientation': localDoc.pages.isNotEmpty
+                  ? localDoc.pages.first.orientation.wire
+                  : 'portrait',
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+      return resp.statusCode >= 200 && resp.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _ensureNotebookExistsInSupabase(
+    BackendConfig cfg,
+    StudioNotebook localDoc,
+  ) async {
+    try {
+      final nowIso = DateTime.now().toUtc().toIso8601String();
+      final nbResp = await _client
+          .post(
+            Uri.parse('${_supabaseBaseUrl(cfg)}/rest/v1/notebooks?on_conflict=id'),
+            headers: {
+              ..._supabaseHeaders(cfg),
+              'Prefer': 'resolution=merge-duplicates,return=minimal',
+            },
+            body: jsonEncode([
+              {
+                'id': localDoc.id,
+                'source_type': localDoc.sourceType,
+                'source_path': 'kandly://${localDoc.id}',
+                'title': localDoc.title,
+                'subject_area': localDoc.subjectArea,
+                'language': localDoc.language,
+                'folder_name': localDoc.folderName,
+                'cover_color': localDoc.coverColor,
+                'default_template': localDoc.defaultTemplate.wire,
+                'page_count': localDoc.pages.length,
+                'last_synced_at': nowIso,
+                'updated_at': localDoc.updatedAt.isNotEmpty
+                    ? localDoc.updatedAt
+                    : nowIso,
+              },
+            ]),
+          )
+          .timeout(const Duration(seconds: 8));
+      if (nbResp.statusCode < 200 || nbResp.statusCode >= 300) return false;
+
+      if (localDoc.pages.isNotEmpty) {
+        final pageRows = [
+          for (final p in localDoc.pages)
+            {
+              'id': p.id,
+              'notebook_id': localDoc.id,
+              'page_index': p.pageIndex,
+              'external_page_id': p.id,
+              'content_hash': 'studio_${p.strokes.length}',
+              'stroke_count': p.strokes.length,
+              'ocr_markdown': p.ocrMarkdown,
+              'processed_at': nowIso,
+              'orientation': p.orientation.wire,
+              'template': p.template.wire,
+              'is_bookmarked': p.isBookmarked,
+              'page_width': p.width,
+              'page_height': p.height,
+              'audio_duration_ms': p.audioDurationMs,
+              'updated_at': p.updatedAt.isNotEmpty ? p.updatedAt : nowIso,
+            },
+        ];
+        final pgResp = await _client
+            .post(
+              Uri.parse(
+                '${_supabaseBaseUrl(cfg)}/rest/v1/note_pages?on_conflict=id',
+              ),
+              headers: {
+                ..._supabaseHeaders(cfg),
+                'Prefer': 'resolution=merge-duplicates,return=minimal',
+              },
+              body: jsonEncode(pageRows),
+            )
+            .timeout(const Duration(seconds: 8));
+        if (pgResp.statusCode < 200 || pgResp.statusCode >= 300) return false;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<StudioNotebook?> loadNotebook(String notebookId) async {
+    final transport = await detectTransport();
+    final cfg = _readConfig();
+    final pendingOps = await _db.loadPendingNotebookOps(notebookId);
+
+    // Flush pending local delta ops before pulling remote so local ink is never overwritten
+    if (pendingOps.isNotEmpty) {
+      await flushPendingOps(notebookId: notebookId);
+    }
+
+    if (transport == StudioTransport.localMacLan) {
+      try {
+        final resp = await _client
+            .get(Uri.parse('${_localBaseUrl(cfg)}/notebooks/$notebookId'))
+            .timeout(const Duration(seconds: 8));
+        if (resp.statusCode == 200) {
+          final doc = StudioNotebook.fromJson(
+            jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+          );
+          await _db.upsertLocalNotebook(doc);
+          return doc;
+        }
+      } catch (_) {}
+    } else if (transport == StudioTransport.supabaseCloud) {
+      final cloudDoc = await _pullNotebookFromSupabase(cfg, notebookId);
+      if (cloudDoc != null) {
+        return cloudDoc;
+      }
+    }
+    return _db.loadLocalNotebookDocument(notebookId);
+  }
+
+  Future<StudioNotebook?> _pullNotebookFromSupabase(
+    BackendConfig cfg,
+    String notebookId,
+  ) async {
+    try {
+      final base = _supabaseBaseUrl(cfg);
+      final headers = _supabaseHeaders(cfg);
+      final nbFut = _client
+          .get(
+            Uri.parse('$base/rest/v1/notebooks?id=eq.$notebookId&select=*'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 8));
+      final pagesFut = _client
+          .get(
+            Uri.parse(
+              '$base/rest/v1/note_pages?notebook_id=eq.$notebookId&select=*&order=page_index.asc',
+            ),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 8));
+      final objsFut = _client
+          .get(
+            Uri.parse(
+              '$base/rest/v1/notebook_objects?notebook_id=eq.$notebookId&select=*&order=z_index.asc',
+            ),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 8));
+      final opsFut = _client
+          .get(
+            Uri.parse(
+              '$base/rest/v1/notebook_ops?notebook_id=eq.$notebookId&select=*&order=op_seq.asc',
+            ),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 10));
+
+      final responses = await Future.wait([nbFut, pagesFut, objsFut, opsFut]);
+      final nbResp = responses[0];
+      final pagesResp = responses[1];
+      final objsResp = responses[2];
+      final opsResp = responses[3];
+
+      if (nbResp.statusCode != 200) return null;
+      final nbRows =
+          (jsonDecode(utf8.decode(nbResp.bodyBytes, allowMalformed: true))
+                  as List<dynamic>)
+              .whereType<Map<String, dynamic>>()
+              .toList();
+      final localDoc = await _db.loadLocalNotebookDocument(notebookId);
+      if (nbRows.isEmpty && localDoc == null) return null;
+
+      final remotePages = pagesResp.statusCode == 200
+          ? (jsonDecode(utf8.decode(pagesResp.bodyBytes, allowMalformed: true))
+                    as List<dynamic>)
+                .whereType<Map<String, dynamic>>()
+                .toList()
+          : const <Map<String, dynamic>>[];
+      final remoteObjects = objsResp.statusCode == 200
+          ? (jsonDecode(utf8.decode(objsResp.bodyBytes, allowMalformed: true))
+                    as List<dynamic>)
+                .whereType<Map<String, dynamic>>()
+                .toList()
+          : const <Map<String, dynamic>>[];
+      final remoteOps = opsResp.statusCode == 200
+          ? (jsonDecode(utf8.decode(opsResp.bodyBytes, allowMalformed: true))
+                    as List<dynamic>)
+                .whereType<Map<String, dynamic>>()
+                .toList()
+          : const <Map<String, dynamic>>[];
+
+      final localPagesById = {
+        if (localDoc != null)
+          for (final p in localDoc.pages) p.id: p,
+      };
+      final objectsByPage = <String, List<CanvasObject>>{};
+      for (final rawObj in remoteObjects) {
+        final pid = rawObj['page_id']?.toString() ?? '';
+        if (pid.isEmpty) continue;
+        objectsByPage.putIfAbsent(pid, () => []).add(_parseCloudObject(rawObj));
+      }
+
+      // Replay ALL remote ops in op_seq order on top of the seeded pages.
+      // Because replayNotebookOps is idempotent by stroke/object/page ID, full replay
+      // eliminates Mac-SQLite vs Supabase-Postgres op_seq namespace collisions, avoids
+      // dropping page_insert pages or resurrecting page_delete/delete_object rows on
+      // subsequent pulls, and preserves LAN-only strokes when lastAppliedSeq == 0.
+      List<NotebookPage> basePages;
+      if (remotePages.isNotEmpty) {
+        final remotePageIds = <String>{};
+        basePages = [
+          for (final rp in remotePages)
+            () {
+              final pid = rp['id']?.toString() ?? '';
+              remotePageIds.add(pid);
+              final lp = localPagesById[pid];
+              final cloudObjs = objectsByPage[pid] ?? const <CanvasObject>[];
+              final mergedObjs = <String, CanvasObject>{
+                if (lp != null)
+                  for (final o in lp.objects) o.id: o,
+                for (final o in cloudObjs) o.id: o,
+              };
+              final remoteAudioDur =
+                  (rp['audio_duration_ms'] as num?)?.toInt() ?? 0;
+              final mergedAudioDur = math.max(
+                remoteAudioDur,
+                lp?.audioDurationMs ?? 0,
+              );
+              return NotebookPage(
+                id: pid,
+                notebookId: notebookId,
+                pageIndex: (rp['page_index'] as num?)?.toInt() ?? 0,
+                orientation: PageOrientation.fromWire(
+                  rp['orientation']?.toString(),
+                ),
+                template: PaperTemplate.fromWire(rp['template']?.toString()),
+                isBookmarked: rp['is_bookmarked'] == true,
+                pdfAssetPath:
+                    rp['pdf_storage_path']?.toString() ??
+                    rp['pdf_asset_path']?.toString() ??
+                    lp?.pdfAssetPath,
+                pdfPageIndex:
+                    (rp['pdf_page_index'] as num?)?.toInt() ?? lp?.pdfPageIndex,
+                audioAssetPath:
+                    rp['audio_storage_path']?.toString() ??
+                    rp['audio_asset_path']?.toString() ??
+                    lp?.audioAssetPath,
+                audioDurationMs: mergedAudioDur,
+                ocrMarkdown: rp['ocr_markdown']?.toString() ?? '',
+                strokes: lp?.strokes ?? const <InkStroke>[],
+                objects: mergedObjs.values.toList(),
+                updatedAt: rp['updated_at']?.toString() ?? '',
+              );
+            }(),
+        ];
+        if (localDoc != null) {
+          for (final lp in localDoc.pages) {
+            if (!remotePageIds.contains(lp.id)) {
+              basePages.add(lp);
+            }
+          }
+        }
+      } else {
+        basePages = localDoc?.pages ?? const <NotebookPage>[];
+      }
+
+      final baseNb = nbRows.isNotEmpty
+          ? StudioNotebook.fromJson(nbRows.first).copyWith(
+              pages: basePages,
+              pageCount: basePages.length,
+              latestOpSeq: 0,
+            )
+          : localDoc!.copyWith(
+              pages: basePages,
+              pageCount: basePages.length,
+              latestOpSeq: 0,
+            );
+
+      final converged = replayNotebookOps(baseNb, remoteOps);
+      await _db.upsertLocalNotebook(converged);
+      return converged;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static CanvasObject _parseCloudObject(Map<String, dynamic> raw) {
+    final dataField = raw['data'] ?? raw['data_json'];
+    Map<String, dynamic> parsedData = const {};
+    if (dataField is Map<String, dynamic>) {
+      parsedData = Map<String, dynamic>.from(dataField);
+    } else if (dataField is String && dataField.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(dataField);
+        if (decoded is Map<String, dynamic>) {
+          parsedData = decoded;
+        }
+      } catch (_) {}
+    }
+    return CanvasObject(
+      id: raw['id']?.toString() ?? '',
+      pageId: raw['page_id']?.toString() ?? '',
+      objectType: CanvasObjectType.fromWire(raw['object_type']?.toString()),
+      x: (raw['x'] as num?)?.toDouble() ?? 0.0,
+      y: (raw['y'] as num?)?.toDouble() ?? 0.0,
+      width: (raw['width'] as num?)?.toDouble() ?? 180.0,
+      height: (raw['height'] as num?)?.toDouble() ?? 64.0,
+      rotation: (raw['rotation'] as num?)?.toDouble() ?? 0.0,
+      zIndex: (raw['z_index'] as num?)?.toInt() ?? 0,
+      data: parsedData,
+    );
+  }
+
+  /// Deterministically replays append-only `notebook_ops` (ordered by `op_seq`) onto a [StudioNotebook].
+  static StudioNotebook replayNotebookOps(
+    StudioNotebook base,
+    List<Map<String, dynamic>> rawOps,
+  ) {
+    final pages = List<NotebookPage>.from(base.pages);
+    var maxSeq = base.latestOpSeq;
+
+    int findPageIdx(String? pageId) {
+      if (pageId == null || pageId.isEmpty) return -1;
+      return pages.indexWhere((p) => p.id == pageId);
+    }
+
+    for (final op in rawOps) {
+      final opSeq = (op['op_seq'] as num?)?.toInt();
+      if (opSeq != null && opSeq > maxSeq) {
+        maxSeq = opSeq;
+      }
+      final opType = op['op_type']?.toString() ?? '';
+      final pageId = op['page_id']?.toString();
+      final payloadRaw = op['payload'];
+      final payload = payloadRaw is Map<String, dynamic>
+          ? payloadRaw
+          : (payloadRaw is String && payloadRaw.isNotEmpty
+                ? (jsonDecode(payloadRaw) as Map<String, dynamic>)
+                : const <String, dynamic>{});
+
+      switch (opType) {
+        case 'add_stroke':
+          final pIdx = findPageIdx(pageId);
+          final stMap = payload['stroke'];
+          if (pIdx >= 0 && stMap is Map<String, dynamic>) {
+            final stroke = InkStroke.fromJson(stMap);
+            final cur = pages[pIdx];
+            pages[pIdx] = cur.copyWith(
+              strokes: [
+                ...cur.strokes.where((s) => s.id != stroke.id),
+                stroke,
+              ],
+            );
+          }
+          break;
+
+        case 'delete_stroke':
+          final pIdx = findPageIdx(pageId);
+          if (pIdx >= 0) {
+            final ids = <String>{
+              for (final x in (payload['stroke_ids'] as List<dynamic>? ?? const []))
+                x.toString(),
+              if (payload['stroke_id'] != null) payload['stroke_id'].toString(),
+            };
+            if (ids.isNotEmpty) {
+              final cur = pages[pIdx];
+              pages[pIdx] = cur.copyWith(
+                strokes: cur.strokes.where((s) => !ids.contains(s.id)).toList(),
+              );
+            }
+          }
+          break;
+
+        case 'update_stroke':
+          final pIdx = findPageIdx(pageId);
+          if (pIdx >= 0) {
+            final updates = <InkStroke>[];
+            final listRaw = payload['strokes'];
+            if (listRaw is List<dynamic>) {
+              for (final s in listRaw.whereType<Map<String, dynamic>>()) {
+                updates.add(InkStroke.fromJson(s));
+              }
+            }
+            if (payload['stroke'] is Map<String, dynamic>) {
+              updates.add(
+                InkStroke.fromJson(payload['stroke'] as Map<String, dynamic>),
+              );
+            }
+            if (updates.isNotEmpty) {
+              final byId = {for (final s in updates) s.id: s};
+              final cur = pages[pIdx];
+              final replaced = [
+                for (final s in cur.strokes) byId[s.id] ?? s,
+              ];
+              final existingIds = replaced.map((s) => s.id).toSet();
+              for (final s in updates) {
+                if (!existingIds.contains(s.id)) {
+                  replaced.add(s);
+                }
+              }
+              pages[pIdx] = cur.copyWith(strokes: replaced);
+            }
+          }
+          break;
+
+        case 'replace_strokes':
+          final pIdx = findPageIdx(pageId);
+          if (pIdx >= 0) {
+            final cur = pages[pIdx];
+            if (payload['strokes'] is List<dynamic>) {
+              final full = (payload['strokes'] as List<dynamic>)
+                  .whereType<Map<String, dynamic>>()
+                  .map(InkStroke.fromJson)
+                  .toList();
+              pages[pIdx] = cur.copyWith(strokes: full);
+            } else {
+              final removeIds = (payload['remove_ids'] as List<dynamic>? ?? const [])
+                  .map((e) => e.toString())
+                  .toSet();
+              final added = (payload['add_strokes'] as List<dynamic>? ?? const [])
+                  .whereType<Map<String, dynamic>>()
+                  .map(InkStroke.fromJson)
+                  .toList();
+              final addedIds = added.map((s) => s.id).toSet();
+              pages[pIdx] = cur.copyWith(
+                strokes: [
+                  ...cur.strokes.where(
+                    (s) => !removeIds.contains(s.id) && !addedIds.contains(s.id),
+                  ),
+                  ...added,
+                ],
+              );
+            }
+          }
+          break;
+
+        case 'upsert_object':
+          final pIdx = findPageIdx(pageId);
+          final objMap = payload['object'];
+          if (pIdx >= 0 && objMap is Map<String, dynamic>) {
+            final parsed = _parseCloudObject({
+              ...objMap,
+              'page_id': objMap['page_id'] ?? pageId,
+            });
+            final cur = pages[pIdx];
+            pages[pIdx] = cur.copyWith(
+              objects: [
+                ...cur.objects.where((o) => o.id != parsed.id),
+                parsed,
+              ],
+            );
+          }
+          break;
+
+        case 'delete_object':
+          final delId = payload['object_id']?.toString();
+          if (delId != null && delId.isNotEmpty) {
+            final pIdx = findPageIdx(pageId);
+            if (pIdx >= 0) {
+              final cur = pages[pIdx];
+              pages[pIdx] = cur.copyWith(
+                objects: cur.objects.where((o) => o.id != delId).toList(),
+              );
+            } else {
+              for (var i = 0; i < pages.length; i++) {
+                if (pages[i].objects.any((o) => o.id == delId)) {
+                  pages[i] = pages[i].copyWith(
+                    objects: pages[i].objects
+                        .where((o) => o.id != delId)
+                        .toList(),
+                  );
+                }
+              }
+            }
+          }
+          break;
+
+        case 'page_meta':
+          final pIdx = findPageIdx(pageId);
+          if (pIdx >= 0) {
+            final cur = pages[pIdx];
+            pages[pIdx] = cur.copyWith(
+              orientation: payload.containsKey('orientation')
+                  ? PageOrientation.fromWire(payload['orientation']?.toString())
+                  : cur.orientation,
+              template: payload.containsKey('template')
+                  ? PaperTemplate.fromWire(payload['template']?.toString())
+                  : cur.template,
+              isBookmarked: payload.containsKey('is_bookmarked')
+                  ? payload['is_bookmarked'] == true
+                  : cur.isBookmarked,
+              ocrMarkdown: payload.containsKey('ocr_markdown')
+                  ? payload['ocr_markdown']?.toString() ?? ''
+                  : cur.ocrMarkdown,
+            );
+          }
+          break;
+
+        case 'page_insert':
+          final newPid =
+              payload['page_id']?.toString() ?? pageId ?? generateStudioUuid();
+          final insertIdx = ((payload['page_index'] as num?)?.toInt() ??
+                  pages.length)
+              .clamp(0, pages.length);
+          final strokes = (payload['strokes'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .map(InkStroke.fromJson)
+              .toList();
+          final objs = (payload['objects'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .map(
+                (o) => _parseCloudObject({...o, 'page_id': newPid}),
+              )
+              .toList();
+          final newPage = NotebookPage(
+            id: newPid,
+            notebookId: base.id,
+            pageIndex: insertIdx,
+            orientation: PageOrientation.fromWire(
+              payload['orientation']?.toString(),
+            ),
+            template: PaperTemplate.fromWire(payload['template']?.toString()),
+            isBookmarked: payload['is_bookmarked'] == true,
+            pdfAssetPath: payload['pdf_asset_path']?.toString(),
+            pdfPageIndex: (payload['pdf_page_index'] as num?)?.toInt(),
+            ocrMarkdown: payload['ocr_markdown']?.toString() ?? '',
+            strokes: strokes,
+            objects: objs,
+            updatedAt: op['created_at']?.toString() ?? '',
+          );
+          final existingIdx = pages.indexWhere((p) => p.id == newPid);
+          if (existingIdx >= 0) {
+            final cur = pages[existingIdx];
+            final mergedStrokes = <String, InkStroke>{
+              for (final s in cur.strokes) s.id: s,
+              for (final s in strokes) s.id: s,
+            };
+            final mergedObjects = <String, CanvasObject>{
+              for (final o in cur.objects) o.id: o,
+              for (final o in objs) o.id: o,
+            };
+            pages[existingIdx] = cur.copyWith(
+              orientation: payload.containsKey('orientation')
+                  ? newPage.orientation
+                  : cur.orientation,
+              template: payload.containsKey('template')
+                  ? newPage.template
+                  : cur.template,
+              isBookmarked: payload.containsKey('is_bookmarked')
+                  ? newPage.isBookmarked
+                  : cur.isBookmarked,
+              pdfAssetPath: newPage.pdfAssetPath ?? cur.pdfAssetPath,
+              pdfPageIndex: newPage.pdfPageIndex ?? cur.pdfPageIndex,
+              ocrMarkdown: newPage.ocrMarkdown.isNotEmpty
+                  ? newPage.ocrMarkdown
+                  : cur.ocrMarkdown,
+              strokes: mergedStrokes.values.toList(),
+              objects: mergedObjects.values.toList(),
+            );
+          } else {
+            pages.insert(insertIdx, newPage);
+          }
+          for (var i = 0; i < pages.length; i++) {
+            pages[i] = pages[i].copyWith(pageIndex: i);
+          }
+          break;
+
+        case 'page_delete':
+          final targetPid = payload['page_id']?.toString() ?? pageId ?? '';
+          if (targetPid.isNotEmpty) {
+            pages.removeWhere((p) => p.id == targetPid);
+            for (var i = 0; i < pages.length; i++) {
+              pages[i] = pages[i].copyWith(pageIndex: i);
+            }
+          }
+          break;
+
+        case 'page_reorder':
+          final orderedIds = (payload['page_ids'] as List<dynamic>? ?? const [])
+              .map((e) => e.toString())
+              .toList();
+          if (orderedIds.isNotEmpty) {
+            final byId = {for (final p in pages) p.id: p};
+            final reordered = <NotebookPage>[];
+            for (final id in orderedIds) {
+              final found = byId.remove(id);
+              if (found != null) reordered.add(found);
+            }
+            reordered.addAll(byId.values);
+            pages
+              ..clear()
+              ..addAll([
+                for (var i = 0; i < reordered.length; i++)
+                  reordered[i].copyWith(pageIndex: i),
+              ]);
+          }
+          break;
+
+        case 'audio_attach':
+          final pIdx = findPageIdx(pageId);
+          if (pIdx >= 0) {
+            final cur = pages[pIdx];
+            pages[pIdx] = cur.copyWith(
+              audioAssetPath:
+                  payload['audio_asset_path']?.toString() ?? cur.audioAssetPath,
+              audioDurationMs:
+                  (payload['audio_duration_ms'] as num?)?.toInt() ??
+                  cur.audioDurationMs,
+            );
+          }
+          break;
+      }
+    }
+
+    return base.copyWith(
+      pages: pages,
+      pageCount: pages.length,
+      latestOpSeq: maxSeq,
+    );
+  }
+
+  Future<void> deleteNotebook(String notebookId) async {
+    final transport = await detectTransport();
+    final cfg = _readConfig();
+    if (transport == StudioTransport.localMacLan) {
+      try {
+        await _client
+            .delete(Uri.parse('${_localBaseUrl(cfg)}/notebooks/$notebookId'))
+            .timeout(const Duration(seconds: 8));
+      } catch (_) {}
+    }
+    await _db.deleteLocalNotebook(notebookId);
+  }
+
+  /// Persist page change locally immediately (offline-first) and enqueue idempotent delta ops.
+  Future<void> savePageAndEnqueueOps({
+    required StudioNotebook notebook,
+    required NotebookPage updatedPage,
+    required List<NotebookOp> ops,
+    bool createSnapshot = false,
+  }) async {
+    await _db.upsertLocalNotebookPage(updatedPage);
+    await _db.upsertLocalNotebook(
+      notebook.copyWith(
+        updatedAt: DateTime.now().toUtc().toIso8601String(),
+        pageCount: notebook.pages.length,
+      ),
+    );
+    for (final op in ops) {
+      await _db.enqueueNotebookOp(op);
+    }
+    await flushPendingOps(
+      notebookId: notebook.id,
+      createSnapshot: createSnapshot,
+    );
+  }
+
+  Future<void> saveWholeNotebookAndEnqueueOps({
+    required StudioNotebook notebook,
+    required List<NotebookOp> ops,
+    bool createSnapshot = false,
+  }) async {
+    await _db.upsertLocalNotebook(
+      notebook.copyWith(
+        updatedAt: DateTime.now().toUtc().toIso8601String(),
+        pageCount: notebook.pages.length,
+      ),
+    );
+    for (final op in ops) {
+      await _db.enqueueNotebookOp(op);
+    }
+    await flushPendingOps(
+      notebookId: notebook.id,
+      createSnapshot: createSnapshot,
+    );
+  }
+
+  /// Flush incremental delta operations via LAN Fast-Path (Mac FastAPI) or Supabase Cloud fallback.
+  Future<int> flushPendingOps({
+    String? notebookId,
+    bool createSnapshot = false,
+  }) async {
+    final pending = await _db.loadPendingNotebookOps(notebookId);
+    if (pending.isEmpty) return 0;
+
+    final transport = await detectTransport();
+    if (transport == StudioTransport.offline) return 0;
+    final cfg = _readConfig();
+
+    final byNotebook = <String, List<PendingNotebookOp>>{};
+    for (final item in pending) {
+      byNotebook.putIfAbsent(item.notebookId, () => []).add(item);
+    }
+
+    var flushed = 0;
+    for (final entry in byNotebook.entries) {
+      final nbId = entry.key;
+      final items = entry.value;
+      final opsPayload = items
+          .map(
+            (i) => {
+              'client_op_id': i.clientOpId,
+              if (i.pageId != null) 'page_id': i.pageId,
+              'op_type': i.opType,
+              'payload': jsonDecode(i.payloadJson),
+              'created_at': i.createdAt.toUtc().toIso8601String(),
+            },
+          )
+          .toList();
+
+      if (transport == StudioTransport.localMacLan) {
+        try {
+          var resp = await _client
+              .post(
+                Uri.parse('${_localBaseUrl(cfg)}/notebooks/$nbId/ops'),
+                headers: {'Content-Type': 'application/json'},
+                body: jsonEncode({
+                  'ops': opsPayload,
+                  'auto_materialize': true,
+                  'create_snapshot': createSnapshot,
+                }),
+              )
+              .timeout(const Duration(seconds: 12));
+          // If notebook was created offline on iPad and does not exist on Mac yet,
+          // register its UUID & initial pages first and retry flushing delta ops.
+          if (resp.statusCode == 404) {
+            final localDoc = await _db.loadLocalNotebookDocument(nbId);
+            if (localDoc != null &&
+                await _ensureNotebookExistsOnMac(cfg, localDoc)) {
+              resp = await _client
+                  .post(
+                    Uri.parse('${_localBaseUrl(cfg)}/notebooks/$nbId/ops'),
+                    headers: {'Content-Type': 'application/json'},
+                    body: jsonEncode({
+                      'ops': opsPayload,
+                      'auto_materialize': true,
+                      'create_snapshot': createSnapshot,
+                    }),
+                  )
+                  .timeout(const Duration(seconds: 12));
+            }
+          }
+          if (resp.statusCode >= 200 && resp.statusCode < 300) {
+            await _db.clearPendingNotebookOps(items.map((e) => e.id).toList());
+            flushed += items.length;
+          }
+        } catch (_) {}
+      } else if (transport == StudioTransport.supabaseCloud) {
+        try {
+          final localDoc = await _db.loadLocalNotebookDocument(nbId);
+          if (localDoc != null) {
+            await _ensureNotebookExistsInSupabase(cfg, localDoc);
+          }
+          final rows = items
+              .map(
+                (i) => {
+                  'client_op_id': i.clientOpId,
+                  'notebook_id': nbId,
+                  if (i.pageId != null) 'page_id': i.pageId,
+                  'op_type': i.opType,
+                  'payload': jsonDecode(i.payloadJson),
+                },
+              )
+              .toList();
+          final resp = await _client
+              .post(
+                Uri.parse(
+                  '${_supabaseBaseUrl(cfg)}/rest/v1/notebook_ops?on_conflict=user_id,client_op_id',
+                ),
+                headers: {
+                  ..._supabaseHeaders(cfg),
+                  'Prefer': 'resolution=ignore-duplicates,return=minimal',
+                },
+                body: jsonEncode(rows),
+              )
+              .timeout(const Duration(seconds: 12));
+          if (resp.statusCode >= 200 && resp.statusCode < 300) {
+            await _db.clearPendingNotebookOps(items.map((e) => e.id).toList());
+            flushed += items.length;
+          }
+        } catch (_) {}
+      }
+    }
+    return flushed;
+  }
+
+  Future<int> pendingOpsCount() => _db.countPendingNotebookOps();
+
+  Future<Uint8List?> fetchPdfPageBackground(
+    String notebookId,
+    int pageIndex,
+  ) async {
+    final cacheKey = 'pdfbg_${notebookId}_idx_$pageIndex';
+    final cached = await _cacheStore.read(cacheKey);
+    if (cached != null && cached.isNotEmpty) return cached;
+
+    final transport = await detectTransport();
+    if (transport != StudioTransport.localMacLan) return null;
+    final cfg = _readConfig();
+    try {
+      final resp = await _client
+          .get(
+            Uri.parse(
+              '${_localBaseUrl(cfg)}/notebooks/$notebookId/pdf-page/$pageIndex?dpi=180',
+            ),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
+        await _cacheStore.write(cacheKey, resp.bodyBytes);
+        return resp.bodyBytes;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Page-ID-safe PDF background fetcher backed by persistent offline [GraphicCacheStore].
+  /// Survives page insertions, reordering, duplications, and full offline app restarts.
+  Future<Uint8List?> fetchPdfPageBackgroundForPage(NotebookPage page) async {
+    final cacheKey = pdfBackgroundCacheKey(
+      page.notebookId,
+      pageId: page.id,
+      pdfAssetPath: page.pdfAssetPath,
+      pdfPageIndex: page.pdfPageIndex,
+    );
+    final cached = await _cacheStore.read(cacheKey);
+    if (cached != null && cached.isNotEmpty) {
+      return cached;
+    }
+
+    final transport = await detectTransport();
+    if (transport != StudioTransport.localMacLan) return null;
+    final cfg = _readConfig();
+    final base = _localBaseUrl(cfg);
+    try {
+      var resp = await _client
+          .get(
+            Uri.parse(
+              '$base/notebooks/${page.notebookId}/pages/${page.id}/pdf-background?dpi=180',
+            ),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (resp.statusCode == 404) {
+        resp = await _client
+            .get(
+              Uri.parse(
+                '$base/notebooks/${page.notebookId}/pdf-page/${page.pageIndex}?dpi=180',
+              ),
+            )
+            .timeout(const Duration(seconds: 10));
+      }
+      if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
+        await _cacheStore.write(cacheKey, resp.bodyBytes);
+        return resp.bodyBytes;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<StudioNotebook> importCnote({
+    required Uint8List bytes,
+    required String filename,
+    String? title,
+    String? subjectArea,
+  }) async {
+    final cfg = _readConfig();
+    final resp = await _client
+        .post(
+          Uri.parse('${_localBaseUrl(cfg)}/notebooks/import-cnote'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'cnote_base64': base64Encode(bytes),
+            'filename': filename,
+            if (title != null && title.isNotEmpty) 'title': title,
+            'subject_area': ?subjectArea,
+          }),
+        )
+        .timeout(const Duration(seconds: 45));
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw StateError('Error importando .cnote (${resp.statusCode}): ${resp.body}');
+    }
+    final doc = StudioNotebook.fromJson(
+      jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+    );
+    await _db.upsertLocalNotebook(doc);
+    return doc;
+  }
+
+  Future<StudioNotebook> importPdf({
+    required Uint8List bytes,
+    required String filename,
+    String? title,
+    String subjectArea = 'mathematics',
+    String? targetNotebookId,
+    int? insertAfterPageIndex,
+  }) async {
+    final cfg = _readConfig();
+    final resp = await _client
+        .post(
+          Uri.parse('${_localBaseUrl(cfg)}/notebooks/import-pdf'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'pdf_base64': base64Encode(bytes),
+            'filename': filename,
+            if (title != null && title.isNotEmpty) 'title': title,
+            'subject_area': subjectArea,
+            'target_notebook_id': ?targetNotebookId,
+            'insert_after_page_index': ?insertAfterPageIndex,
+          }),
+        )
+        .timeout(const Duration(seconds: 45));
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw StateError('Error importando PDF (${resp.statusCode}): ${resp.body}');
+    }
+    final doc = StudioNotebook.fromJson(
+      jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+    );
+    await _db.upsertLocalNotebook(doc);
+    return doc;
+  }
+
+  Future<void> uploadPageAudio({
+    required String notebookId,
+    required String pageId,
+    required Uint8List bytes,
+    required String mimeType,
+    required int durationMs,
+  }) async {
+    // Cache audio bytes locally immediately so offline reopen/playback always works
+    await _cacheStore.write(pageAudioCacheKey(notebookId, pageId), bytes);
+
+    final localDoc = await _db.loadLocalNotebookDocument(notebookId);
+    final localPage = localDoc?.pages.where((p) => p.id == pageId).firstOrNull;
+    if (localPage != null) {
+      await _db.upsertLocalNotebookPage(
+        localPage.copyWith(
+          audioDurationMs: durationMs,
+          audioAssetPath:
+              localPage.audioAssetPath ?? 'local_cache://$notebookId/$pageId',
+        ),
+      );
+    }
+
+    final transport = await detectTransport();
+    if (transport != StudioTransport.localMacLan) return;
+    final cfg = _readConfig();
+    try {
+      final resp = await _client
+          .post(
+            Uri.parse(
+              '${_localBaseUrl(cfg)}/notebooks/$notebookId/audio/$pageId?duration_ms=$durationMs',
+            ),
+            headers: {'Content-Type': mimeType},
+            body: bytes,
+          )
+          .timeout(const Duration(seconds: 30));
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final decoded =
+            jsonDecode(utf8.decode(resp.bodyBytes, allowMalformed: true))
+                as Map<String, dynamic>;
+        final assetPath = decoded['audio_asset_path']?.toString();
+        if (assetPath != null && assetPath.isNotEmpty) {
+          // Re-read fresh page from Drift so strokes drawn during upload are never lost
+          final freshDoc = await _db.loadLocalNotebookDocument(notebookId);
+          final freshPage =
+              freshDoc?.pages.where((p) => p.id == pageId).firstOrNull;
+          if (freshPage != null) {
+            await _db.upsertLocalNotebookPage(
+              freshPage.copyWith(
+                audioDurationMs: durationMs,
+                audioAssetPath: assetPath,
+              ),
+            );
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  /// Fetches saved lecture audio for a page from offline local cache first,
+  /// then from Mac FastAPI `GET /notebooks/{id}/audio/{pageId}` (and caches it locally).
+  Future<({Uint8List bytes, String mimeType})?> fetchPageAudio(
+    String notebookId,
+    String pageId,
+  ) async {
+    final cacheKey = pageAudioCacheKey(notebookId, pageId);
+    final cached = await _cacheStore.read(cacheKey);
+    if (cached != null && cached.isNotEmpty) {
+      return (bytes: cached, mimeType: detectAudioMimeType(cached));
+    }
+
+    final transport = await detectTransport();
+    if (transport != StudioTransport.localMacLan) return null;
+    final cfg = _readConfig();
+    try {
+      final resp = await _client
+          .get(
+            Uri.parse('${_localBaseUrl(cfg)}/notebooks/$notebookId/audio/$pageId'),
+          )
+          .timeout(const Duration(seconds: 20));
+      if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
+        await _cacheStore.write(cacheKey, resp.bodyBytes);
+        final headerMime = resp.headers['content-type']?.split(';').first.trim();
+        final mime = (headerMime != null && headerMime.startsWith('audio/'))
+            ? headerMime
+            : detectAudioMimeType(resp.bodyBytes);
+        return (bytes: resp.bodyBytes, mimeType: mime);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  // ---------------- Cognitive Lasso & Bidirectional FSRS ----------------
+
+  Future<List<PageAnchorMarker>> fetchNotebookAnchors(String notebookId) async {
+    final transport = await detectTransport();
+    if (transport == StudioTransport.localMacLan) {
+      final cfg = _readConfig();
+      try {
+        final resp = await _client
+            .get(Uri.parse('${_localBaseUrl(cfg)}/notebooks/$notebookId/anchors'))
+            .timeout(const Duration(seconds: 6));
+        if (resp.statusCode == 200) {
+          final data =
+              jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+          return (data['anchors'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .map(PageAnchorMarker.fromJson)
+              .toList();
+        }
+      } catch (_) {}
+    }
+
+    // Offline fallback from cached FSRS cards anchored to this notebook
+    final allCards = await _db.loadAllCards();
+    return allCards
+        .where((c) => c.notebookId == notebookId && c.pageId != null)
+        .map(
+          (c) => PageAnchorMarker(
+            cardId: c.id,
+            conceptId: c.id,
+            notebookId: notebookId,
+            pageId: c.pageId!,
+            pageIndex: c.pageIndex ?? 0,
+            title: c.title,
+            archetype: c.archetype,
+            anchorBbox: c.anchorBbox != null
+                ? AnchorBBox.fromJson(c.anchorBbox!)
+                : null,
+            stability: c.stability,
+            difficulty: c.difficulty,
+            retrievability: c.stability != null && c.stability! > 0 ? 0.85 : 0.4,
+            reps: c.reps,
+            due: c.due ?? '',
+          ),
+        )
+        .toList();
+  }
+
+  Future<LassoAuditResult> auditProofSelection({
+    required String notebookId,
+    required String pageId,
+    required AnchorBBox bbox,
+    required Uint8List pngBytes,
+    String latexHint = '',
+    String language = 'es',
+  }) async {
+    final transport = await detectTransport();
+    final cfg = _readConfig();
+    final payload = {
+      'action': 'audit_proof',
+      'notebook_id': notebookId,
+      'page_id': pageId,
+      'anchor_bbox': bbox.toJson(),
+      'image_base64': base64Encode(pngBytes),
+      'mime_type': 'image/png',
+      'latex_hint': latexHint,
+      'language': language,
+    };
+
+    if (transport == StudioTransport.localMacLan) {
+      final resp = await _client
+          .post(
+            Uri.parse('${_localBaseUrl(cfg)}/lasso/audit-proof'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 35));
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        return LassoAuditResult.fromJson(
+          jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+        );
+      }
+      throw StateError('Error auditando demostración (${resp.statusCode})');
+    }
+
+    final resp = await _client
+        .post(
+          Uri.parse('${_supabaseBaseUrl(cfg)}/functions/v1/lasso-action'),
+          headers: _supabaseHeaders(cfg),
+          body: jsonEncode(payload),
+        )
+        .timeout(const Duration(seconds: 35));
+    if (resp.statusCode >= 200 && resp.statusCode < 300) {
+      return LassoAuditResult.fromJson(
+        jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+      );
+    }
+    throw StateError('Error auditando demostración Cloud (${resp.statusCode})');
+  }
+
+  Future<LassoGraphicResult> compileGraphicForLasso({
+    required String notebookId,
+    required String pageId,
+    required String promptOrLatex,
+    String engine = 'tikz',
+    String themeMode = 'paper',
+    String language = 'es',
+  }) async {
+    final cfg = _readConfig();
+    final resp = await _client
+        .post(
+          Uri.parse('${_localBaseUrl(cfg)}/lasso/embed-graphic'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'notebook_id': notebookId,
+            'page_id': pageId,
+            'prompt_or_latex': promptOrLatex,
+            'engine': engine,
+            'theme_mode': themeMode,
+            'language': language,
+          }),
+        )
+        .timeout(const Duration(seconds: 60));
+    if (resp.statusCode >= 200 && resp.statusCode < 300) {
+      return LassoGraphicResult.fromJson(
+        jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+      );
+    }
+    throw StateError(
+      'Compilar TikZ/Matplotlib requiere conexión con la Mac en red local (${resp.statusCode}).',
+    );
+  }
+
+  Future<LassoDistillResult> distillCardsFromLasso({
+    required String notebookId,
+    required String pageId,
+    required int pageIndex,
+    required AnchorBBox bbox,
+    required Uint8List pngBytes,
+    required String subjectArea,
+    String latexHint = '',
+    String language = 'es',
+  }) async {
+    final transport = await detectTransport();
+    final cfg = _readConfig();
+    final payload = {
+      'action': 'distill_cards',
+      'notebook_id': notebookId,
+      'page_id': pageId,
+      'page_index': pageIndex,
+      'anchor_bbox': bbox.toJson(),
+      'image_base64': base64Encode(pngBytes),
+      'mime_type': 'image/png',
+      'latex_hint': latexHint,
+      'subject_area': subjectArea,
+      'language': language,
+    };
+
+    if (transport == StudioTransport.localMacLan) {
+      final resp = await _client
+          .post(
+            Uri.parse('${_localBaseUrl(cfg)}/lasso/distill-cards'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 45));
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        return LassoDistillResult.fromJson(
+          jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+        );
+      }
+      throw StateError('Error destilando tarjeta FSRS (${resp.statusCode})');
+    }
+
+    final resp = await _client
+        .post(
+          Uri.parse('${_supabaseBaseUrl(cfg)}/functions/v1/lasso-action'),
+          headers: _supabaseHeaders(cfg),
+          body: jsonEncode(payload),
+        )
+        .timeout(const Duration(seconds: 45));
+    if (resp.statusCode >= 200 && resp.statusCode < 300) {
+      return LassoDistillResult.fromJson(
+        jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+      );
+    }
+    throw StateError('Error destilando tarjeta Cloud (${resp.statusCode})');
+  }
+
+  // ---------------- Semantic Search & Git Time Machine ----------------
+
+  Future<List<NotebookSearchHit>> searchHandwrittenNotes(String query) async {
+    final q = query.trim();
+    if (q.isEmpty) return const [];
+    final transport = await detectTransport();
+    if (transport == StudioTransport.localMacLan) {
+      final cfg = _readConfig();
+      try {
+        final uri = Uri.parse('${_localBaseUrl(cfg)}/search/notebooks')
+            .replace(queryParameters: {'q': q, 'limit': '20'});
+        final resp = await _client.get(uri).timeout(const Duration(seconds: 8));
+        if (resp.statusCode == 200) {
+          final data =
+              jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+          return (data['hits'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .map(NotebookSearchHit.fromJson)
+              .toList();
+        }
+      } catch (_) {}
+    }
+    return _db.searchLocalNotebookPages(q);
+  }
+
+  Future<List<VaultCommitInfo>> fetchTimeMachineHistory({
+    String? notebookId,
+  }) async {
+    final cfg = _readConfig();
+    final uri = Uri.parse('${_localBaseUrl(cfg)}/vault/history').replace(
+      queryParameters: {
+        'limit': '30',
+        'notebook_id': ?notebookId,
+      },
+    );
+    final resp = await _client.get(uri).timeout(const Duration(seconds: 8));
+    if (resp.statusCode != 200) {
+      throw StateError('Historial Time Machine no disponible (${resp.statusCode})');
+    }
+    final data =
+        jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+    return (data['commits'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(VaultCommitInfo.fromJson)
+        .toList();
+  }
+
+  Future<StudioNotebook?> restoreFromTimeMachine({
+    required String commitHash,
+    required String notebookId,
+    int? pageIndex,
+  }) async {
+    final cfg = _readConfig();
+    final resp = await _client
+        .post(
+          Uri.parse('${_localBaseUrl(cfg)}/vault/restore'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'commit_hash': commitHash,
+            'notebook_id': notebookId,
+            'page_index': ?pageIndex,
+          }),
+        )
+        .timeout(const Duration(seconds: 20));
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw StateError('No se pudo restaurar versión (${resp.statusCode})');
+    }
+    return loadNotebook(notebookId);
+  }
+
+  Future<int> triggerFinderReadingsScan() async {
+    final cfg = _readConfig();
+    final resp = await _client
+        .post(Uri.parse('${_localBaseUrl(cfg)}/vault/scan-readings'))
+        .timeout(const Duration(seconds: 15));
+    if (resp.statusCode == 200) {
+      final data =
+          jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+      return (data['imported_count'] as num?)?.toInt() ?? 0;
+    }
+    return 0;
+  }
+}

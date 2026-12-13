@@ -9,6 +9,8 @@ from typing import Any
 
 import httpx
 
+from studio_worker.adapters.obsidian_pdf_materializer import materialize_notebook
+from studio_worker.adapters.vault_git import VaultTimeMachine
 from studio_worker.adapters.vault_sqlite import VaultRepository
 
 
@@ -72,8 +74,13 @@ class SupabaseSyncClient:
                 "title": r["title"],
                 "subject_area": r["subject_area"],
                 "language": r["language"],
+                "folder_name": str(r.get("folder_name") or ""),
+                "cover_color": str(r.get("cover_color") or "#E65C00"),
+                "default_template": str(r.get("default_template") or "dot_grid"),
+                "page_count": int(r.get("page_count") or 0),
                 "is_excluded": False,
                 "last_synced_at": r["last_synced_at"],
+                "updated_at": r.get("updated_at") or r["last_synced_at"],
             }
             for r in snapshot["notebooks"]
         ]
@@ -89,6 +96,14 @@ class SupabaseSyncClient:
                 "stroke_count": int(r["stroke_count"]),
                 "ocr_markdown": r["ocr_markdown"],
                 "processed_at": r["processed_at"],
+                "orientation": str(r.get("orientation") or "portrait"),
+                "template": str(r.get("template") or "dot_grid"),
+                "is_bookmarked": bool(r.get("is_bookmarked")),
+                "page_width": float(r.get("page_width") or 816.0),
+                "page_height": float(r.get("page_height") or 1056.0),
+                "audio_duration_ms": int(r.get("audio_duration_ms") or 0),
+                "embedding": self._format_pgvector(r.get("embedding_json")),
+                "updated_at": r.get("updated_at") or r["processed_at"],
             }
             for r in snapshot["note_pages"]
         ]
@@ -105,6 +120,11 @@ class SupabaseSyncClient:
                 "summary_latex": r["summary_latex"],
                 "importance_score": float(r["importance_score"]),
                 "embedding": self._format_pgvector(r["embedding_json"]),
+                "anchor_bbox_json": (
+                    json.loads(str(r["anchor_bbox_json"]))
+                    if isinstance(r.get("anchor_bbox_json"), str) and str(r["anchor_bbox_json"]).strip()
+                    else r.get("anchor_bbox_json")
+                ),
                 "created_at": r["created_at"],
             }
             for r in snapshot["concepts"]
@@ -143,6 +163,12 @@ class SupabaseSyncClient:
                     "graphic_source_code": r["graphic_source_code"],
                     "status": r["status"],
                     "scheduled_release_date": r["scheduled_release_date"],
+                    "anchor_page_id": r.get("anchor_page_id"),
+                    "anchor_bbox_json": (
+                        json.loads(str(r["anchor_bbox_json"]))
+                        if isinstance(r.get("anchor_bbox_json"), str) and str(r["anchor_bbox_json"]).strip()
+                        else r.get("anchor_bbox_json")
+                    ),
                     "created_at": r["created_at"],
                 }
             )
@@ -200,6 +226,25 @@ class SupabaseSyncClient:
                 }
             )
 
+        notebook_objects_payload = [
+            {
+                "id": ob["id"],
+                "user_id": uid,
+                "notebook_id": ob["notebook_id"],
+                "page_id": ob["page_id"],
+                "object_type": ob["object_type"],
+                "x": float(ob["x"]),
+                "y": float(ob["y"]),
+                "width": float(ob["width"]),
+                "height": float(ob["height"]),
+                "rotation": float(ob.get("rotation") or 0.0),
+                "z_index": int(ob.get("z_index") or 0),
+                "data_json": json.loads(str(ob.get("data_json") or "{}")),
+                "updated_at": ob["updated_at"],
+            }
+            for ob in snapshot.get("notebook_objects", [])
+        ]
+
         return {
             "user_id": uid,
             "counts": {
@@ -209,6 +254,7 @@ class SupabaseSyncClient:
                 "cards": len(cards_payload),
                 "fsrs_states": len(fsrs_states),
                 "review_logs": len(review_logs_payload),
+                "notebook_objects": len(notebook_objects_payload),
                 "svg_uploads": len(svg_uploads),
                 "skipped_fsrs_conflicts": skipped_fsrs_conflicts,
             },
@@ -219,6 +265,7 @@ class SupabaseSyncClient:
                 "cards": cards_payload,
                 "fsrs_states": fsrs_states,
                 "review_logs": review_logs_payload,
+                "notebook_objects": notebook_objects_payload,
             },
             "svg_uploads": svg_uploads,
         }
@@ -276,12 +323,144 @@ class SupabaseSyncClient:
 
             self._upsert_table(client, "notebooks", manifest["tables"]["notebooks"])
             self._upsert_table(client, "note_pages", manifest["tables"]["note_pages"])
+            self._upsert_table(client, "notebook_objects", manifest["tables"]["notebook_objects"])
             self._upsert_table(client, "concepts", manifest["tables"]["concepts"])
             self._upsert_table(client, "cards", manifest["tables"]["cards"])
             self._upsert_table(client, "fsrs_states", manifest["tables"]["fsrs_states"], on_conflict="card_id")
             self._upsert_table(client, "review_logs", manifest["tables"]["review_logs"])
 
         return {"status": "pushed", **manifest["counts"]}
+
+    def pull_notebook_ops(
+        self,
+        vault: VaultRepository,
+        auto_materialize: bool = True,
+    ) -> dict[str, Any]:
+        """Converge notebooks, pages, and incremental delta ops synced to Supabase while Mac was offline."""
+        if not self.is_configured:
+            raise RuntimeError(
+                "Supabase credentials incomplete. Set SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and SUPABASE_USER_ID in .env."
+            )
+
+        with httpx.Client(timeout=30.0) as client:
+            r_nbs = client.get(
+                f"{self.url}/rest/v1/notebooks",
+                params={"user_id": f"eq.{self.user_id}", "select": "*"},
+                headers=self._headers(),
+            )
+            r_nbs.raise_for_status()
+            remote_nbs = r_nbs.json()
+
+            r_pages = client.get(
+                f"{self.url}/rest/v1/note_pages",
+                params={"user_id": f"eq.{self.user_id}", "select": "*", "order": "page_index.asc"},
+                headers=self._headers(),
+            )
+            r_pages.raise_for_status()
+            remote_pages = r_pages.json()
+
+            r_ops = client.get(
+                f"{self.url}/rest/v1/notebook_ops",
+                params={"user_id": f"eq.{self.user_id}", "select": "*", "order": "op_seq.asc"},
+                headers=self._headers(),
+            )
+            r_ops.raise_for_status()
+            remote_ops = r_ops.json()
+
+        return self.converge_remote_notebook_data(
+            vault=vault,
+            remote_notebooks=remote_nbs,
+            remote_pages=remote_pages,
+            remote_ops=remote_ops,
+            auto_materialize=auto_materialize,
+        )
+
+    def converge_remote_notebook_data(
+        self,
+        vault: VaultRepository,
+        remote_notebooks: list[dict[str, Any]],
+        remote_pages: list[dict[str, Any]],
+        remote_ops: list[dict[str, Any]],
+        auto_materialize: bool = True,
+    ) -> dict[str, Any]:
+        """Apply remote Supabase notebooks, pages, and delta ops idempotently into local Mac Vault."""
+        created_notebooks = 0
+        for rnb in remote_notebooks:
+            nb_id = str(rnb["id"])
+            if vault.get_studio_notebook(nb_id) is None:
+                vault.create_studio_notebook(
+                    notebook_id=nb_id,
+                    title=str(rnb.get("title") or "Cuaderno Cloud"),
+                    subject_area=str(rnb.get("subject_area") or "mathematics"),
+                    language=str(rnb.get("language") or "es"),
+                    source_type=str(rnb.get("source_type") or "kandly_native"),
+                    source_path=str(rnb.get("source_path") or f"kandly://{nb_id}"),
+                    folder_name=str(rnb.get("folder_name") or ""),
+                    cover_color=str(rnb.get("cover_color") or "#E65C00"),
+                    default_template=str(rnb.get("default_template") or "dot_grid"),
+                    initial_pages=0,
+                )
+                created_notebooks += 1
+
+        created_pages = 0
+        for rp in remote_pages:
+            nb_id = str(rp["notebook_id"])
+            pid = str(rp["id"])
+            doc = vault.get_studio_notebook(nb_id)
+            if doc is not None and not any(str(p["id"]) == pid for p in doc["pages"]):
+                vault.upsert_studio_page(
+                    notebook_id=nb_id,
+                    page_id=pid,
+                    page_index=int(rp.get("page_index") or 0),
+                    orientation=str(rp.get("orientation") or "portrait"),
+                    template=str(rp.get("template") or "dot_grid"),
+                    is_bookmarked=bool(rp.get("is_bookmarked")),
+                    ocr_markdown=str(rp.get("ocr_markdown") or ""),
+                    strokes=[],
+                )
+                created_pages += 1
+
+        ops_by_nb: dict[str, list[dict[str, Any]]] = {}
+        for op in remote_ops:
+            ops_by_nb.setdefault(str(op["notebook_id"]), []).append(
+                {
+                    "client_op_id": str(op["client_op_id"]),
+                    "page_id": op.get("page_id"),
+                    "op_type": str(op["op_type"]),
+                    "payload": dict(op.get("payload") or {}),
+                    "created_at": op.get("created_at"),
+                }
+            )
+
+        applied_ops = 0
+        skipped_ops = 0
+        touched_notebooks: set[str] = set()
+        for nb_id, ops_list in ops_by_nb.items():
+            if vault.get_studio_notebook(nb_id) is None:
+                continue
+            res = vault.apply_notebook_ops(nb_id, ops_list)
+            applied_ops += res["applied_count"]
+            skipped_ops += res["skipped_duplicates"]
+            if res["applied_count"] > 0:
+                touched_notebooks.add(nb_id)
+
+        if auto_materialize and touched_notebooks:
+            for nb_id in touched_notebooks:
+                materialize_notebook(vault, nb_id, generate_pdf=True)
+            tm = VaultTimeMachine(vault.vault_dir)
+            tm.ensure_initialized()
+            tm.snapshot(
+                f"sync(cloud): converged {applied_ops} op(s) across {len(touched_notebooks)} notebook(s)"
+            )
+
+        return {
+            "status": "converged",
+            "notebooks_created": created_notebooks,
+            "pages_created": created_pages,
+            "ops_applied": applied_ops,
+            "ops_skipped": skipped_ops,
+            "notebooks_materialized": len(touched_notebooks) if auto_materialize else 0,
+        }
 
     def pull_reviews(self, vault: VaultRepository) -> dict[str, Any]:
         """Pull newer remote FSRS updates and review logs (incl. hypercorrection_resolved)."""

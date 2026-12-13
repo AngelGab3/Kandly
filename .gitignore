@@ -19,17 +19,12 @@ htmlcov/
 # macOS
 .DS_Store
 
-# Ephemeral worker state & personal notes/cards (never push personal notes)
-vault/backups/
-vault/knowledge.sqlite*
-vault/.studio_state.sqlite*
-vault/ingested_previews/
-vault/notes/
-vault/cards/
-vault/exports/
-vault/graphics/cards/
-vault/digests/
-vault/logs/
+# Ephemeral worker state & personal notes/vault (isolated Git Time Machine inside vault/)
+vault/*
+!vault/.gitkeep
+!vault/graphics/
+vault/graphics/*
+!vault/graphics/showcase/
 
 # TeX auxiliary artifacts
 *.aux

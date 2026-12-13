@@ -99,3 +99,66 @@ export const PencilLatexResultSchema = z.object({
 });
 
 export type PencilLatexResult = z.infer<typeof PencilLatexResultSchema>;
+
+export const AnchorBBoxSchema = z.object({
+  x: z.number().min(0),
+  y: z.number().min(0),
+  width: z.number().positive(),
+  height: z.number().positive(),
+});
+
+export const LassoActionRequestSchema = z.object({
+  action: z.enum(["audit_proof", "distill_cards"]),
+  notebook_id: z.string().uuid(),
+  page_id: z.string().uuid(),
+  page_index: z.number().int().min(0).default(0),
+  anchor_bbox: AnchorBBoxSchema,
+  image_base64: z.string().min(1),
+  mime_type: z.string().default("image/png"),
+  latex_hint: z.string().optional().default(""),
+  subject_area: z
+    .enum(["physics", "mathematics", "computer_science", "interdisciplinary"])
+    .default("interdisciplinary"),
+  language: z.enum(["es", "en"]).default("es"),
+});
+
+export type LassoActionRequest = z.infer<typeof LassoActionRequestSchema>;
+
+export const LassoAuditResultSchema = z.object({
+  verdict: z.enum(["sound", "needs_hypothesis", "sign_or_algebra_error", "boundary_missing"]).default("needs_hypothesis"),
+  marginal_note: z.string().default(""),
+  socratic_question: z.string().default(""),
+  missing_hypotheses: z.array(z.string()).default([]),
+});
+
+export type LassoAuditResult = z.infer<typeof LassoAuditResultSchema>;
+
+export const DistilledCardItemSchema = z.object({
+  title: z.string().min(1),
+  archetype: z
+    .enum(["oral_synthesis", "hypothesis_breaker", "visual_prediction", "semantic_bridge"])
+    .default("oral_synthesis"),
+  prompt_latex: z.string().min(1),
+  formal_synthesis_latex: z.string().min(1),
+  glossary_terms: z.array(z.string()).default([]),
+  atomic_rubric: z.object({
+    propositions: z.array(
+      z.object({
+        id: z.string().min(1),
+        statement: z.string().min(1),
+        required: z.boolean().default(true),
+        weight: z.number().min(0).max(1).default(0.34),
+      }),
+    ).default([]),
+    common_misconception: z.string().default(""),
+  }),
+});
+
+export const LassoDistillResultSchema = z.object({
+  concept_title: z.string().min(1),
+  summary_latex: z.string().default(""),
+  importance_score: z.number().min(0).max(1).default(0.75),
+  cards: z.array(DistilledCardItemSchema).min(1),
+});
+
+export type LassoDistillResult = z.infer<typeof LassoDistillResultSchema>;

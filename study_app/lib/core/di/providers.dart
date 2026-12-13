@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../features/notebooks/data/notebook_repository.dart';
 import '../../features/session/data/local_mirror_repository.dart';
 import '../../features/session/data/offline_first_repository.dart';
 import '../../features/session/data/supabase_cloud_repository.dart';
@@ -88,6 +89,21 @@ BackendRepository backendRepository(Ref ref) {
     onConfigChanged: (cfg) {
       ref.read(backendConfigStateProvider.notifier).set(cfg);
     },
+  );
+}
+
+@Riverpod(keepAlive: true)
+NotebookRepository notebookRepository(Ref ref) {
+  final httpClient = http.Client();
+  ref.onDispose(httpClient.close);
+
+  final db = ref.watch(appDatabaseProvider);
+  final cacheStore = ref.watch(graphicCacheStoreProvider);
+  return NotebookRepository(
+    db: db,
+    client: httpClient,
+    readConfig: () => ref.read(backendConfigStateProvider),
+    cacheStore: cacheStore,
   );
 }
 

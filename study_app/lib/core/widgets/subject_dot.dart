@@ -10,11 +10,13 @@ class SubjectDot extends StatelessWidget {
     required this.subjectArea,
     this.dotSize = 8,
     this.textStyle,
+    this.showLabel = true,
   });
 
   final String subjectArea;
   final double dotSize;
   final TextStyle? textStyle;
+  final bool showLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -28,19 +30,24 @@ class SubjectDot extends StatelessWidget {
           fontWeight: FontWeight.w500,
         );
 
+    final dot = Container(
+      width: dotSize,
+      height: dotSize,
+      decoration: BoxDecoration(
+        color: tone.dot,
+        shape: BoxShape.circle,
+      ),
+    );
+    if (!showLabel) {
+      return Semantics(label: 'Materia: $label', child: dot);
+    }
+
     return Semantics(
       label: 'Materia: $label',
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: dotSize,
-            height: dotSize,
-            decoration: BoxDecoration(
-              color: tone.dot,
-              shape: BoxShape.circle,
-            ),
-          ),
+          dot,
           const SizedBox(width: 8),
           Flexible(
             child: Text(

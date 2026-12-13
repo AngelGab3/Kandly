@@ -100,6 +100,12 @@ _StudyCard _$StudyCardFromJson(Map<String, dynamic> json) => _StudyCard(
   difficulty: (json['difficulty'] as num?)?.toDouble(),
   reps: (json['reps'] as num?)?.toInt() ?? 0,
   lapses: (json['lapses'] as num?)?.toInt() ?? 0,
+  notebookId: json['notebookId'] as String?,
+  pageId: json['pageId'] as String?,
+  pageIndex: (json['pageIndex'] as num?)?.toInt(),
+  anchorBbox: (json['anchorBbox'] as Map<String, dynamic>?)?.map(
+    (k, e) => MapEntry(k, (e as num).toDouble()),
+  ),
 );
 
 Map<String, dynamic> _$StudyCardToJson(_StudyCard instance) =>
@@ -125,6 +131,10 @@ Map<String, dynamic> _$StudyCardToJson(_StudyCard instance) =>
       'difficulty': instance.difficulty,
       'reps': instance.reps,
       'lapses': instance.lapses,
+      'notebookId': instance.notebookId,
+      'pageId': instance.pageId,
+      'pageIndex': instance.pageIndex,
+      'anchorBbox': instance.anchorBbox,
     };
 
 _PropositionResult _$PropositionResultFromJson(Map<String, dynamic> json) =>
