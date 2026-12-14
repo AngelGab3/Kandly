@@ -301,7 +301,7 @@ class EditorialFloatingToolbar extends StatelessWidget {
                   ),
                   _ToolIconBtn(
                     icon: CupertinoIcons.lasso,
-                    tooltip: 'Lazo / Lazo Cognitivo',
+                    tooltip: 'Lazo',
                     selected: isLasso,
                     onTap: () => onSelectTool(CanvasToolMode.lassoFreehand),
                   ),

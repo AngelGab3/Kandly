@@ -6,8 +6,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/auth/google_auth_service.dart';
 import '../../../core/di/providers.dart';
 import '../../../core/platform/file_picker_helper.dart';
+import '../../../core/sync/smart_sync_engine.dart';
 import '../../../core/theme/appearance_prefs.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/utils/discipline_labels.dart';
@@ -19,6 +21,7 @@ import '../data/notebook_exporter.dart';
 import '../data/notebook_repository.dart';
 import '../domain/notebook_models.dart';
 import 'new_notebook_modal.dart';
+import 'tool_popovers.dart';
 
 /// CollaNote × Kandly HIG Cuadernos Home:
 /// - Visual grid of user-creatable Folders (with `Incluir en Flashcards` toggle & instant generation)
@@ -35,10 +38,12 @@ class NotebooksHomeScreen extends ConsumerStatefulWidget {
 
 class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
   final _searchCtrl = TextEditingController();
+  final GlobalKey _flashcardsHeaderKey = GlobalKey();
   Timer? _searchDebounce;
 
   List<NotebookFolder> _folders = const [];
   List<StudioNotebook> _notebooks = const [];
+  Map<String, List<InkStroke>> _pageOnePreviews = const {};
   StudioTransport _transport = StudioTransport.offline;
   int _pendingOps = 0;
   bool _loading = true;
@@ -78,14 +83,32 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     final repo = ref.read(notebookRepositoryProvider);
+    final googleAuth = ref.read(googleAuthProvider);
+    if (googleAuth.isSignedIn &&
+        ref.read(googleAuthProvider.notifier).driveSyncEnabled) {
+      await ref.read(smartSyncProvider.notifier).syncNow();
+    }
     await repo.flushPendingOps();
     final res = await repo.listNotebooks();
     final folders = await repo.listFolders();
     final pending = await repo.pendingOpsCount();
+    final db = ref.read(appDatabaseProvider);
+    final previews = <String, List<InkStroke>>{};
+    for (final nb in res.notebooks.take(24)) {
+      try {
+        final full = await db.loadLocalNotebookDocument(nb.id);
+        if (full != null &&
+            full.pages.isNotEmpty &&
+            full.pages.first.strokes.isNotEmpty) {
+          previews[nb.id] = full.pages.first.strokes;
+        }
+      } catch (_) {}
+    }
     if (!mounted) return;
     setState(() {
       _notebooks = res.notebooks;
       _folders = folders;
+      _pageOnePreviews = previews;
       _transport = res.transport;
       _pendingOps = pending;
       _loading = false;
@@ -308,6 +331,7 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
   Future<void> _generateFlashcardsNow({
     List<String> folderIds = const [],
     List<String> notebookIds = const [],
+    int maxCardsPerNotebook = 4,
   }) async {
     setState(() => _busy = true);
     try {
@@ -317,6 +341,7 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
           .generateFlashcardsNow(
             folderIds: folderIds,
             notebookIds: notebookIds,
+            maxCardsPerNotebook: maxCardsPerNotebook,
             themeMode: graphicTheme,
           );
       ref.invalidate(libraryCardsProvider);
@@ -547,12 +572,21 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
       return true;
     }).toList();
 
-    final transportLabel = switch (_transport) {
-      StudioTransport.localMacLan => 'Mac LAN',
-      StudioTransport.supabaseCloud => 'Nube 24/7',
-      StudioTransport.directGemini => 'IA Directa',
-      StudioTransport.offline => 'Local 100% offline',
-    };
+    final googleSession = ref.watch(googleAuthProvider);
+    final syncState = ref.watch(smartSyncProvider);
+    final transportLabel = googleSession.isSignedIn
+        ? switch (syncState.phase) {
+            SmartSyncPhase.syncing => 'Google Drive · Sincronizando…',
+            SmartSyncPhase.scheduled => 'Google Drive · Pendiente',
+            SmartSyncPhase.error => 'Google Drive · Sin conexión',
+            _ => 'Google Drive',
+          }
+        : switch (_transport) {
+            StudioTransport.localMacLan => 'Mac LAN',
+            StudioTransport.supabaseCloud => 'Nube 24/7',
+            StudioTransport.directGemini => 'IA Directa',
+            StudioTransport.offline => 'Local 100% offline',
+          };
 
     final selectedTotal =
         _selectedFolderIds.length + _selectedNotebookIds.length;
@@ -637,21 +671,85 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
                                         WrapCrossAlignment.center,
                                     children: [
                                       if (!_editMode)
-                                        FilledButton.tonalIcon(
-                                          onPressed: _busy
+                                        InkWell(
+                                          key: _flashcardsHeaderKey,
+                                          borderRadius: BorderRadius.circular(11),
+                                          onTap: _busy
                                               ? null
-                                              : () => _generateFlashcardsNow(
-                                                    folderIds:
-                                                        activeFolder != null
-                                                            ? [activeFolder.id]
-                                                            : const [],
+                                              : () => showFlashcardsHomePopover(
+                                                    context: context,
+                                                    anchorKey:
+                                                        _flashcardsHeaderKey,
+                                                    activeFolderName:
+                                                        activeFolder?.name,
+                                                    onGenerate: ({
+                                                      required currentFolderOnly,
+                                                      required maxCards,
+                                                    }) =>
+                                                        _generateFlashcardsNow(
+                                                          folderIds:
+                                                              (currentFolderOnly &&
+                                                                      activeFolder !=
+                                                                          null)
+                                                                  ? [
+                                                                      activeFolder
+                                                                          .id,
+                                                                    ]
+                                                                  : const [],
+                                                          maxCardsPerNotebook:
+                                                              maxCards,
+                                                        ),
+                                                    onEnterManualSelect: () {
+                                                      setState(
+                                                        () => _editMode = true,
+                                                      );
+                                                    },
                                                   ),
-                                          icon: const Icon(
-                                            CupertinoIcons.bolt_fill,
-                                            size: 15,
-                                          ),
-                                          label: const Text(
-                                            'Generar flashcards ahora',
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 13,
+                                              vertical: 9,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: k.surfaceRaised,
+                                              borderRadius:
+                                                  BorderRadius.circular(11),
+                                              border: Border.all(
+                                                color: k.borderStrong,
+                                              ),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: k.shadowTint,
+                                                  blurRadius: 10,
+                                                  offset: const Offset(0, 3),
+                                                ),
+                                              ],
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  CupertinoIcons.bolt_fill,
+                                                  size: 14,
+                                                  color: k.accentInk,
+                                                ),
+                                                const SizedBox(width: 6),
+                                                Text(
+                                                  'Flashcards',
+                                                  style: textTheme.labelLarge
+                                                      ?.copyWith(
+                                                        fontSize: 13.5,
+                                                        color: k.inkPrimary,
+                                                      ),
+                                                ),
+                                                const SizedBox(width: 4),
+                                                Icon(
+                                                  CupertinoIcons.chevron_down,
+                                                  size: 12,
+                                                  color: k.inkMuted,
+                                                ),
+                                              ],
+                                            ),
                                           ),
                                         ),
                                       TextButton(
@@ -1083,6 +1181,9 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
                                               .contains(nb.id);
                                           return _CollaNotebookCoverCard(
                                             notebook: nb,
+                                            previewStrokes:
+                                                _pageOnePreviews[nb.id] ??
+                                                const [],
                                             dateLabel: _shortDate(nb.updatedAt),
                                             editMode: _editMode,
                                             selected: selected,
@@ -1476,6 +1577,7 @@ class _CollaFolderCard extends StatelessWidget {
 class _CollaNotebookCoverCard extends StatelessWidget {
   const _CollaNotebookCoverCard({
     required this.notebook,
+    this.previewStrokes = const [],
     required this.dateLabel,
     required this.editMode,
     required this.selected,
@@ -1487,6 +1589,7 @@ class _CollaNotebookCoverCard extends StatelessWidget {
   });
 
   final StudioNotebook notebook;
+  final List<InkStroke> previewStrokes;
   final String dateLabel;
   final bool editMode;
   final bool selected;
@@ -1526,6 +1629,8 @@ class _CollaNotebookCoverCard extends StatelessWidget {
                       color: coverColor,
                       style: notebook.coverStyle,
                       title: notebook.title,
+                      subjectLabel: humanSubjectLabel(notebook.subjectArea),
+                      previewStrokes: previewStrokes,
                     ),
                   ),
                   Padding(

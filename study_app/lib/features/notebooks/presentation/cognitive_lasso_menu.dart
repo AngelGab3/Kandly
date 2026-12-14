@@ -5,10 +5,9 @@ import 'package:flutter/services.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/widgets/kandly_glass_bar.dart';
 
-/// Floating HIG action menu over an active Lasso selection:
-/// combines geometric transforms (duplicate, copy, scale, rotate, recolor, group, delete)
-/// with the 4 Cognitive Lasso actions (LaTeX, TikZ/Matplotlib, Socratic Audit, Distill FSRS Card).
-class CognitiveLassoMenu extends StatelessWidget {
+/// Compact CollaNote-inspired contextual Lasso menu anchored directly above the active selection.
+/// Default row: Cortar, Copiar, Duplicar, Color/Estilo, Borrar + expandable "IA ▾" drawer.
+class CognitiveLassoMenu extends StatefulWidget {
   const CognitiveLassoMenu({
     super.key,
     required this.busy,
@@ -16,6 +15,8 @@ class CognitiveLassoMenu extends StatelessWidget {
     required this.onEmbedGraphic,
     required this.onAuditProof,
     required this.onDistillCard,
+    this.onRecognizeLocalText,
+    this.onCut,
     required this.onDuplicate,
     required this.onCopy,
     required this.onScaleUp,
@@ -32,6 +33,8 @@ class CognitiveLassoMenu extends StatelessWidget {
   final VoidCallback onEmbedGraphic;
   final VoidCallback onAuditProof;
   final VoidCallback onDistillCard;
+  final VoidCallback? onRecognizeLocalText;
+  final VoidCallback? onCut;
   final VoidCallback onDuplicate;
   final VoidCallback onCopy;
   final VoidCallback onScaleUp;
@@ -43,160 +46,226 @@ class CognitiveLassoMenu extends StatelessWidget {
   final VoidCallback onClearSelection;
 
   @override
+  State<CognitiveLassoMenu> createState() => _CognitiveLassoMenuState();
+}
+
+class _CognitiveLassoMenuState extends State<CognitiveLassoMenu> {
+  bool _showAiRow = false;
+  bool _showStyleRow = false;
+
+  @override
   Widget build(BuildContext context) {
     final k = context.kandly;
-    final textTheme = Theme.of(context).textTheme;
 
     return Container(
-      constraints: const BoxConstraints(maxWidth: 680),
+      constraints: const BoxConstraints(maxWidth: 560),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(14),
         boxShadow: k.elevationFloating,
       ),
       child: KandlyGlassBar(
-        borderRadius: BorderRadius.circular(20),
-        padding: const EdgeInsets.all(10),
+        borderRadius: BorderRadius.circular(14),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(CupertinoIcons.sparkles, size: 15, color: k.accentInk),
-                const SizedBox(width: 6),
-                Text(
-                  'Lazo Cognitivo',
-                  style: textTheme.labelMedium?.copyWith(
-                    color: k.accentInk,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                if (busy) ...[
-                  const SizedBox(width: 10),
-                  SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: k.accent,
+            // Primary compact quick-action row (CollaNote-style)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.onCut != null)
+                    _QuickActionBtn(
+                      icon: CupertinoIcons.scissors,
+                      label: 'Cortar',
+                      onTap: widget.onCut!,
                     ),
+                  _QuickActionBtn(
+                    icon: CupertinoIcons.doc_on_clipboard,
+                    label: 'Copiar',
+                    onTap: widget.onCopy,
                   ),
-                ],
-                const Spacer(),
-                InkWell(
-                  onTap: onClearSelection,
-                  child: Icon(
-                    CupertinoIcons.xmark_circle_fill,
-                    size: 18,
-                    color: k.inkMuted,
+                  _QuickActionBtn(
+                    icon: CupertinoIcons.doc_on_doc,
+                    label: 'Duplicar',
+                    onTap: widget.onDuplicate,
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                _CognitiveBtn(
-                  icon: CupertinoIcons.function,
-                  label: 'Convertir a LaTeX',
-                  accent: true,
-                  disabled: busy,
-                  onTap: onConvertToLatex,
-                ),
-                _CognitiveBtn(
-                  icon: CupertinoIcons.graph_square,
-                  label: 'Gráfico TikZ / Mpl',
-                  accent: true,
-                  disabled: busy,
-                  onTap: onEmbedGraphic,
-                ),
-                _CognitiveBtn(
-                  icon: CupertinoIcons.checkmark_shield,
-                  label: 'Auditar demostración',
-                  accent: true,
-                  disabled: busy,
-                  onTap: onAuditProof,
-                ),
-                _CognitiveBtn(
-                  icon: CupertinoIcons.bolt_fill,
-                  label: 'Destilar tarjeta',
-                  accent: true,
-                  disabled: busy,
-                  onTap: onDistillCard,
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Divider(height: 1, color: k.borderSubtle),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                _CognitiveBtn(
-                  icon: CupertinoIcons.doc_on_doc,
-                  label: 'Duplicar',
-                  onTap: onDuplicate,
-                ),
-                _CognitiveBtn(
-                  icon: CupertinoIcons.scissors,
-                  label: 'Copiar',
-                  onTap: onCopy,
-                ),
-                _CognitiveBtn(
-                  icon: CupertinoIcons.zoom_in,
-                  label: 'Escalar +',
-                  onTap: onScaleUp,
-                ),
-                _CognitiveBtn(
-                  icon: CupertinoIcons.rotate_right,
-                  label: 'Rotar 15°',
-                  onTap: onRotateRight,
-                ),
-                _CognitiveBtn(
-                  icon: CupertinoIcons.minus,
-                  label: 'Grosor -',
-                  onTap: () => onWidthDelta(-0.8),
-                ),
-                _CognitiveBtn(
-                  icon: CupertinoIcons.plus,
-                  label: 'Grosor +',
-                  onTap: () => onWidthDelta(0.8),
-                ),
-                _CognitiveBtn(
-                  icon: CupertinoIcons.rectangle_stack,
-                  label: 'Agrupar',
-                  onTap: onGroup,
-                ),
-                for (final col in [k.inkPrimary, k.secondary, k.accent, k.success])
+                  _QuickActionBtn(
+                    icon: CupertinoIcons.paintbrush,
+                    label: 'Estilo',
+                    active: _showStyleRow,
+                    onTap: () => setState(() {
+                      _showStyleRow = !_showStyleRow;
+                      if (_showStyleRow) _showAiRow = false;
+                    }),
+                  ),
+                  _QuickActionBtn(
+                    icon: CupertinoIcons.trash,
+                    label: 'Borrar',
+                    danger: true,
+                    onTap: widget.onDelete,
+                  ),
+                  Container(
+                    width: 1,
+                    height: 18,
+                    margin: const EdgeInsets.symmetric(horizontal: 4),
+                    color: k.borderSubtle,
+                  ),
+                  _QuickActionBtn(
+                    icon: widget.busy
+                        ? CupertinoIcons.hourglass
+                        : CupertinoIcons.sparkles,
+                    label: _showAiRow ? 'IA ▴' : 'IA ▾',
+                    accent: true,
+                    active: _showAiRow,
+                    disabled: widget.busy,
+                    onTap: () => setState(() {
+                      _showAiRow = !_showAiRow;
+                      if (_showAiRow) _showStyleRow = false;
+                    }),
+                  ),
+                  const SizedBox(width: 2),
                   InkWell(
                     borderRadius: BorderRadius.circular(999),
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      onRecolor(col);
-                    },
-                    child: Container(
-                      width: 22,
-                      height: 22,
-                      decoration: BoxDecoration(
-                        color: col,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: k.borderStrong),
+                    onTap: widget.onClearSelection,
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        CupertinoIcons.xmark,
+                        size: 14,
+                        color: k.inkMuted,
                       ),
                     ),
                   ),
-                _CognitiveBtn(
-                  icon: CupertinoIcons.trash,
-                  label: 'Borrar',
-                  danger: true,
-                  onTap: onDelete,
-                ),
-              ],
+                ],
+              ),
             ),
+
+            // Expandable AI actions row (LaTeX, Gráfico, Auditar, Flashcard + Local OCR)
+            if (_showAiRow) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Divider(height: 1, color: k.borderSubtle),
+              ),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _QuickActionBtn(
+                      icon: CupertinoIcons.function,
+                      label: 'LaTeX',
+                      accent: true,
+                      disabled: widget.busy,
+                      onTap: widget.onConvertToLatex,
+                    ),
+                    _QuickActionBtn(
+                      icon: CupertinoIcons.graph_square,
+                      label: 'Gráfico',
+                      accent: true,
+                      disabled: widget.busy,
+                      onTap: widget.onEmbedGraphic,
+                    ),
+                    _QuickActionBtn(
+                      icon: CupertinoIcons.checkmark_shield,
+                      label: 'Auditar',
+                      accent: true,
+                      disabled: widget.busy,
+                      onTap: widget.onAuditProof,
+                    ),
+                    _QuickActionBtn(
+                      icon: CupertinoIcons.bolt_fill,
+                      label: 'Flashcard',
+                      accent: true,
+                      disabled: widget.busy,
+                      onTap: widget.onDistillCard,
+                    ),
+                    if (widget.onRecognizeLocalText != null)
+                      _QuickActionBtn(
+                        icon: CupertinoIcons.doc_text_viewfinder,
+                        label: 'Texto local',
+                        disabled: widget.busy,
+                        onTap: widget.onRecognizeLocalText!,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+
+            // Expandable Color / Style & Geometry row
+            if (_showStyleRow) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Divider(height: 1, color: k.borderSubtle),
+              ),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final col in [
+                      k.inkPrimary,
+                      const Color(0xFF1B365D),
+                      const Color(0xFFE65C00),
+                      const Color(0xFF1F6B48),
+                      const Color(0xFFBE123C),
+                      const Color(0xFF2563EB),
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: GestureDetector(
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            widget.onRecolor(col);
+                          },
+                          child: Container(
+                            width: 20,
+                            height: 20,
+                            decoration: BoxDecoration(
+                              color: col,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: k.borderStrong),
+                            ),
+                          ),
+                        ),
+                      ),
+                    Container(
+                      width: 1,
+                      height: 18,
+                      margin: const EdgeInsets.symmetric(horizontal: 5),
+                      color: k.borderSubtle,
+                    ),
+                    _QuickActionBtn(
+                      icon: CupertinoIcons.minus,
+                      label: 'Grosor',
+                      onTap: () => widget.onWidthDelta(-0.8),
+                    ),
+                    _QuickActionBtn(
+                      icon: CupertinoIcons.plus,
+                      label: 'Grosor',
+                      onTap: () => widget.onWidthDelta(0.8),
+                    ),
+                    _QuickActionBtn(
+                      icon: CupertinoIcons.zoom_in,
+                      label: 'Escalar',
+                      onTap: widget.onScaleUp,
+                    ),
+                    _QuickActionBtn(
+                      icon: CupertinoIcons.rotate_right,
+                      label: '15°',
+                      onTap: widget.onRotateRight,
+                    ),
+                    _QuickActionBtn(
+                      icon: CupertinoIcons.rectangle_stack,
+                      label: 'Agrupar',
+                      onTap: widget.onGroup,
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -204,12 +273,13 @@ class CognitiveLassoMenu extends StatelessWidget {
   }
 }
 
-class _CognitiveBtn extends StatelessWidget {
-  const _CognitiveBtn({
+class _QuickActionBtn extends StatelessWidget {
+  const _QuickActionBtn({
     required this.icon,
     required this.label,
     required this.onTap,
     this.accent = false,
+    this.active = false,
     this.danger = false,
     this.disabled = false,
   });
@@ -218,47 +288,48 @@ class _CognitiveBtn extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
   final bool accent;
+  final bool active;
   final bool danger;
   final bool disabled;
 
   @override
   Widget build(BuildContext context) {
     final k = context.kandly;
-    final bg = danger
-        ? k.dangerSoft
-        : (accent ? k.accentSoft : k.surfaceRaised);
-    final fg = danger ? k.danger : (accent ? k.accentInk : k.inkPrimary);
+    final bg = active
+        ? k.accentSoft
+        : (danger
+            ? Colors.transparent
+            : (accent ? k.accentSoft.withValues(alpha: 0.65) : Colors.transparent));
+    final fg = danger
+        ? k.danger
+        : (accent || active ? k.accentInk : k.inkPrimary);
 
     return InkWell(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(9),
       onTap: disabled
           ? null
           : () {
-              HapticFeedback.lightImpact();
+              HapticFeedback.selectionClick();
               onTap();
             },
       child: Opacity(
         opacity: disabled ? 0.5 : 1.0,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: accent
-                  ? k.accent.withValues(alpha: 0.32)
-                  : (danger ? k.danger.withValues(alpha: 0.3) : k.borderSubtle),
-            ),
+            borderRadius: BorderRadius.circular(9),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 14, color: fg),
-              const SizedBox(width: 5),
+              Icon(icon, size: 13.5, color: fg),
+              const SizedBox(width: 4),
               Text(
                 label,
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
                   color: fg,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),
               ),

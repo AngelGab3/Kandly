@@ -9,8 +9,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/di/providers.dart';
+import '../../../core/platform/apple_vision_ocr.dart';
 import '../../../core/platform/device_input_defaults.dart';
 import '../../../core/platform/file_picker_helper.dart';
+import '../../../core/sync/smart_sync_engine.dart';
 import '../../../core/theme/appearance_prefs.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/widgets/kandly_glass_bar.dart';
@@ -28,6 +30,7 @@ import 'page_canvas_view.dart';
 import 'page_thumbnails_sheet.dart';
 import 'structured_document_view.dart';
 import 'time_machine_sheet.dart';
+import 'tool_popovers.dart';
 
 /// Computes the exact vertical scroll offset for [targetIndex] summing each preceding
 /// page's actual US Letter height (portrait 1056 pt or landscape 816 pt) plus [separatorHeight].
@@ -87,6 +90,19 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
   final Map<String, PageCommandStack> _commandStacks = {};
   final Map<String, Uint8List> _pdfPageCache = {};
 
+  // Anchored popover keys (CollaNote-style independent tools + left rail popovers)
+  final GlobalKey _penBtnKey = GlobalKey();
+  final GlobalKey _highlighterBtnKey = GlobalKey();
+  final GlobalKey _eraserBtnKey = GlobalKey();
+  final GlobalKey _lassoBtnKey = GlobalKey();
+  final GlobalKey _pomodoroBtnKey = GlobalKey();
+  final GlobalKey _docBtnKey = GlobalKey();
+  final GlobalKey _flashcardsBtnKey = GlobalKey();
+  final GlobalKey _canvasStackKey = GlobalKey();
+
+  Timer? _visionOcrDebounce;
+  final AppleVisionOcrService _visionOcr = AppleVisionOcrService();
+
   StudioNotebook? _notebook;
   List<PageAnchorMarker> _anchors = const [];
   bool _loading = true;
@@ -101,17 +117,15 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
   // Tool & Ink state
   CanvasToolMode _toolMode = CanvasToolMode.fountainPen;
   CanvasToolMode _lastPenTool = CanvasToolMode.fountainPen;
+  CanvasToolMode _lastEraserTool = CanvasToolMode.eraserVector;
+  CanvasToolMode _lastLassoTool = CanvasToolMode.lassoFreehand;
   Color _inkColor = const Color(0xFF1A1816);
+  Color _highlighterColor = const Color(0xFFF2C94C);
   double _strokeWidth = 2.8;
-  final List<Color> _favoriteColors = [
-    const Color(0xFF1A1816),
-    const Color(0xFF1B365D),
-    const Color(0xFFE65C00),
-    const Color(0xFF1F6B48),
-    const Color(0xFF2563EB),
-    const Color(0xFFBE123C),
-    const Color(0xFFF2C94C),
-  ];
+  double _inkOpacity = 1.0;
+  double _highlighterWidth = 5.5;
+  double _highlighterOpacity = 0.85;
+  double _eraserRadius = 16.0;
   bool _stylusOnly = false;
   bool _didInitDeviceDefault = false;
   bool _highlighterStraightLine = false;
@@ -195,6 +209,7 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
 
   @override
   void dispose() {
+    _visionOcrDebounce?.cancel();
     _scrollController.removeListener(_onScrollChanged);
     _recordTicker?.cancel();
     _audioPosSub?.cancel();
@@ -326,6 +341,44 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
           ops: outcome.ops,
           createSnapshot: createSnapshot,
         );
+    // Schedule 3s debounced incremental Google Drive sync
+    ref.read(smartSyncProvider.notifier).scheduleDebouncedSync();
+    // Schedule lightweight on-device Apple Vision OCR indexing for offline search
+    if (ref.read(appleVisionAutoOcrProvider) && outcome.page.strokes.isNotEmpty) {
+      _scheduleVisionOcrIndex(updatedNb, outcome.page);
+    }
+  }
+
+  void _scheduleVisionOcrIndex(StudioNotebook nb, NotebookPage page) {
+    _visionOcrDebounce?.cancel();
+    _visionOcrDebounce = Timer(const Duration(milliseconds: 4500), () async {
+      if (!mounted) return;
+      try {
+        final png = await rasterizeNotebookPageToPng(
+          page,
+          theme: context.kandly,
+          pdfBackgroundBytes: _pdfPageCache[page.id],
+          scale: 1.5,
+        );
+        final text = await ref
+            .read(notebookRepositoryProvider)
+            .indexPageLocallyWithVision(
+              notebook: nb,
+              page: page,
+              pagePngBytes: png,
+            );
+        if (text != null && text.isNotEmpty && mounted && _notebook != null) {
+          setState(() {
+            _notebook = _notebook!.copyWith(
+              pages: [
+                for (final p in _notebook!.pages)
+                  p.id == page.id ? p.copyWith(ocrMarkdown: text) : p,
+              ],
+            );
+          });
+        }
+      } catch (_) {}
+    });
   }
 
   Future<void> _handleUndo() async {
@@ -368,10 +421,15 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
 
   // ---------------- Structured Editorial Document Conversion & Export ----------------
 
-  Future<void> _convertToStructuredDocument({required bool fullNotebook}) async {
+  Future<void> _convertToStructuredDocument({
+    required bool fullNotebook,
+    EditorialDocumentMode? modeOverride,
+  }) async {
     final nb = _notebook;
     final active = _activePage;
     if (nb == null || active == null) return;
+    final EditorialDocumentMode mode =
+        modeOverride ?? ref.read(editorialDocModeProvider);
 
     setState(() {
       _showStructuredDoc = true;
@@ -398,6 +456,7 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
             notebook: nb,
             pageId: fullNotebook ? null : active.id,
             pagePngs: pngs,
+            mode: mode,
             themeMode: graphicTheme,
           );
       if (!mounted) return;
@@ -418,9 +477,11 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            res.source == 'offline_local'
-                ? 'Documento estructurado creado localmente. Añade una clave gratuita de Gemini en Ajustes para OCR manuscrito completo.'
-                : 'Documento editorial con LaTeX generado correctamente.',
+            res.source == 'apple_vision_local'
+                ? 'Documento transcrito localmente con Apple Vision (sin consumir API).'
+                : res.source == 'offline_local'
+                ? 'Documento estructurado creado localmente. Añade una clave de Gemini en Ajustes para LaTeX y SVG.'
+                : 'Documento "${mode.label}" generado correctamente.',
           ),
         ),
       );
@@ -448,8 +509,12 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
     }
   }
 
-  Future<void> _generateFlashcardsNowForNotebook() async {
+  Future<void> _generateFlashcardsNowForNotebook({
+    bool currentPageOnly = false,
+    int maxCards = 4,
+  }) async {
     final nb = _notebook;
+    final active = _activePage;
     if (nb == null) return;
     setState(() => _cognitiveBusy = true);
     try {
@@ -458,6 +523,8 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
           .read(notebookRepositoryProvider)
           .generateFlashcardsNow(
             notebookIds: [nb.id],
+            pageId: currentPageOnly ? active?.id : null,
+            maxCardsPerNotebook: maxCards,
             themeMode: graphicTheme,
           );
       ref.invalidate(libraryCardsProvider);
@@ -1317,6 +1384,85 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
     });
   }
 
+  Future<void> _cutSelectedToClipboard() async {
+    final page = _selectionPage;
+    if (page == null) return;
+    setState(() {
+      _clipboardStrokes = page.strokes
+          .where((s) => _selectedStrokeIds.contains(s.id))
+          .toList();
+      _clipboardObjects = page.objects
+          .where((o) => _selectedObjectIds.contains(o.id))
+          .toList();
+    });
+    await _deleteSelected();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Selección cortada. Pulsa Pegar en cualquier página.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _recognizeSelectionLocalVision() async {
+    final nb = _notebook;
+    final page = _selectionPage;
+    final box = _selectionBbox;
+    if (nb == null || page == null || box == null) return;
+    setState(() => _cognitiveBusy = true);
+    try {
+      final png = await _rasterizeCurrentLasso();
+      if (png == null) return;
+      final res = await _visionOcr.recognizePngBytes(
+        png,
+        languages: nb.language == 'en'
+            ? const ['en-US', 'es-ES']
+            : const ['es-ES', 'en-US'],
+      );
+      if (res == null || !res.isNotEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Apple Vision local no detectó texto claro en esta selección.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+      final txtObj = CanvasObject(
+        id: generateStudioUuid(),
+        pageId: page.id,
+        objectType: CanvasObjectType.text,
+        x: box.left.clamp(16.0, page.width - 280),
+        y: (box.bottom + 10).clamp(16.0, page.height - 90),
+        width: box.width.clamp(180.0, 380.0),
+        height: 76.0,
+        data: {'text': res.text},
+      );
+      await _commitPageCommand(
+        page,
+        PageCommands.upsertObject(
+          notebookId: nb.id,
+          pageId: page.id,
+          nextObject: txtObj,
+        ),
+      );
+      _clearSelection();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Texto reconocido localmente con Apple Vision.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _cognitiveBusy = false);
+    }
+  }
+
   void _copySelectedToClipboard() {
     final page = _selectionPage;
     if (page == null) return;
@@ -1913,139 +2059,157 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
     );
   }
 
-  void _showInkOptionsSheet() {
-    final k = context.kandly;
-    showModalBottomSheet<void>(
+  Future<void> _clearActivePageStrokes() async {
+    final nb = _notebook;
+    final page = _activePage;
+    if (nb == null || page == null || page.strokes.isEmpty) return;
+    final confirmed = await showDialog<bool>(
       context: context,
-      backgroundColor: k.surfaceRaised,
-      shape: const ContinuousRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: k.borderStrong,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Text('Pluma, tinta y grosor', style: Theme.of(ctx).textTheme.titleMedium),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final (m, label) in const [
-                      (CanvasToolMode.fountainPen, 'Estilográfica'),
-                      (CanvasToolMode.technicalPen, 'Técnico'),
-                      (CanvasToolMode.brush, 'Pincel'),
-                      (CanvasToolMode.highlighter, 'Resaltador'),
-                      (CanvasToolMode.eraserVector, 'Borrador trazo'),
-                      (CanvasToolMode.eraserPartial, 'Borrador parcial'),
-                      (CanvasToolMode.lassoFreehand, 'Lazo libre'),
-                      (CanvasToolMode.lassoRect, 'Lazo rect.'),
-                    ])
-                      ChoiceChip(
-                        label: Text(label),
-                        selected: _toolMode == m,
-                        onSelected: (_) {
-                          setState(() {
-                            _toolMode = m;
-                            if (m == CanvasToolMode.fountainPen ||
-                                m == CanvasToolMode.technicalPen ||
-                                m == CanvasToolMode.brush) {
-                              _lastPenTool = m;
-                            }
-                          });
-                          setSheet(() {});
-                        },
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Text('Grosor: ${_strokeWidth.toStringAsFixed(1)} pt'),
-                    Expanded(
-                      child: Slider(
-                        value: _strokeWidth.clamp(1.0, 14.0),
-                        min: 1.0,
-                        max: 14.0,
-                        onChanged: (v) {
-                          setState(() => _strokeWidth = v);
-                          setSheet(() {});
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 10,
-                  children: [
-                    for (final c in _favoriteColors)
-                      GestureDetector(
-                        onTap: () {
-                          setState(() => _inkColor = c);
-                          setSheet(() {});
-                        },
-                        child: Container(
-                          width: 30,
-                          height: 30,
-                          decoration: BoxDecoration(
-                            color: c,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: _inkColor.toARGB32() == c.toARGB32()
-                                  ? k.accent
-                                  : k.borderStrong,
-                              width:
-                                  _inkColor.toARGB32() == c.toARGB32() ? 3 : 1,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 10,
-                  children: [
-                    FilterChip(
-                      label: const Text('Resaltador en línea recta'),
-                      selected: _highlighterStraightLine,
-                      onSelected: (v) {
-                        setState(() => _highlighterStraightLine = v);
-                        setSheet(() {});
-                      },
-                    ),
-                    FilterChip(
-                      label: const Text('Borrar solo resaltador'),
-                      selected: _eraserHighlighterOnly,
-                      onSelected: (v) {
-                        setState(() => _eraserHighlighterOnly = v);
-                        setSheet(() {});
-                      },
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+      builder: (ctx) => AlertDialog(
+        title: const Text('Limpiar trazos de la página'),
+        content: Text(
+          'Se borrarán ${page.strokes.length} trazo(s) de la página ${page.pageIndex + 1}. Podrás deshacerlo.',
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: context.kandly.danger,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Limpiar'),
+          ),
+        ],
       ),
     );
+    if (confirmed != true || !mounted) return;
+    await _commitPageCommand(
+      page,
+      PageCommands.replaceStrokes(
+        notebookId: nb.id,
+        pageId: page.id,
+        removed: List<InkStroke>.from(page.strokes),
+        added: const [],
+        description: 'Limpiar página',
+      ),
+    );
+  }
+
+  void _openPenPopover() {
+    showPenToolPopover(
+      context: context,
+      anchorKey: _penBtnKey,
+      currentPenTool: _lastPenTool,
+      currentColor: _inkColor,
+      currentWidth: _strokeWidth,
+      currentOpacity: _inkOpacity,
+      onSelectPenTool: (m) {
+        setState(() {
+          _lastPenTool = m;
+          _toolMode = m;
+          _showStructuredDoc = false;
+        });
+      },
+      onSelectColor: (c) => setState(() => _inkColor = c),
+      onSelectWidth: (w) => setState(() => _strokeWidth = w),
+      onSelectOpacity: (op) => setState(() => _inkOpacity = op),
+      onPickEyedropper: () => _selectTool(CanvasToolMode.eyedropper),
+      onAddToFavorites: () {
+        ref.read(favoriteInkColorsProvider.notifier).addFavorite(_inkColor);
+      },
+    );
+  }
+
+  void _openHighlighterPopover() {
+    showHighlighterToolPopover(
+      context: context,
+      anchorKey: _highlighterBtnKey,
+      currentColor: _highlighterColor,
+      currentWidth: _highlighterWidth,
+      currentOpacity: _highlighterOpacity,
+      straightLine: _highlighterStraightLine,
+      onSelectColor: (c) => setState(() => _highlighterColor = c),
+      onSelectWidth: (w) => setState(() => _highlighterWidth = w),
+      onSelectOpacity: (op) => setState(() => _highlighterOpacity = op),
+      onToggleStraightLine: (v) =>
+          setState(() => _highlighterStraightLine = v),
+    );
+  }
+
+  void _openEraserPopover() {
+    showEraserToolPopover(
+      context: context,
+      anchorKey: _eraserBtnKey,
+      currentEraserMode: _lastEraserTool,
+      highlighterOnly: _eraserHighlighterOnly,
+      eraserRadius: _eraserRadius,
+      onSelectEraserMode: (m) {
+        setState(() {
+          _lastEraserTool = m;
+          _toolMode = m;
+          _showStructuredDoc = false;
+        });
+      },
+      onToggleHighlighterOnly: (v) =>
+          setState(() => _eraserHighlighterOnly = v),
+      onChangeRadius: (r) => setState(() => _eraserRadius = r),
+      onClearPage: _clearActivePageStrokes,
+    );
+  }
+
+  void _openLassoPopover() {
+    showLassoToolPopover(
+      context: context,
+      anchorKey: _lassoBtnKey,
+      currentLassoMode: _lastLassoTool,
+      hasClipboard:
+          _clipboardStrokes.isNotEmpty || _clipboardObjects.isNotEmpty,
+      onSelectLassoMode: (m) {
+        setState(() {
+          _lastLassoTool = m;
+          _toolMode = m;
+          _showStructuredDoc = false;
+        });
+      },
+      onPasteClipboard: _pasteClipboardOnActivePage,
+    );
+  }
+
+  /// Computes the viewport-relative position directly ABOVE the active Lasso selection
+  /// so the compact contextual toolbar floats right over what the user circled.
+  Offset? _computeLassoMenuAnchorOffset(BoxConstraints stackConstraints) {
+    final pageId = _selectionPageId;
+    final box = _selectionBbox;
+    if (pageId == null || box == null || box.isEmpty) return null;
+    final pageCtx = _keyForPage(pageId).currentContext;
+    final stackCtx = _canvasStackKey.currentContext;
+    if (pageCtx == null || stackCtx == null) return null;
+    final pageRender = pageCtx.findRenderObject() as RenderBox?;
+    final stackRender = stackCtx.findRenderObject() as RenderBox?;
+    if (pageRender == null ||
+        stackRender == null ||
+        !pageRender.hasSize ||
+        !stackRender.hasSize) {
+      return null;
+    }
+    final selTopCenterGlobal = pageRender.localToGlobal(
+      Offset(box.center.dx, box.top),
+    );
+    final selInStack = stackRender.globalToLocal(selTopCenterGlobal);
+    const estW = 460.0;
+    const estH = 52.0;
+    final left = (selInStack.dx - estW * 0.5).clamp(
+      12.0,
+      (stackConstraints.maxWidth - estW - 12.0).clamp(12.0, double.infinity),
+    );
+    final top = (selInStack.dy - estH - 14.0).clamp(
+      10.0,
+      (stackConstraints.maxHeight - 120.0).clamp(10.0, double.infinity),
+    );
+    return Offset(left, top);
   }
 
   String _formatMs(int ms) {
@@ -2120,6 +2284,12 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
           mode == CanvasToolMode.technicalPen ||
           mode == CanvasToolMode.brush) {
         _lastPenTool = mode;
+      } else if (mode == CanvasToolMode.eraserVector ||
+          mode == CanvasToolMode.eraserPartial) {
+        _lastEraserTool = mode;
+      } else if (mode == CanvasToolMode.lassoFreehand ||
+          mode == CanvasToolMode.lassoRect) {
+        _lastLassoTool = mode;
       }
       if (mode != CanvasToolMode.lassoFreehand &&
           mode != CanvasToolMode.lassoRect) {
@@ -2136,8 +2306,28 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
     final activePage = _activePage;
     final activeStack = activePage != null ? _stackForPage(activePage.id) : null;
     final autoShapeEnabled = ref.watch(autoShapeEnabledProvider);
+    final holdToSnapDuration = ref.watch(holdToSnapDurationProvider);
+    final stabilizerLevel = ref.watch(strokeStabilizerProvider);
+    final writingSoundEnabled = ref.watch(writingSoundEnabledProvider);
+    final favoriteColors = ref.watch(favoriteInkColorsProvider);
+    final editorialDocMode = ref.watch(editorialDocModeProvider);
     final pomoState = ref.watch(pomodoroProvider);
     final isPanMode = _toolMode == CanvasToolMode.pan;
+    final isPenActive =
+        !_showStructuredDoc &&
+        (_toolMode == CanvasToolMode.fountainPen ||
+            _toolMode == CanvasToolMode.technicalPen ||
+            _toolMode == CanvasToolMode.brush);
+    final isHighlighterActive =
+        !_showStructuredDoc && _toolMode == CanvasToolMode.highlighter;
+    final isEraserActive =
+        !_showStructuredDoc &&
+        (_toolMode == CanvasToolMode.eraserVector ||
+            _toolMode == CanvasToolMode.eraserPartial);
+    final isLassoActive =
+        !_showStructuredDoc &&
+        (_toolMode == CanvasToolMode.lassoFreehand ||
+            _toolMode == CanvasToolMode.lassoRect);
 
     return Scaffold(
       backgroundColor: k.surfaceSunken,
@@ -2223,83 +2413,76 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       _TopToolIcon(
+                                        key: _penBtnKey,
                                         icon: CupertinoIcons.pencil,
                                         tooltip: 'Pluma estilográfica (presión)',
-                                        selected:
-                                            !_showStructuredDoc &&
-                                            (_toolMode ==
-                                                    CanvasToolMode.fountainPen ||
-                                                _toolMode ==
-                                                    CanvasToolMode.technicalPen ||
-                                                _toolMode ==
-                                                    CanvasToolMode.brush),
+                                        selected: isPenActive,
                                         accentDot: _inkColor,
                                         onTap: () {
-                                          if (_toolMode == _lastPenTool &&
-                                              !_showStructuredDoc) {
-                                            _showInkOptionsSheet();
+                                          if (isPenActive) {
+                                            _openPenPopover();
                                           } else {
-                                            setState(() => _showStructuredDoc = false);
+                                            setState(
+                                              () => _showStructuredDoc = false,
+                                            );
                                             _selectTool(_lastPenTool);
                                           }
                                         },
-                                        onLongPress: _showInkOptionsSheet,
+                                        onLongPress: _openPenPopover,
                                       ),
                                       _TopToolIcon(
-                                        icon: CupertinoIcons.paintbrush,
+                                        key: _highlighterBtnKey,
+                                        icon: CupertinoIcons.scribble,
                                         tooltip: 'Resaltador',
-                                        selected:
-                                            !_showStructuredDoc &&
-                                            _toolMode ==
-                                                CanvasToolMode.highlighter,
+                                        selected: isHighlighterActive,
+                                        accentDot: _highlighterColor,
                                         onTap: () {
-                                          setState(() => _showStructuredDoc = false);
-                                          _selectTool(CanvasToolMode.highlighter);
-                                        },
-                                        onLongPress: _showInkOptionsSheet,
-                                      ),
-                                      _TopToolIcon(
-                                        icon: CupertinoIcons.clear,
-                                        tooltip: 'Borrador (toca otra vez para parcial)',
-                                        selected:
-                                            !_showStructuredDoc &&
-                                            (_toolMode ==
-                                                    CanvasToolMode.eraserVector ||
-                                                _toolMode ==
-                                                    CanvasToolMode.eraserPartial),
-                                        onTap: () {
-                                          setState(() => _showStructuredDoc = false);
-                                          if (_toolMode ==
-                                              CanvasToolMode.eraserVector) {
-                                            _selectTool(
-                                              CanvasToolMode.eraserPartial,
-                                            );
+                                          if (isHighlighterActive) {
+                                            _openHighlighterPopover();
                                           } else {
+                                            setState(
+                                              () => _showStructuredDoc = false,
+                                            );
                                             _selectTool(
-                                              CanvasToolMode.eraserVector,
+                                              CanvasToolMode.highlighter,
                                             );
                                           }
                                         },
-                                        onLongPress: _showInkOptionsSheet,
+                                        onLongPress: _openHighlighterPopover,
                                       ),
                                       _TopToolIcon(
-                                        icon: CupertinoIcons.lasso,
-                                        tooltip: 'Lazo / Lazo Cognitivo',
-                                        selected:
-                                            !_showStructuredDoc &&
-                                            (_toolMode ==
-                                                    CanvasToolMode.lassoFreehand ||
-                                                _toolMode ==
-                                                    CanvasToolMode.lassoRect),
+                                        key: _eraserBtnKey,
+                                        icon: CupertinoIcons.clear,
+                                        tooltip: 'Borrador',
+                                        selected: isEraserActive,
                                         onTap: () {
-                                          setState(() => _showStructuredDoc = false);
-                                          _selectTool(
-                                            CanvasToolMode.lassoFreehand,
-                                          );
+                                          if (isEraserActive) {
+                                            _openEraserPopover();
+                                          } else {
+                                            setState(
+                                              () => _showStructuredDoc = false,
+                                            );
+                                            _selectTool(_lastEraserTool);
+                                          }
                                         },
-                                        onLongPress: () => _selectTool(
-                                          CanvasToolMode.lassoRect,
-                                        ),
+                                        onLongPress: _openEraserPopover,
+                                      ),
+                                      _TopToolIcon(
+                                        key: _lassoBtnKey,
+                                        icon: CupertinoIcons.lasso,
+                                        tooltip: 'Lazo',
+                                        selected: isLassoActive,
+                                        onTap: () {
+                                          if (isLassoActive) {
+                                            _openLassoPopover();
+                                          } else {
+                                            setState(
+                                              () => _showStructuredDoc = false,
+                                            );
+                                            _selectTool(_lastLassoTool);
+                                          }
+                                        },
+                                        onLongPress: _openLassoPopover,
                                       ),
                                       _TopToolIcon(
                                         icon: CupertinoIcons.textformat,
@@ -2348,7 +2531,7 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                       ),
                                       // Quick ink color dots right in top bar
                                       const SizedBox(width: 6),
-                                      for (final c in _favoriteColors.take(4))
+                                      for (final c in favoriteColors.take(4))
                                         Padding(
                                           padding: const EdgeInsets.symmetric(
                                             horizontal: 2.5,
@@ -2356,7 +2539,13 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                           child: GestureDetector(
                                             onTap: () {
                                               HapticFeedback.selectionClick();
-                                              setState(() => _inkColor = c);
+                                              setState(() {
+                                                if (isHighlighterActive) {
+                                                  _highlighterColor = c;
+                                                } else {
+                                                  _inkColor = c;
+                                                }
+                                              });
                                             },
                                             child: Container(
                                               width: 18,
@@ -2366,12 +2555,18 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                                 shape: BoxShape.circle,
                                                 border: Border.all(
                                                   color:
-                                                      _inkColor.toARGB32() ==
+                                                      (isHighlighterActive
+                                                                      ? _highlighterColor
+                                                                      : _inkColor)
+                                                                  .toARGB32() ==
                                                               c.toARGB32()
                                                           ? k.accent
                                                           : k.borderStrong,
                                                   width:
-                                                      _inkColor.toARGB32() ==
+                                                      (isHighlighterActive
+                                                                      ? _highlighterColor
+                                                                      : _inkColor)
+                                                                  .toARGB32() ==
                                                               c.toARGB32()
                                                           ? 2.4
                                                           : 1.0,
@@ -2380,16 +2575,6 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                             ),
                                           ),
                                         ),
-                                      IconButton(
-                                        tooltip: 'Más opciones de pluma y grosor',
-                                        onPressed: _showInkOptionsSheet,
-                                        icon: Icon(
-                                          CupertinoIcons.slider_horizontal_3,
-                                          size: 16,
-                                          color: k.inkSecondary,
-                                        ),
-                                        visualDensity: VisualDensity.compact,
-                                      ),
                                     ],
                                   ),
                                 ),
@@ -2662,29 +2847,81 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                           ),
                                         ),
                                         _LeftRailButton(
+                                          key: _pomodoroBtnKey,
                                           icon: CupertinoIcons.timer,
                                           tooltip: 'Pomodoro de enfoque',
                                           active: pomoState.isRunning,
-                                          onTap: () => showPomodoroSheet(context),
+                                          onTap: () => showPomodoroPopover(
+                                            context,
+                                            anchorKey: _pomodoroBtnKey,
+                                          ),
                                         ),
                                         _LeftRailButton(
+                                          key: _docBtnKey,
                                           icon: CupertinoIcons.sparkles,
                                           tooltip:
-                                              'Convertir manuscrito a Documento Editorial',
+                                              'Documento Editorial (opciones)',
                                           active: _showStructuredDoc,
                                           onTap: () =>
-                                              _convertToStructuredDocument(
-                                                fullNotebook: false,
+                                              showDocumentConvertPopover(
+                                                context: context,
+                                                anchorKey: _docBtnKey,
+                                                initialMode: editorialDocMode,
+                                                pageCount: nb.pages.length,
+                                                hasExistingDoc:
+                                                    _currentStructuredDocMarkdown
+                                                        .trim()
+                                                        .isNotEmpty,
+                                                onModeChanged: (m) => ref
+                                                    .read(
+                                                      editorialDocModeProvider
+                                                          .notifier,
+                                                    )
+                                                    .setMode(m),
+                                                onConvertActivePage: (m) =>
+                                                    _convertToStructuredDocument(
+                                                      fullNotebook: false,
+                                                      modeOverride: m,
+                                                    ),
+                                                onConvertFullNotebook: (m) =>
+                                                    _convertToStructuredDocument(
+                                                      fullNotebook: true,
+                                                      modeOverride: m,
+                                                    ),
+                                                onViewDocumentOnly: () =>
+                                                    setState(
+                                                      () =>
+                                                          _showStructuredDoc =
+                                                              true,
+                                                    ),
                                               ),
                                         ),
                                         _LeftRailButton(
+                                          key: _flashcardsBtnKey,
                                           icon: CupertinoIcons.bolt_fill,
-                                          tooltip:
-                                              'Generar flashcards ahora de este cuaderno',
+                                          tooltip: 'Flashcards (opciones)',
                                           active: false,
                                           onTap: _cognitiveBusy
                                               ? () {}
-                                              : _generateFlashcardsNowForNotebook,
+                                              : () =>
+                                                    showFlashcardsEditorPopover(
+                                                      context: context,
+                                                      anchorKey:
+                                                          _flashcardsBtnKey,
+                                                      activePageNumber:
+                                                          _activePageIndex + 1,
+                                                      totalPages:
+                                                          nb.pages.length,
+                                                      onGenerate: ({
+                                                        required currentPageOnly,
+                                                        required maxCards,
+                                                      }) =>
+                                                          _generateFlashcardsNowForNotebook(
+                                                            currentPageOnly:
+                                                                currentPageOnly,
+                                                            maxCards: maxCards,
+                                                          ),
+                                                    ),
                                         ),
                                         if (_clipboardStrokes.isNotEmpty ||
                                             _clipboardObjects.isNotEmpty)
@@ -2721,27 +2958,39 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
 
                         // FULL-BLEED CANVAS OR STRUCTURED EDITORIAL DOCUMENT
                         Expanded(
-                          child: Stack(
-                            children: [
-                              if (_showStructuredDoc)
-                                Positioned.fill(
-                                  child: StructuredDocumentView(
-                                    notebook: nb,
-                                    markdown: _currentStructuredDocMarkdown,
-                                    busy: _docBusy,
-                                    onConvertActivePage: () =>
-                                        _convertToStructuredDocument(
-                                          fullNotebook: false,
-                                        ),
-                                    onConvertFullNotebook: () =>
-                                        _convertToStructuredDocument(
-                                          fullNotebook: true,
-                                        ),
-                                    onSaveEditedMarkdown:
-                                        _saveEditedStructuredDoc,
-                                  ),
-                                )
-                              else
+                          child: LayoutBuilder(
+                            builder: (context, stackConstraints) {
+                              final lassoAnchor = _computeLassoMenuAnchorOffset(
+                                stackConstraints,
+                              );
+                              return Stack(
+                                key: _canvasStackKey,
+                                children: [
+                                  if (_showStructuredDoc)
+                                    Positioned.fill(
+                                      child: StructuredDocumentView(
+                                        notebook: nb,
+                                        markdown: _currentStructuredDocMarkdown,
+                                        busy: _docBusy,
+                                        mode: editorialDocMode,
+                                        onModeChanged: (m) => ref
+                                            .read(
+                                              editorialDocModeProvider.notifier,
+                                            )
+                                            .setMode(m),
+                                        onConvertActivePage: () =>
+                                            _convertToStructuredDocument(
+                                              fullNotebook: false,
+                                            ),
+                                        onConvertFullNotebook: () =>
+                                            _convertToStructuredDocument(
+                                              fullNotebook: true,
+                                            ),
+                                        onSaveEditedMarkdown:
+                                            _saveEditedStructuredDoc,
+                                      ),
+                                    )
+                                  else
                                 Positioned.fill(
                                   child: ScrollConfiguration(
                                     behavior: const _NoStylusScrollBehavior(),
@@ -2830,11 +3079,28 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                               key: _keyForPage(page.id),
                                               page: page,
                                               toolMode: _toolMode,
-                                              inkColor: _inkColor,
-                                              strokeWidth: _strokeWidth,
+                                              inkColor: isHighlighterActive
+                                                  ? _highlighterColor
+                                                  : _inkColor,
+                                              strokeWidth: isHighlighterActive
+                                                  ? _highlighterWidth
+                                                  : _strokeWidth,
+                                              inkOpacity: isHighlighterActive
+                                                  ? _highlighterOpacity
+                                                  : _inkOpacity,
+                                              eraserRadius: _eraserRadius,
                                               stylusOnly: _stylusOnly,
                                               autoShapeEnabled:
-                                                  autoShapeEnabled,
+                                                  autoShapeEnabled &&
+                                                  holdToSnapDuration.isEnabled,
+                                              holdToSnapMs:
+                                                  holdToSnapDuration
+                                                      .milliseconds,
+                                              stabilizerAlpha:
+                                                  stabilizerLevel
+                                                      .smoothingAlpha,
+                                              writingSoundEnabled:
+                                                  writingSoundEnabled,
                                               highlighterStraightLine:
                                                   _highlighterStraightLine,
                                               eraserHighlighterOnly:
@@ -3050,47 +3316,89 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                 ),
 
                               // Discreet floating Pomodoro mini-countdown pill (top-right)
-                              const Positioned(
+                              Positioned(
                                 top: 12,
                                 right: 16,
-                                child: PomodoroFloatingPill(),
+                                child: PomodoroFloatingPill(
+                                  onTapOpen: () => showPomodoroPopover(
+                                    context,
+                                    anchorKey: _pomodoroBtnKey,
+                                  ),
+                                ),
                               ),
 
-                              // COGNITIVE LASSO FLOATING MENU (top-center when selection active, keeping bottom clear!)
+                              // COMPACT LASSO CONTEXTUAL FLOATING MENU (anchored right above the selection!)
                               if (!_showStructuredDoc &&
                                   _selectionBbox != null &&
                                   !_selectionBbox!.isEmpty)
                                 Positioned(
-                                  left: 16,
-                                  right: 16,
-                                  top: 12,
-                                  child: Center(
-                                    child: CognitiveLassoMenu(
-                                      busy: _cognitiveBusy,
-                                      onConvertToLatex:
-                                          _cognitiveConvertToLatex,
-                                      onEmbedGraphic: _cognitiveEmbedGraphic,
-                                      onAuditProof: _cognitiveAuditProof,
-                                      onDistillCard: _cognitiveDistillCard,
-                                      onDuplicate: _duplicateSelected,
-                                      onCopy: _copySelectedToClipboard,
-                                      onScaleUp: () =>
-                                          _transformSelectedStrokes(
-                                            scale: 1.15,
+                                  left: lassoAnchor?.dx ?? 16,
+                                  right: lassoAnchor == null ? 16 : null,
+                                  top: lassoAnchor?.dy ?? 12,
+                                  child: lassoAnchor == null
+                                      ? Center(
+                                          child: CognitiveLassoMenu(
+                                            busy: _cognitiveBusy,
+                                            onConvertToLatex:
+                                                _cognitiveConvertToLatex,
+                                            onEmbedGraphic:
+                                                _cognitiveEmbedGraphic,
+                                            onAuditProof: _cognitiveAuditProof,
+                                            onDistillCard:
+                                                _cognitiveDistillCard,
+                                            onRecognizeLocalText:
+                                                _recognizeSelectionLocalVision,
+                                            onCut: _cutSelectedToClipboard,
+                                            onDuplicate: _duplicateSelected,
+                                            onCopy: _copySelectedToClipboard,
+                                            onScaleUp: () =>
+                                                _transformSelectedStrokes(
+                                                  scale: 1.15,
+                                                ),
+                                            onRotateRight: () =>
+                                                _transformSelectedStrokes(
+                                                  rotation: 0.261799,
+                                                ),
+                                            onWidthDelta:
+                                                _changeSelectedStrokeWidth,
+                                            onRecolor: _recolorSelected,
+                                            onGroup: _groupSelected,
+                                            onDelete: _deleteSelected,
+                                            onClearSelection: _clearSelection,
                                           ),
-                                      onRotateRight: () =>
-                                          _transformSelectedStrokes(
-                                            rotation: 0.261799,
-                                          ),
-                                      onWidthDelta: _changeSelectedStrokeWidth,
-                                      onRecolor: _recolorSelected,
-                                      onGroup: _groupSelected,
-                                      onDelete: _deleteSelected,
-                                      onClearSelection: _clearSelection,
-                                    ),
-                                  ),
+                                        )
+                                      : CognitiveLassoMenu(
+                                          busy: _cognitiveBusy,
+                                          onConvertToLatex:
+                                              _cognitiveConvertToLatex,
+                                          onEmbedGraphic:
+                                              _cognitiveEmbedGraphic,
+                                          onAuditProof: _cognitiveAuditProof,
+                                          onDistillCard: _cognitiveDistillCard,
+                                          onRecognizeLocalText:
+                                              _recognizeSelectionLocalVision,
+                                          onCut: _cutSelectedToClipboard,
+                                          onDuplicate: _duplicateSelected,
+                                          onCopy: _copySelectedToClipboard,
+                                          onScaleUp: () =>
+                                              _transformSelectedStrokes(
+                                                scale: 1.15,
+                                              ),
+                                          onRotateRight: () =>
+                                              _transformSelectedStrokes(
+                                                rotation: 0.261799,
+                                              ),
+                                          onWidthDelta:
+                                              _changeSelectedStrokeWidth,
+                                          onRecolor: _recolorSelected,
+                                          onGroup: _groupSelected,
+                                          onDelete: _deleteSelected,
+                                          onClearSelection: _clearSelection,
+                                        ),
                                 ),
                             ],
+                          );
+                            },
                           ),
                         ),
                       ],
@@ -3105,6 +3413,7 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
 
 class _TopToolIcon extends StatelessWidget {
   const _TopToolIcon({
+    super.key,
     required this.icon,
     required this.tooltip,
     required this.selected,
@@ -3177,6 +3486,7 @@ class _TopToolIcon extends StatelessWidget {
 
 class _LeftRailButton extends StatelessWidget {
   const _LeftRailButton({
+    super.key,
     required this.icon,
     required this.tooltip,
     required this.active,

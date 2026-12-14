@@ -538,7 +538,7 @@ void main() {
       expect(find.text('Editar'), findsOneWidget);
       expect(find.text('Nota rápida'), findsOneWidget);
       expect(find.text('Nueva carpeta'), findsOneWidget);
-      expect(find.text('Generar flashcards ahora'), findsOneWidget);
+      expect(find.text('Flashcards'), findsOneWidget);
 
       // Tap '+' quick button to open NewNotebookModal with Papel | Plantillas | Portada
       await tester.tap(find.byTooltip('Nuevo cuaderno'));

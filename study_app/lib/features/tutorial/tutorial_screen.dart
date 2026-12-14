@@ -38,7 +38,7 @@ const _guideSteps = <_GuideStep>[
   ),
   _GuideStep(
     icon: CupertinoIcons.lasso,
-    title: '2. Lazo Libre real y Lazo Cognitivo',
+    title: '2. Lazo Libre rápido y acciones IA',
     subtitle:
         'Conserva exactamente la silueta libre que dibujes, sin encerrar en rectángulos.',
     bullets: [

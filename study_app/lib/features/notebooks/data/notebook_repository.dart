@@ -5,9 +5,11 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import '../../../core/ai/direct_gemini_client.dart';
+import '../../../core/platform/apple_vision_ocr.dart';
 import '../../../core/platform/file_picker_helper.dart';
 import '../../../core/storage/app_database.dart';
 import '../../../core/storage/graphic_cache_store.dart';
+import '../../../core/sync/smart_sync_engine.dart';
 import '../../session/data/local_mirror_repository.dart';
 import '../../session/domain/study_models.dart';
 import '../domain/notebook_models.dart';
@@ -86,17 +88,20 @@ class NotebookRepository {
     required BackendConfig Function() readConfig,
     GraphicCacheStore? cacheStore,
     DirectGeminiClient? directGeminiClient,
+    AppleVisionOcrService? visionOcrService,
   }) : _db = db,
        _client = client,
        _readConfig = readConfig,
        _cacheStore = cacheStore ?? GraphicCacheStore.create(),
-       _directGemini = directGeminiClient ?? DirectGeminiClient(client: client);
+       _directGemini = directGeminiClient ?? DirectGeminiClient(client: client),
+       _visionOcr = visionOcrService ?? AppleVisionOcrService();
 
   final AppDatabase _db;
   final http.Client _client;
   final BackendConfig Function() _readConfig;
   final GraphicCacheStore _cacheStore;
   final DirectGeminiClient _directGemini;
+  final AppleVisionOcrService _visionOcr;
 
   static String pdfBackgroundCacheKey(
     String notebookId, {
@@ -1335,14 +1340,31 @@ class NotebookRepository {
     for (final entry in byNotebook.entries) {
       final nbId = entry.key;
       final items = entry.value;
-      final opsPayload = items
+      final domainOps = [
+        for (final i in items)
+          NotebookOp(
+            clientOpId: i.clientOpId,
+            notebookId: nbId,
+            pageId: i.pageId,
+            opType: i.opType,
+            payload: (jsonDecode(i.payloadJson) as Map<String, dynamic>),
+            createdAt: i.createdAt.toUtc().toIso8601String(),
+          ),
+      ];
+      final compacted = compactPendingNotebookOps(domainOps);
+      if (compacted.isEmpty) {
+        await _db.clearPendingNotebookOps(items.map((e) => e.id).toList());
+        flushed += items.length;
+        continue;
+      }
+      final opsPayload = compacted
           .map(
-            (i) => {
-              'client_op_id': i.clientOpId,
-              if (i.pageId != null) 'page_id': i.pageId,
-              'op_type': i.opType,
-              'payload': jsonDecode(i.payloadJson),
-              'created_at': i.createdAt.toUtc().toIso8601String(),
+            (op) => {
+              'client_op_id': op.clientOpId,
+              if (op.pageId != null) 'page_id': op.pageId,
+              'op_type': op.opType,
+              'payload': op.payload,
+              if (op.createdAt != null) 'created_at': op.createdAt,
             },
           )
           .toList();
@@ -1390,14 +1412,14 @@ class NotebookRepository {
           if (localDoc != null) {
             await _ensureNotebookExistsInSupabase(cfg, localDoc);
           }
-          final rows = items
+          final rows = compacted
               .map(
-                (i) => {
-                  'client_op_id': i.clientOpId,
+                (op) => {
+                  'client_op_id': op.clientOpId,
                   'notebook_id': nbId,
-                  if (i.pageId != null) 'page_id': i.pageId,
-                  'op_type': i.opType,
-                  'payload': jsonDecode(i.payloadJson),
+                  if (op.pageId != null) 'page_id': op.pageId,
+                  'op_type': op.opType,
+                  'payload': op.payload,
                 },
               )
               .toList();
@@ -2062,12 +2084,37 @@ class NotebookRepository {
     );
   }
 
+  // ---------------- On-Device Apple Vision OCR Indexing ----------------
+
+  /// Runs Apple Vision handwriting recognition on-device and updates local `ocrMarkdown`
+  /// so handwritten notes become searchable offline with zero API calls.
+  Future<String?> indexPageLocallyWithVision({
+    required StudioNotebook notebook,
+    required NotebookPage page,
+    required Uint8List pagePngBytes,
+  }) async {
+    final res = await _visionOcr.recognizePngBytes(
+      pagePngBytes,
+      languages: notebook.language == 'en'
+          ? const ['en-US', 'es-ES']
+          : const ['es-ES', 'en-US'],
+    );
+    if (res == null || !res.isNotEmpty) return null;
+    if (res.text == page.ocrMarkdown.trim()) return res.text;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    await _db.upsertLocalNotebookPage(
+      page.copyWith(ocrMarkdown: res.text, updatedAt: nowIso),
+    );
+    return res.text;
+  }
+
   // ---------------- Structured Editorial Document & On-Demand Flashcards ----------------
 
   Future<GenerateStructuredDocResult> generateStructuredDocument({
     required StudioNotebook notebook,
     String? pageId,
     List<Uint8List> pagePngs = const [],
+    EditorialDocumentMode mode = EditorialDocumentMode.faithfulClean,
     String themeMode = 'paper',
   }) async {
     final transport = await detectTransport();
@@ -2087,6 +2134,7 @@ class NotebookRepository {
                 'page_images_base64': pagePngs.map(base64Encode).toList(),
                 'theme_mode': themeMode,
                 'language': notebook.language,
+                'mode': mode.wire,
               }),
             )
             .timeout(const Duration(seconds: 60));
@@ -2117,6 +2165,7 @@ class NotebookRepository {
         notebook: notebook,
         pageId: pageId,
         pagePngs: pagePngs,
+        mode: mode,
         language: notebook.language,
       );
       await _persistStructuredDocLocally(
@@ -2127,10 +2176,42 @@ class NotebookRepository {
       return res;
     }
 
-    // 3. Offline deterministic editorial structurer (never crashes!)
+    // 3. On-device Apple Vision OCR fallback (zero API calls, 100% offline!)
+    if (pagePngs.isNotEmpty) {
+      final visionChunks = <String>[];
+      final langs = notebook.language == 'en'
+          ? const ['en-US', 'es-ES']
+          : const ['es-ES', 'en-US'];
+      for (var i = 0; i < pagePngs.length; i++) {
+        final vRes = await _visionOcr.recognizePngBytes(
+          pagePngs[i],
+          languages: langs,
+        );
+        if (vRes != null && vRes.isNotEmpty) {
+          if (pagePngs.length > 1) {
+            visionChunks.add('## Página ${i + 1}\n\n${vRes.text}');
+          } else {
+            visionChunks.add(vRes.text);
+          }
+        }
+      }
+      if (visionChunks.isNotEmpty) {
+        final md = '# ${notebook.title}\n\n${visionChunks.join('\n\n---\n\n')}';
+        await _persistStructuredDocLocally(notebook, pageId: pageId, markdown: md);
+        return GenerateStructuredDocResult(
+          markdown: md,
+          latexDocument: NotebookExporter.toLatex(notebook, overrideMarkdown: md),
+          updatedAt: DateTime.now().toUtc().toIso8601String(),
+          source: 'apple_vision_local',
+        );
+      }
+    }
+
+    // 4. Deterministic offline fallback
     final targetNb = pageId == null
         ? notebook
         : notebook.copyWith(
+            structuredDocMarkdown: '',
             pages: notebook.pages.where((p) => p.id == pageId).toList(),
           );
     var md = NotebookExporter.toMarkdown(targetNb);
@@ -2141,8 +2222,8 @@ class NotebookRepository {
       );
       md = '# ${notebook.title}\n\n'
           '> **Nota editorial:** Se detectaron $strokesCount trazos manuscritos. '
-          'Agrega tu clave gratuita de Gemini en **Ajustes → IA Directa** o conecta tu Mac '
-          'para transcribir manuscrito completo a LaTeX y diagramas vectoriales.\n\n$md';
+          'En iPad/Mac con Apple Vision el reconocimiento de texto funciona 100% local, '
+          'o añade una clave de Gemini en **Ajustes** para ecuaciones LaTeX y diagramas SVG.\n\n$md';
     }
     await _persistStructuredDocLocally(notebook, pageId: pageId, markdown: md);
     return GenerateStructuredDocResult(
@@ -2185,6 +2266,7 @@ class NotebookRepository {
   Future<GenerateFlashcardsResult> generateFlashcardsNow({
     List<String> folderIds = const [],
     List<String> notebookIds = const [],
+    String? pageId,
     int maxCardsPerNotebook = 4,
     String themeMode = 'paper',
   }) async {
@@ -2259,7 +2341,13 @@ class NotebookRepository {
     final nowIso = DateTime.now().toUtc().toIso8601String();
 
     for (final summary in targets) {
-      final full = await _db.loadLocalNotebookDocument(summary.id) ?? summary;
+      final loaded = await _db.loadLocalNotebookDocument(summary.id) ?? summary;
+      final full = (pageId != null && pageId.isNotEmpty)
+          ? loaded.copyWith(
+              structuredDocMarkdown: '',
+              pages: loaded.pages.where((p) => p.id == pageId).toList(),
+            )
+          : loaded;
       final corpus = NotebookExporter.toMarkdown(full);
       List<StudyCard> cards = const [];
       if (cfg.hasGeminiByok) {

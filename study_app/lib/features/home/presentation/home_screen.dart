@@ -10,7 +10,6 @@ import '../../../core/theme/kandly_theme.dart';
 import '../../../core/utils/discipline_labels.dart';
 import '../../../core/widgets/kandly_adaptive_scaffold.dart';
 import '../../../core/widgets/kandly_surface_card.dart';
-import '../../pomodoro/pomodoro_widgets.dart';
 import '../../tutorial/tutorial_screen.dart';
 import '../../tutorial/welcome_notebook_seeder.dart';
 import 'home_hero_cta_card.dart';
@@ -176,11 +175,6 @@ class HomeScreen extends ConsumerWidget {
                               backlogCount: metrics.backlogCount,
                             ),
                             2,
-                          ),
-                          const SizedBox(height: 20),
-                          animateBlock(
-                            const PomodoroHomeCard(),
-                            3,
                           ),
                           if (!onboardingDone) ...[
                             const SizedBox(height: 18),

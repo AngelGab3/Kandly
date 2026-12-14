@@ -268,6 +268,7 @@ def build_notebooks_router(
                         page_id=body.page_id,
                         page_images_base64=body.page_images_base64,
                         language=body.language,
+                        mode=body.mode,
                         router=router_llm,
                         vault=vault,
                     )

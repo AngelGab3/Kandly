@@ -1,149 +1,19 @@
+import 'dart:math' as math;
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/kandly_theme.dart';
-import '../../core/widgets/kandly_surface_card.dart';
+import '../../core/widgets/kandly_anchored_popover.dart';
 import 'pomodoro_controller.dart';
 
-/// Compact editorial Pomodoro focus card displayed on the Hoy dashboard.
-class PomodoroHomeCard extends ConsumerWidget {
-  const PomodoroHomeCard({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final pomo = ref.watch(pomodoroProvider);
-    final notifier = ref.read(pomodoroProvider.notifier);
-    final k = context.kandly;
-    final textTheme = Theme.of(context).textTheme;
-    final isBreak = pomo.phase == PomodoroPhase.breakTime;
-    final phaseColor = isBreak ? k.success : k.accentCta;
-
-    return KandlySurfaceCard(
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: isBreak ? k.successSoft : k.accentSoft,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  CupertinoIcons.timer,
-                  size: 19,
-                  color: isBreak ? k.success : k.accentInk,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isBreak ? 'Pomodoro · Descanso' : 'Pomodoro de Enfoque',
-                      style: textTheme.titleMedium,
-                    ),
-                    Text(
-                      '${pomo.completedCycles} ciclo(s) · ${pomo.todayFocusMinutes} min hoy',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: k.inkSecondary,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Text(
-                pomo.formattedRemaining,
-                style: textTheme.headlineMedium?.copyWith(
-                  color: phaseColor,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: LinearProgressIndicator(
-              value: pomo.progress,
-              minHeight: 5,
-              backgroundColor: k.surfaceSunken,
-              color: phaseColor,
-            ),
-          ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            alignment: WrapAlignment.spaceBetween,
-            children: [
-              Wrap(
-                spacing: 6,
-                children: [
-                  for (final preset in const [
-                    PomodoroPreset.classic25,
-                    PomodoroPreset.deep50,
-                    PomodoroPreset.focus45,
-                  ])
-                    ChoiceChip(
-                      label: Text(preset.label),
-                      selected: pomo.preset == preset,
-                      onSelected: (_) => notifier.selectPreset(preset),
-                    ),
-                ],
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: 'Personalizar Pomodoro',
-                    onPressed: () => showPomodoroSheet(context),
-                    icon: Icon(
-                      CupertinoIcons.slider_horizontal_3,
-                      size: 18,
-                      color: k.inkSecondary,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Reiniciar',
-                    onPressed: notifier.reset,
-                    icon: Icon(
-                      CupertinoIcons.arrow_counterclockwise,
-                      size: 18,
-                      color: k.inkSecondary,
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  FilledButton.icon(
-                    onPressed: notifier.toggleStartPause,
-                    icon: Icon(
-                      pomo.isRunning
-                          ? CupertinoIcons.pause_fill
-                          : CupertinoIcons.play_fill,
-                      size: 15,
-                    ),
-                    label: Text(pomo.isRunning ? 'Pausar' : 'Iniciar'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Discreet floating mini-countdown pill shown in the notebook editor while Pomodoro is active.
+/// Discreet floating mini-countdown pill shown in the notebook editor while timer is active.
 class PomodoroFloatingPill extends ConsumerWidget {
-  const PomodoroFloatingPill({super.key});
+  const PomodoroFloatingPill({super.key, this.onTapOpen});
+
+  final VoidCallback? onTapOpen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -154,15 +24,24 @@ class PomodoroFloatingPill extends ConsumerWidget {
     final notifier = ref.read(pomodoroProvider.notifier);
     final k = context.kandly;
     final textTheme = Theme.of(context).textTheme;
-    final isBreak = pomo.phase == PomodoroPhase.breakTime;
+    final isBreak =
+        pomo.mode == FocusTimerMode.pomodoro &&
+        pomo.phase == PomodoroPhase.breakTime;
     final fg = isBreak ? k.success : k.accentInk;
     final bg = isBreak ? k.successSoft : k.accentSoft;
+
+    final modeIcon = switch (pomo.mode) {
+      FocusTimerMode.timer => CupertinoIcons.hourglass,
+      FocusTimerMode.stopwatch => CupertinoIcons.stopwatch,
+      FocusTimerMode.pomodoro =>
+        isBreak ? CupertinoIcons.leaf_arrow_circlepath : CupertinoIcons.timer,
+    };
 
     return Material(
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(999),
-        onTap: () => showPomodoroSheet(context),
+        onTap: onTapOpen ?? () => showPomodoroPopover(context),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
@@ -174,11 +53,7 @@ class PomodoroFloatingPill extends ConsumerWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                isBreak ? CupertinoIcons.leaf_arrow_circlepath : CupertinoIcons.timer,
-                size: 14,
-                color: fg,
-              ),
+              Icon(modeIcon, size: 14, color: fg),
               const SizedBox(width: 6),
               Text(
                 pomo.formattedRemaining,
@@ -219,36 +94,56 @@ class PomodoroFloatingPill extends ConsumerWidget {
   }
 }
 
-/// Full interactive Pomodoro modal sheet accessible from both Editor left rail and Hoy.
-Future<void> showPomodoroSheet(BuildContext context) {
-  return showModalBottomSheet<void>(
+/// CollaNote-inspired anchored Focus Timer / Pomodoro / Stopwatch popover
+/// anchored to the right of the left tool rail with a left-pointing directional arrow.
+Future<void> showPomodoroPopover(
+  BuildContext context, {
+  GlobalKey? anchorKey,
+}) {
+  return showKandlyAnchoredPopover<void>(
     context: context,
-    backgroundColor: context.kandly.surfaceRaised,
-    isScrollControlled: true,
-    shape: const ContinuousRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
-    ),
-    builder: (_) => const _PomodoroSheetBody(),
+    anchorKey: anchorKey,
+    direction: PopoverDirection.right,
+    maxWidth: 296,
+    maxHeight: 430,
+    builder: (_) => const _PomodoroPopoverBody(),
   );
 }
 
-class _PomodoroSheetBody extends ConsumerStatefulWidget {
-  const _PomodoroSheetBody();
+/// Backwards-compatible alias that opens the CollaNote-style anchored popover.
+Future<void> showPomodoroSheet(
+  BuildContext context, {
+  GlobalKey? anchorKey,
+}) => showPomodoroPopover(context, anchorKey: anchorKey);
+
+class _PomodoroPopoverBody extends ConsumerStatefulWidget {
+  const _PomodoroPopoverBody();
 
   @override
-  ConsumerState<_PomodoroSheetBody> createState() => _PomodoroSheetBodyState();
+  ConsumerState<_PomodoroPopoverBody> createState() =>
+      _PomodoroPopoverBodyState();
 }
 
-class _PomodoroSheetBodyState extends ConsumerState<_PomodoroSheetBody> {
-  late double _customWork;
-  late double _customBreak;
+class _PomodoroPopoverBodyState extends ConsumerState<_PomodoroPopoverBody> {
+  late FixedExtentScrollController _hourCtrl;
+  late FixedExtentScrollController _minCtrl;
+  late FixedExtentScrollController _secCtrl;
 
   @override
   void initState() {
     super.initState();
     final s = ref.read(pomodoroProvider);
-    _customWork = s.workMinutes.toDouble().clamp(5.0, 90.0);
-    _customBreak = s.breakMinutes.toDouble().clamp(1.0, 30.0);
+    _hourCtrl = FixedExtentScrollController(initialItem: s.timerHours);
+    _minCtrl = FixedExtentScrollController(initialItem: s.timerMinutes);
+    _secCtrl = FixedExtentScrollController(initialItem: s.timerSeconds);
+  }
+
+  @override
+  void dispose() {
+    _hourCtrl.dispose();
+    _minCtrl.dispose();
+    _secCtrl.dispose();
+    super.dispose();
   }
 
   @override
@@ -257,164 +152,441 @@ class _PomodoroSheetBodyState extends ConsumerState<_PomodoroSheetBody> {
     final notifier = ref.read(pomodoroProvider.notifier);
     final k = context.kandly;
     final textTheme = Theme.of(context).textTheme;
-    final isBreak = pomo.phase == PomodoroPhase.breakTime;
-    final accent = isBreak ? k.success : k.accentCta;
+    final isBreak =
+        pomo.mode == FocusTimerMode.pomodoro &&
+        pomo.phase == PomodoroPhase.breakTime;
+    final ringAccent = isBreak ? k.success : k.accent;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        24,
-        14,
-        24,
-        24 + MediaQuery.paddingOf(context).bottom,
-      ),
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(
-            child: Container(
-              width: 38,
-              height: 4,
-              decoration: BoxDecoration(
-                color: k.borderStrong,
-                borderRadius: BorderRadius.circular(999),
-              ),
+          // Top 3-tab pill switcher: Temporizador | Pomodoro | Cronómetro (CollaNote-inspired)
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: k.surfaceSunken,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: k.borderSubtle),
             ),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  isBreak ? 'Descanso Pomodoro' : 'Sesión Pomodoro',
-                  style: textTheme.titleLarge,
+            child: Row(
+              children: [
+                _TimerModeTab(
+                  icon: CupertinoIcons.hourglass,
+                  tooltip: 'Temporizador',
+                  selected: pomo.mode == FocusTimerMode.timer,
+                  onTap: () => notifier.setMode(FocusTimerMode.timer),
                 ),
-              ),
-              Text(
-                '${pomo.completedCycles} ciclos · ${pomo.todayFocusMinutes} min hoy',
-                style: textTheme.labelMedium?.copyWith(color: k.inkSecondary),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          Center(
-            child: Text(
-              pomo.formattedRemaining,
-              style: textTheme.displayLarge?.copyWith(
-                fontSize: 54,
-                color: accent,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
+                _TimerModeTab(
+                  icon: CupertinoIcons.timer,
+                  tooltip: 'Pomodoro',
+                  selected: pomo.mode == FocusTimerMode.pomodoro,
+                  onTap: () => notifier.setMode(FocusTimerMode.pomodoro),
+                ),
+                _TimerModeTab(
+                  icon: CupertinoIcons.stopwatch,
+                  tooltip: 'Cronómetro',
+                  selected: pomo.mode == FocusTimerMode.stopwatch,
+                  onTap: () => notifier.setMode(FocusTimerMode.stopwatch),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 10),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: LinearProgressIndicator(
-              value: pomo.progress,
-              minHeight: 7,
-              backgroundColor: k.surfaceSunken,
-              color: accent,
+          const SizedBox(height: 14),
+
+          // Circular dial with bell sound toggle in top-right corner
+          SizedBox(
+            width: 232,
+            height: 224,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                CustomPaint(
+                  size: const Size(216, 216),
+                  painter: _FocusDialRingPainter(
+                    progress: pomo.progress,
+                    trackColor: k.borderSubtle,
+                    fillBgColor: k.surfaceSecondary.withValues(alpha: 0.72),
+                    activeColor: ringAccent,
+                  ),
+                ),
+                // Bell sound toggle at top-right (just like CollaNote screenshot)
+                Positioned(
+                  top: 4,
+                  right: 6,
+                  child: Tooltip(
+                    message: pomo.soundEnabled
+                        ? 'Silenciar alerta al finalizar'
+                        : 'Activar sonido de alerta',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: notifier.toggleSound,
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          color: pomo.soundEnabled
+                              ? k.accentSoft
+                              : k.surfaceSunken,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: pomo.soundEnabled
+                                ? k.accent.withValues(alpha: 0.35)
+                                : k.borderSubtle,
+                          ),
+                        ),
+                        child: Icon(
+                          pomo.soundEnabled
+                              ? CupertinoIcons.bell_fill
+                              : CupertinoIcons.bell_slash,
+                          size: 14,
+                          color: pomo.soundEnabled ? k.accentInk : k.inkMuted,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+
+                // Center dial content depending on mode
+                if (pomo.mode == FocusTimerMode.timer && !pomo.isRunning)
+                  SizedBox(
+                    width: 184,
+                    height: 144,
+                    child: Row(
+                      children: [
+                        _WheelUnit(
+                          controller: _hourCtrl,
+                          count: 13,
+                          suffix: 'h',
+                          onChanged: (v) => notifier.setTimerDuration(hours: v),
+                        ),
+                        _WheelUnit(
+                          controller: _minCtrl,
+                          count: 60,
+                          suffix: 'm',
+                          onChanged: (v) =>
+                              notifier.setTimerDuration(minutes: v),
+                        ),
+                        _WheelUnit(
+                          controller: _secCtrl,
+                          count: 60,
+                          suffix: 's',
+                          onChanged: (v) =>
+                              notifier.setTimerDuration(seconds: v),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        switch (pomo.mode) {
+                          FocusTimerMode.timer => 'TEMPORIZADOR',
+                          FocusTimerMode.stopwatch => 'CRONÓMETRO',
+                          FocusTimerMode.pomodoro =>
+                            isBreak ? 'DESCANSO' : 'ENFOQUE',
+                        },
+                        style: textTheme.labelSmall?.copyWith(
+                          color: ringAccent,
+                          letterSpacing: 1.0,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 10.5,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        pomo.formattedRemaining,
+                        style: textTheme.displayLarge?.copyWith(
+                          fontSize: 40,
+                          color: k.inkPrimary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        pomo.mode == FocusTimerMode.pomodoro
+                            ? '${pomo.completedCycles} ciclo(s) · ${pomo.todayFocusMinutes}m hoy'
+                            : '${pomo.todayFocusMinutes} min hoy',
+                        style: textTheme.labelSmall?.copyWith(
+                          color: k.inkMuted,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
             ),
           ),
-          const SizedBox(height: 20),
+
+          // Pomodoro quick presets strip
+          if (pomo.mode == FocusTimerMode.pomodoro) ...[
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (final preset in const [
+                  PomodoroPreset.classic25,
+                  PomodoroPreset.focus45,
+                  PomodoroPreset.deep50,
+                ])
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        notifier.selectPreset(preset);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: pomo.preset == preset
+                              ? k.accentSoft
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: pomo.preset == preset
+                                ? k.accent.withValues(alpha: 0.45)
+                                : k.borderSubtle,
+                          ),
+                        ),
+                        child: Text(
+                          preset.label,
+                          style: textTheme.labelSmall?.copyWith(
+                            color: pomo.preset == preset
+                                ? k.accentInk
+                                : k.inkSecondary,
+                            fontWeight: pomo.preset == preset
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+
+          const SizedBox(height: 12),
+
+          // Action row: Reset + Start/Pause pill + optional Skip phase
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              OutlinedButton.icon(
+              IconButton(
+                tooltip: 'Reiniciar',
+                visualDensity: VisualDensity.compact,
                 onPressed: notifier.reset,
-                icon: const Icon(CupertinoIcons.arrow_counterclockwise, size: 16),
-                label: const Text('Reiniciar'),
-              ),
-              const SizedBox(width: 10),
-              FilledButton.icon(
-                onPressed: notifier.toggleStartPause,
                 icon: Icon(
-                  pomo.isRunning
-                      ? CupertinoIcons.pause_fill
-                      : CupertinoIcons.play_fill,
-                  size: 16,
+                  CupertinoIcons.arrow_counterclockwise,
+                  size: 17,
+                  color: k.inkSecondary,
                 ),
-                label: Text(pomo.isRunning ? 'Pausar' : 'Iniciar'),
               ),
-              const SizedBox(width: 10),
-              OutlinedButton.icon(
-                onPressed: notifier.skipPhase,
-                icon: const Icon(CupertinoIcons.forward_end_fill, size: 15),
-                label: const Text('Saltar'),
+              const SizedBox(width: 6),
+              Expanded(
+                child: SizedBox(
+                  height: 38,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: pomo.isRunning ? k.inkPrimary : ringAccent,
+                      foregroundColor:
+                          pomo.isRunning ? k.surface : k.onAccent,
+                      minimumSize: const Size(0, 38),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      shape: const StadiumBorder(),
+                    ),
+                    onPressed: notifier.toggleStartPause,
+                    child: Text(
+                      pomo.isRunning ? 'Pausar' : 'Iniciar',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
               ),
+              if (pomo.mode == FocusTimerMode.pomodoro) ...[
+                const SizedBox(width: 6),
+                IconButton(
+                  tooltip: 'Saltar fase',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: notifier.skipPhase,
+                  icon: Icon(
+                    CupertinoIcons.forward_end_fill,
+                    size: 16,
+                    color: k.inkSecondary,
+                  ),
+                ),
+              ],
             ],
           ),
-          const SizedBox(height: 20),
-          Text('Presets', style: textTheme.labelMedium),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final p in PomodoroPreset.values)
-                ChoiceChip(
-                  label: Text(p.label),
-                  selected: pomo.preset == p,
-                  onSelected: (_) {
-                    if (p == PomodoroPreset.custom) {
-                      notifier.selectPreset(
-                        p,
-                        customWork: _customWork.round(),
-                        customBreak: _customBreak.round(),
-                      );
-                    } else {
-                      setState(() {
-                        _customWork = p.defaultWorkMin.toDouble();
-                        _customBreak = p.defaultBreakMin.toDouble();
-                      });
-                      notifier.selectPreset(p);
-                    }
-                  },
-                ),
-            ],
-          ),
-          if (pomo.preset == PomodoroPreset.custom) ...[
-            const SizedBox(height: 14),
-            Text(
-              'Enfoque: ${_customWork.round()} min',
-              style: textTheme.bodySmall,
-            ),
-            Slider(
-              value: _customWork,
-              min: 5,
-              max: 90,
-              divisions: 17,
-              onChanged: (v) {
-                setState(() => _customWork = v);
-                notifier.selectPreset(
-                  PomodoroPreset.custom,
-                  customWork: v.round(),
-                  customBreak: _customBreak.round(),
-                );
-              },
-            ),
-            Text(
-              'Descanso: ${_customBreak.round()} min',
-              style: textTheme.bodySmall,
-            ),
-            Slider(
-              value: _customBreak,
-              min: 1,
-              max: 30,
-              divisions: 29,
-              onChanged: (v) {
-                setState(() => _customBreak = v);
-                notifier.selectPreset(
-                  PomodoroPreset.custom,
-                  customWork: _customWork.round(),
-                  customBreak: v.round(),
-                );
-              },
-            ),
-          ],
         ],
       ),
     );
   }
+}
+
+class _TimerModeTab extends StatelessWidget {
+  const _TimerModeTab({
+    required this.icon,
+    required this.tooltip,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.kandly;
+    return Expanded(
+      child: Tooltip(
+        message: tooltip,
+        child: GestureDetector(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            height: 30,
+            decoration: BoxDecoration(
+              color: selected ? k.accentCta : Colors.transparent,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Icon(
+              icon,
+              size: 16,
+              color: selected ? k.onAccent : k.inkSecondary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WheelUnit extends StatelessWidget {
+  const _WheelUnit({
+    required this.controller,
+    required this.count,
+    required this.suffix,
+    required this.onChanged,
+  });
+
+  final FixedExtentScrollController controller;
+  final int count;
+  final String suffix;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.kandly;
+    return Expanded(
+      child: CupertinoPicker(
+        scrollController: controller,
+        itemExtent: 28,
+        magnification: 1.08,
+        squeeze: 1.15,
+        useMagnifier: true,
+        selectionOverlay: Container(
+          decoration: BoxDecoration(
+            color: k.accentSoft.withValues(alpha: 0.45),
+            borderRadius: BorderRadius.circular(6),
+          ),
+        ),
+        onSelectedItemChanged: onChanged,
+        children: [
+          for (var i = 0; i < count; i++)
+            Center(
+              child: Text(
+                '$i $suffix',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: k.inkPrimary,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FocusDialRingPainter extends CustomPainter {
+  const _FocusDialRingPainter({
+    required this.progress,
+    required this.trackColor,
+    required this.fillBgColor,
+    required this.activeColor,
+  });
+
+  final double progress;
+  final Color trackColor;
+  final Color fillBgColor;
+  final Color activeColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width * 0.5, size.height * 0.5);
+    final radius = math.min(size.width, size.height) * 0.5 - 6.0;
+
+    // Soft interior disc
+    canvas.drawCircle(center, radius, Paint()..color = fillBgColor);
+
+    // Outer hairline ring
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = trackColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.0,
+    );
+
+    // Progress arc
+    final sweep = progress.clamp(0.0, 1.0) * 2 * math.pi;
+    if (sweep > 0.01) {
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: radius),
+        -math.pi * 0.5,
+        sweep,
+        false,
+        Paint()
+          ..color = activeColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.6
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+
+    // Indicator dot on top / current progress angle
+    final angle = -math.pi * 0.5 + sweep;
+    final dotPos = Offset(
+      center.dx + radius * math.cos(angle),
+      center.dy + radius * math.sin(angle),
+    );
+    canvas.drawCircle(dotPos, 4.5, Paint()..color = activeColor);
+    canvas.drawCircle(dotPos, 2.2, Paint()..color = fillBgColor);
+  }
+
+  @override
+  bool shouldRepaint(covariant _FocusDialRingPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.activeColor != activeColor ||
+      oldDelegate.trackColor != trackColor;
 }

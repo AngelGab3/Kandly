@@ -574,7 +574,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Cuadernos'), findsWidgets);
-      expect(find.text('Quantum Computing'), findsOneWidget);
+      expect(find.text('Quantum Computing'), findsWidgets);
       expect(find.text('Importar .cnote'), findsOneWidget);
       expect(find.text('Anotar PDF'), findsOneWidget);
     });
@@ -618,7 +618,7 @@ void main() {
       expect(find.text('Mecánica Analítica'), findsOneWidget);
       expect(find.text('Pág. 1 de 1 · Tamaño Carta'), findsOneWidget);
       expect(find.byTooltip('Pluma estilográfica (presión)'), findsOneWidget);
-      expect(find.byTooltip('Lazo / Lazo Cognitivo'), findsOneWidget);
+      expect(find.byTooltip('Lazo'), findsOneWidget);
       expect(find.byTooltip('Historial de versiones (Time Machine)'), findsOneWidget);
 
       // Open page thumbnails modal

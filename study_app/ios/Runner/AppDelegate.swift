@@ -1,9 +1,11 @@
+import AuthenticationServices
 import AVFoundation
 import Flutter
 import PDFKit
 import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
+import Vision
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -33,9 +35,10 @@ import UserNotifications
   }
 }
 
-private final class KandlyStudioIOSBridge: NSObject, UIDocumentPickerDelegate {
+private final class KandlyStudioIOSBridge: NSObject, UIDocumentPickerDelegate, ASWebAuthenticationPresentationContextProviding {
   private var audioPlayer: AVAudioPlayer?
   private var pendingPickerResult: FlutterResult?
+  private var activeAuthSession: ASWebAuthenticationSession?
 
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     let args = call.arguments as? [String: Any]
@@ -61,6 +64,21 @@ private final class KandlyStudioIOSBridge: NSObject, UIDocumentPickerDelegate {
       renderPdfPage(data: typedData.data, pageIndex: pageIndex, width: width, height: height, result: result)
     case "pasteClipboardImage":
       pasteClipboardImage(result: result)
+    case "recognizeHandwritingVision":
+      guard let typedData = args?["bytes"] as? FlutterStandardTypedData else {
+        result(nil)
+        return
+      }
+      let langs = args?["languages"] as? [String] ?? ["es-ES", "en-US"]
+      recognizeHandwritingVision(data: typedData.data, languages: langs, result: result)
+    case "googleOAuthAuthorize":
+      guard let authUrlStr = args?["authUrl"] as? String,
+            let scheme = args?["callbackScheme"] as? String,
+            let authUrl = URL(string: authUrlStr) else {
+        result(nil)
+        return
+      }
+      googleOAuthAuthorize(authUrl: authUrl, callbackScheme: scheme, result: result)
     case "audioLoadBytes":
       guard let typedData = args?["bytes"] as? FlutterStandardTypedData else {
         result(FlutterError(code: "INVALID_ARGS", message: "Missing audio bytes", details: nil))
@@ -168,20 +186,39 @@ private final class KandlyStudioIOSBridge: NSObject, UIDocumentPickerDelegate {
       callback(nil)
       return
     }
-    let accessed = url.startAccessingSecurityScopedResource()
-    defer {
-      if accessed {
-        url.stopAccessingSecurityScopedResource()
+    DispatchQueue.global(qos: .userInitiated).async {
+      let accessed = url.startAccessingSecurityScopedResource()
+      defer {
+        if accessed {
+          url.stopAccessingSecurityScopedResource()
+        }
       }
-    }
-    do {
-      let data = try Data(contentsOf: url)
-      callback([
-        "name": url.lastPathComponent,
-        "bytes": FlutterStandardTypedData(bytes: data),
-      ])
-    } catch {
-      callback(nil)
+      let coordinator = NSFileCoordinator(filePresenter: nil)
+      var coordErr: NSError?
+      var loadedData: Data?
+      var resolvedName = url.lastPathComponent
+
+      coordinator.coordinate(readingItemAt: url, options: [.forUploading], error: &coordErr) { coordinatedUrl in
+        // `.forUploading` automatically zips directory packages (like iOS `.cnote` bundles)
+        // AND materializes iCloud Drive placeholders cleanly!
+        loadedData = try? Data(contentsOf: coordinatedUrl)
+        if resolvedName.isEmpty {
+          resolvedName = coordinatedUrl.lastPathComponent
+        }
+      }
+      if loadedData == nil {
+        loadedData = try? Data(contentsOf: url)
+      }
+      DispatchQueue.main.async {
+        if let data = loadedData, !data.isEmpty {
+          callback([
+            "name": resolvedName,
+            "bytes": FlutterStandardTypedData(bytes: data),
+          ])
+        } else {
+          callback(nil)
+        }
+      }
     }
   }
 
@@ -338,6 +375,86 @@ private final class KandlyStudioIOSBridge: NSObject, UIDocumentPickerDelegate {
       "durationMs": max(0, durMs),
       "isPlaying": player.isPlaying,
     ])
+  }
+
+  private func recognizeHandwritingVision(
+    data: Data,
+    languages: [String],
+    result: @escaping FlutterResult
+  ) {
+    DispatchQueue.global(qos: .userInitiated).async {
+      guard let image = UIImage(data: data), let cgImage = image.cgImage else {
+        DispatchQueue.main.async { result(nil) }
+        return
+      }
+      let request = VNRecognizeTextRequest()
+      request.recognitionLevel = .accurate
+      request.usesLanguageCorrection = true
+      if #available(iOS 16.0, *) {
+        request.automaticallyDetectsLanguage = true
+      }
+      if !languages.isEmpty {
+        request.recognitionLanguages = languages
+      }
+      let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+      do {
+        try handler.perform([request])
+        let observations = request.results ?? []
+        var lines: [String] = []
+        var confSum: Double = 0
+        for obs in observations {
+          if let best = obs.topCandidates(1).first {
+            let trimmed = best.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+              lines.append(trimmed)
+              confSum += Double(best.confidence)
+            }
+          }
+        }
+        let avgConf = lines.isEmpty ? 0.0 : (confSum / Double(lines.count))
+        let joined = lines.joined(separator: "\n")
+        DispatchQueue.main.async {
+          result([
+            "text": joined,
+            "lines": lines,
+            "confidence": avgConf,
+          ])
+        }
+      } catch {
+        DispatchQueue.main.async { result(nil) }
+      }
+    }
+  }
+
+  private func googleOAuthAuthorize(
+    authUrl: URL,
+    callbackScheme: String,
+    result: @escaping FlutterResult
+  ) {
+    DispatchQueue.main.async {
+      let session = ASWebAuthenticationSession(
+        url: authUrl,
+        callbackURLScheme: callbackScheme
+      ) { [weak self] callbackUrl, _ in
+        self?.activeAuthSession = nil
+        result(callbackUrl?.absoluteString)
+      }
+      session.presentationContextProvider = self
+      session.prefersEphemeralWebBrowserSession = false
+      self.activeAuthSession = session
+      if !session.start() {
+        self.activeAuthSession = nil
+        result(nil)
+      }
+    }
+  }
+
+  func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    if let win = scenes.flatMap({ $0.windows }).first(where: { $0.isKeyWindow }) {
+      return win
+    }
+    return scenes.flatMap { $0.windows }.first ?? ASPresentationAnchor()
   }
 
   private func topViewController() -> UIViewController? {

@@ -289,6 +289,7 @@ def generate_structured_document(
     page_id: str | None,
     page_images_base64: list[str],
     language: str,
+    mode: str = "faithful_clean",
     router: LlmPort,
     vault: VaultRepository,
 ) -> GenerateStructuredDocResponse:
@@ -325,15 +326,24 @@ def generate_structured_document(
 
     combined_seed = "\n\n".join(text_chunks).strip()
     lang_label = "Spanish" if language == "es" else "English"
+    is_enriched = mode == "enriched_study"
+    mode_rules = (
+        "MODE: ENRICHED STUDY. Transcribe 100% faithfully what is written/drawn on the page first "
+        "(exact title, nested bullet hierarchy for arrow trees, LaTeX equations, and inline <svg viewBox='0 0 420 240'> redrawings of any hand-drawn plots/diagrams). "
+        "Place any brief clarifying definitions or study notes ONLY inside clearly separated callouts starting with '> **Nota de apoyo:** '."
+        if is_enriched
+        else "MODE: FAITHFUL CLEAN. Transcribe ONLY and EXACTLY what is visibly written/drawn on the page. "
+        "Preserve exact title, arrow/branching hierarchies using nested Markdown lists (2 spaces per level), "
+        "clean LaTeX math ($...$ inline, $$...$$ display), and redraw any hand-drawn scatter/plot/diagram faithfully as inline <svg viewBox='0 0 420 240'>...</svg>. "
+        "DO NOT invent extra definitions, paragraphs, or unrelated text."
+    )
     markdown_out = ""
 
     if page_images_base64 and router.has_ready_model("vision_realtime"):
         sections: list[str] = []
         sys_prompt = (
             f"You are an academic LaTeX & editorial typesetter writing in {lang_label}. "
-            "Transcribe the handwritten STEM page into clean, publication-grade Markdown with LaTeX "
-            "($...$ inline, $$...$$ display), clear headings (# / ##), and structured callouts "
-            "(> **Definición:** ..., > **Teorema:** ..., > **Ejemplo:** ...). "
+            f"{mode_rules} "
             'Return ONLY valid JSON: {"markdown": "..."}'
         )
         for i, img_b64 in enumerate(page_images_base64[:12]):

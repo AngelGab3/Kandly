@@ -4,7 +4,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/auth/google_auth_service.dart';
 import '../../../core/di/providers.dart';
+import '../../../core/sync/smart_sync_engine.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/appearance_prefs.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/widgets/kandly_adaptive_scaffold.dart';
@@ -29,7 +32,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   late TextEditingController _sbEmailCtrl;
   late TextEditingController _geminiKeyCtrl;
   late TextEditingController _geminiModelCtrl;
+  late TextEditingController _googleClientIdCtrl;
   final _sbPassCtrl = TextEditingController();
+  bool _showGoogleClientConfig = false;
+  bool _googleBusy = false;
 
   late BackendMode _mode;
   bool? _healthOk;
@@ -51,6 +57,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _geminiKeyCtrl = TextEditingController(text: cfg.geminiApiKey);
     _geminiModelCtrl = TextEditingController(
       text: cfg.geminiModel.isEmpty ? 'gemini-2.5-flash' : cfg.geminiModel,
+    );
+    _googleClientIdCtrl = TextEditingController(
+      text: ref.read(googleAuthProvider.notifier).savedClientId,
     );
     Future.microtask(_loadDiagnostics);
   }
@@ -79,6 +88,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _sbEmailCtrl.dispose();
     _geminiKeyCtrl.dispose();
     _geminiModelCtrl.dispose();
+    _googleClientIdCtrl.dispose();
     _sbPassCtrl.dispose();
     super.dispose();
   }
@@ -130,6 +140,46 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  Future<void> _connectGoogle() async {
+    setState(() {
+      _googleBusy = true;
+      _statusMsg = null;
+    });
+    try {
+      final session = await ref
+          .read(googleAuthProvider.notifier)
+          .signIn(clientId: _googleClientIdCtrl.text.trim());
+      if (!mounted) return;
+      setState(() {
+        _statusMsg =
+            'Cuenta de Google conectada: ${session.email}. Sincronización inteligente lista.';
+      });
+      await ref.read(smartSyncProvider.notifier).syncNow();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _statusMsg = '$e';
+        if (_googleClientIdCtrl.text.trim().isEmpty) {
+          _showGoogleClientConfig = true;
+        }
+      });
+    } finally {
+      if (mounted) setState(() => _googleBusy = false);
+    }
+  }
+
+  Future<void> _syncGoogleDriveNow() async {
+    final summary = await ref.read(smartSyncProvider.notifier).syncNow();
+    if (!mounted) return;
+    if (summary != null) {
+      setState(() {
+        _statusMsg =
+            'Google Drive sincronizado: ${summary.uploadedPages} subida(s), '
+            '${summary.downloadedPages} descargada(s), ${summary.skippedUnchangedPages} sin cambios.';
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final activeThemeId = ref.watch(kandlyThemeIdProvider);
@@ -138,6 +188,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final reduceTransparency = ref.watch(reduceTransparencyProvider);
     final defaultStylusOnly = ref.watch(defaultStylusOnlyProvider);
     final autoShapeEnabled = ref.watch(autoShapeEnabledProvider);
+    final visionAutoOcr = ref.watch(appleVisionAutoOcrProvider);
+    final googleSession = ref.watch(googleAuthProvider);
+    final syncState = ref.watch(smartSyncProvider);
+    final driveSyncEnabled = ref.read(googleAuthProvider.notifier).driveSyncEnabled;
     final notifs = ref.read(localNotificationServiceProvider);
     final k = context.kandly;
     final textTheme = Theme.of(context).textTheme;
@@ -267,10 +321,214 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 const SizedBox(height: 24),
 
+                // Cuenta de Google y Sincronización Inteligente (Google Drive)
+                const KandlySectionHeader(
+                  title: 'Cuenta de Google y Sincronización',
+                ),
+                KandlyGroupedList(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  color: googleSession.isSignedIn
+                                      ? k.successSoft
+                                      : k.accentSoft,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: googleSession.isSignedIn
+                                        ? k.success.withValues(alpha: 0.4)
+                                        : k.accent.withValues(alpha: 0.35),
+                                  ),
+                                ),
+                                child: Icon(
+                                  googleSession.isSignedIn
+                                      ? CupertinoIcons.checkmark_shield_fill
+                                      : CupertinoIcons.person_crop_circle,
+                                  size: 22,
+                                  color: googleSession.isSignedIn
+                                      ? k.success
+                                      : k.accentInk,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      googleSession.isSignedIn
+                                          ? googleSession.displayName
+                                          : 'Conecta tu cuenta de Google',
+                                      style: textTheme.titleSmall?.copyWith(
+                                        color: k.inkPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      googleSession.isSignedIn
+                                          ? '${googleSession.email} · Google Drive privado'
+                                          : 'Sincronización incremental en Google Drive (solo páginas modificadas, SHA-256).',
+                                      style: textTheme.bodySmall,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          if (!googleSession.isSignedIn) ...[
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 8,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                FilledButton.icon(
+                                  onPressed:
+                                      _googleBusy ? null : _connectGoogle,
+                                  icon: const Icon(
+                                    CupertinoIcons.cloud_upload,
+                                    size: 16,
+                                  ),
+                                  label: Text(
+                                    _googleBusy
+                                        ? 'Conectando…'
+                                        : 'Iniciar sesión con Google',
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: () => setState(
+                                    () => _showGoogleClientConfig =
+                                        !_showGoogleClientConfig,
+                                  ),
+                                  child: Text(
+                                    _showGoogleClientConfig
+                                        ? 'Ocultar Client ID'
+                                        : 'Configurar OAuth Client ID',
+                                    style: const TextStyle(fontSize: 13),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (_showGoogleClientConfig) ...[
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: _googleClientIdCtrl,
+                                style: AppTheme.monoData(
+                                  context,
+                                  color: k.inkPrimary,
+                                ),
+                                decoration: const InputDecoration(
+                                  labelText: 'Google OAuth Client ID (iOS/macOS)',
+                                  hintText:
+                                      '1234567890-xxxx.apps.googleusercontent.com',
+                                ),
+                              ),
+                            ],
+                          ] else ...[
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 8,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                FilledButton.tonalIcon(
+                                  onPressed:
+                                      syncState.phase == SmartSyncPhase.syncing
+                                          ? null
+                                          : _syncGoogleDriveNow,
+                                  icon: const Icon(
+                                    CupertinoIcons.arrow_2_circlepath,
+                                    size: 15,
+                                  ),
+                                  label: Text(
+                                    syncState.phase == SmartSyncPhase.syncing
+                                        ? 'Sincronizando…'
+                                        : 'Sincronizar Drive ahora',
+                                  ),
+                                ),
+                                OutlinedButton(
+                                  onPressed: () async {
+                                    await ref
+                                        .read(googleAuthProvider.notifier)
+                                        .signOut();
+                                    if (mounted) {
+                                      setState(
+                                        () => _statusMsg =
+                                            'Sesión de Google cerrada.',
+                                      );
+                                    }
+                                  },
+                                  child: const Text('Cerrar sesión'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (googleSession.isSignedIn)
+                      KandlyGroupedRow(
+                        leading: Icon(
+                          CupertinoIcons.bolt_horizontal_circle,
+                          size: 20,
+                          color: k.accentInk,
+                        ),
+                        title: Text(
+                          'Sincronización inteligente automática',
+                          style: textTheme.bodyLarge?.copyWith(fontSize: 15.5),
+                        ),
+                        subtitle: Text(
+                          'Agrupa trazos cada 3 s y sube únicamente páginas con hash SHA-256 distinto.',
+                          style: textTheme.bodySmall,
+                        ),
+                        trailing: KandlySwitch(
+                          value: driveSyncEnabled,
+                          onChanged: (v) async {
+                            await ref
+                                .read(googleAuthProvider.notifier)
+                                .setDriveSyncEnabled(v);
+                            if (mounted) setState(() {});
+                          },
+                          semanticLabel: 'Sincronización inteligente automática',
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+
                 // Estudio & Apple Pencil
                 const KandlySectionHeader(title: 'Estudio y Apple Pencil'),
                 KandlyGroupedList(
                   children: [
+                    KandlyGroupedRow(
+                      leading: Icon(
+                        CupertinoIcons.doc_text_viewfinder,
+                        size: 20,
+                        color: k.accentInk,
+                      ),
+                      title: Text(
+                        'OCR manuscrito local (Apple Vision)',
+                        style: textTheme.bodyLarge?.copyWith(fontSize: 16),
+                      ),
+                      subtitle: Text(
+                        'Reconoce tus apuntes 100% en tu dispositivo para búsqueda offline sin consumir APIs.',
+                        style: textTheme.bodySmall,
+                      ),
+                      trailing: KandlySwitch(
+                        value: visionAutoOcr,
+                        onChanged: (v) => ref
+                            .read(appleVisionAutoOcrProvider.notifier)
+                            .setEnabled(v),
+                        semanticLabel: 'OCR manuscrito local Apple Vision',
+                      ),
+                    ),
                     KandlyGroupedRow(
                       leading: Icon(
                         CupertinoIcons.pencil_outline,

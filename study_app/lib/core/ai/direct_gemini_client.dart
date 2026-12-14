@@ -88,26 +88,62 @@ class DirectGeminiClient {
     required StudioNotebook notebook,
     required List<Uint8List> pagePngs,
     String? pageId,
+    EditorialDocumentMode mode = EditorialDocumentMode.faithfulClean,
     String model = defaultModel,
     String language = 'es',
   }) async {
     final langLabel = language == 'en' ? 'academic English' : 'academic Spanish';
-    final scopedNotebook = pageId == null
-        ? notebook
-        : notebook.copyWith(
-            structuredDocMarkdown: '',
-            pages: notebook.pages.where((p) => p.id == pageId).toList(),
-          );
-    final existingText = NotebookExporter.toMarkdown(scopedNotebook);
+    final targetPages = pageId == null
+        ? notebook.pages
+        : notebook.pages.where((p) => p.id == pageId).toList();
+
+    // Only collect explicit typed CanvasObjects on the target page(s) as optional hints.
+    // NEVER feed stale structuredDocMarkdown from previous notes back into the prompt!
+    final typedHintsBuf = StringBuffer();
+    for (final p in targetPages) {
+      for (final ob in p.objects) {
+        if (ob.objectType == CanvasObjectType.latex) {
+          final eq = ob.data['latex']?.toString().trim() ?? '';
+          if (eq.isNotEmpty) typedHintsBuf.writeln('\$\$$eq\$\$');
+        } else if (ob.objectType == CanvasObjectType.text) {
+          final txt = ob.data['text']?.toString().trim() ?? '';
+          if (txt.isNotEmpty) typedHintsBuf.writeln(txt);
+        }
+      }
+    }
+    final typedHints = typedHintsBuf.toString().trim();
+
+    final modeInstructions = mode == EditorialDocumentMode.faithfulClean
+        ? 'MODE: FAITHFUL CLEAN ("Fiel limpio"). '
+          'Transcribe ONLY and EXACTLY what is visibly written/drawn in the provided handwritten page image(s). '
+          'DO NOT invent definitions, extra explanations, background theory, or text that is not in the notes. '
+          'Preserve the exact title, section order, and branching arrow hierarchies using nested Markdown lists '
+          '(2 spaces per nesting level, e.g. "- Tipos\\n  - Supervisado\\n    - Regresión Lineal Simple"). '
+          'Transcribe every equation faithfully into clean LaTeX (\$...\$ inline, \$\$...\$\$ display). '
+          'Whenever the handwritten page contains a sketch, plot, scatter chart, axes, or arrow diagram, '
+          'faithfully redraw THAT exact visual as a clean, labeled inline <svg viewBox="0 0 420 240">...</svg> block '
+          'preserving the student\'s axes, points, curves, and labels.'
+        : 'MODE: ENRICHED STUDY ("Estudio enriquecido"). '
+          'First transcribe 100% faithfully everything written/drawn in the handwritten page image(s), preserving '
+          'exact title, branching arrow hierarchies via nested Markdown lists, all LaTeX equations (\$...\$ and \$\$...\$\$), '
+          'and redrawing any handwritten plot/diagram faithfully as an inline <svg viewBox="0 0 420 240">...</svg>. '
+          'NEVER alter or overwrite the student\'s own phrasing. '
+          'Where brief conceptual clarification or a formal definition genuinely helps study, place it in a clearly '
+          'separated callout block beginning with "> **Nota de apoyo:** " so the student can immediately distinguish '
+          'their original notes from AI study support.';
+
     final parts = <Map<String, dynamic>>[
       {
         'text':
-            'Transform these handwritten pages from "${notebook.title}" (${notebook.subjectArea}) '
-            'into a publication-grade structured editorial document in $langLabel. '
-            'Use clear headings (#, ##), structured callouts (> **Definición:**, > **Teorema:**, > **Ejemplo:**), '
-            'and clean LaTeX math (\$...\$ inline, \$\$...\$\$ display). '
-            'When a clear geometric or conceptual diagram helps, include a compact clean inline <svg viewBox="0 0 360 180">...</svg> block. '
-            'Existing typed/OCR hints:\n$existingText',
+            'Transform the attached handwritten page image(s) from "${notebook.title}" (${notebook.subjectArea}) '
+            'into a crisp structured editorial document in $langLabel.\n\n'
+            '$modeInstructions\n\n'
+            'Formatting rules:\n'
+            '- Use # for main title, ## for subsections, ### for minor headings.\n'
+            '- Use nested "- " bullets (2 spaces per level) to represent branching arrows/trees.\n'
+            '- Keep multi-line callouts continuous with "> " on every line and no bare stray ">" lines.\n'
+            '- Never include content from unrelated notes.'
+            '${typedHints.isNotEmpty ? "\n\nTyped canvas objects on target page(s):\n$typedHints" : ""}',
       },
       for (final png in pagePngs.take(6))
         {
@@ -122,14 +158,15 @@ class DirectGeminiClient {
       apiKey: apiKey,
       model: model,
       systemPrompt:
-          'You are an editorial STEM typesetter and OCR specialist. '
-          'Preserve every mathematical equation faithfully in LaTeX without hallucinating steps. '
+          'You are an editorial STEM typesetter and handwritten OCR specialist. '
+          'Respect 100% of the student\'s visible handwritten content, hierarchy, equations, and plots. '
+          'Never hallucinate or pull text from other topics. '
           'Return ONLY valid JSON: {"markdown": "..."}',
       parts: parts,
     );
 
     final md = json['markdown']?.toString().trim() ?? '';
-    final finalMd = md.isNotEmpty ? md : existingText;
+    final finalMd = md.isNotEmpty ? md : '# ${notebook.title}\n';
     return GenerateStructuredDocResult(
       markdown: finalMd,
       latexDocument: NotebookExporter.toLatex(notebook, overrideMarkdown: finalMd),

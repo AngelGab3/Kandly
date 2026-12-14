@@ -226,6 +226,7 @@ class GenerateStructuredDocRequest(BaseModel):
     page_images_base64: list[str] = Field(default_factory=list)
     theme_mode: GraphicThemeMode = "paper"
     language: Literal["es", "en"] = "es"
+    mode: Literal["faithful_clean", "enriched_study"] = "faithful_clean"
 
 
 class GenerateStructuredDocResponse(BaseModel):

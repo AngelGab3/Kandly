@@ -28,7 +28,71 @@ class SupabaseTokens {
   );
 }
 
-/// Stores Supabase auth tokens in Keychain on Apple native platforms,
+class GoogleAuthSession {
+  const GoogleAuthSession({
+    this.email = '',
+    this.displayName = '',
+    this.photoUrl = '',
+    this.accessToken = '',
+    this.refreshToken = '',
+    this.expiresAtMs = 0,
+    this.clientId = '',
+  });
+
+  final String email;
+  final String displayName;
+  final String photoUrl;
+  final String accessToken;
+  final String refreshToken;
+  final int expiresAtMs;
+  final String clientId;
+
+  bool get isSignedIn => email.isNotEmpty && accessToken.isNotEmpty;
+  bool get isExpired =>
+      expiresAtMs > 0 &&
+      DateTime.now().millisecondsSinceEpoch >= (expiresAtMs - 60000);
+
+  GoogleAuthSession copyWith({
+    String? email,
+    String? displayName,
+    String? photoUrl,
+    String? accessToken,
+    String? refreshToken,
+    int? expiresAtMs,
+    String? clientId,
+  }) => GoogleAuthSession(
+    email: email ?? this.email,
+    displayName: displayName ?? this.displayName,
+    photoUrl: photoUrl ?? this.photoUrl,
+    accessToken: accessToken ?? this.accessToken,
+    refreshToken: refreshToken ?? this.refreshToken,
+    expiresAtMs: expiresAtMs ?? this.expiresAtMs,
+    clientId: clientId ?? this.clientId,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'email': email,
+    'display_name': displayName,
+    'photo_url': photoUrl,
+    'access_token': accessToken,
+    'refresh_token': refreshToken,
+    'expires_at_ms': expiresAtMs,
+    'client_id': clientId,
+  };
+
+  factory GoogleAuthSession.fromJson(Map<String, dynamic> json) =>
+      GoogleAuthSession(
+        email: json['email']?.toString() ?? '',
+        displayName: json['display_name']?.toString() ?? '',
+        photoUrl: json['photo_url']?.toString() ?? '',
+        accessToken: json['access_token']?.toString() ?? '',
+        refreshToken: json['refresh_token']?.toString() ?? '',
+        expiresAtMs: (json['expires_at_ms'] as num?)?.toInt() ?? 0,
+        clientId: json['client_id']?.toString() ?? '',
+      );
+}
+
+/// Stores Supabase, Gemini BYOK, and Google OAuth tokens in Keychain on Apple native platforms,
 /// with graceful SharedPreferences fallback on Web/test harnesses.
 class TokenStore {
   TokenStore({FlutterSecureStorage? secureStorage})
@@ -37,7 +101,51 @@ class TokenStore {
   static const _kTokenKey = 'kandly_supabase_tokens_v2';
   static const _kGeminiKey = 'kandly_gemini_byok_key_v1';
   static const _kGeminiModelKey = 'kandly_gemini_byok_model_v1';
+  static const _kGoogleSessionKey = 'kandly_google_oauth_session_v1';
   final FlutterSecureStorage _secureStorage;
+
+  Future<GoogleAuthSession> readGoogleSession() async {
+    if (!kIsWeb) {
+      try {
+        final raw = await _secureStorage.read(key: _kGoogleSessionKey);
+        if (raw != null && raw.isNotEmpty) {
+          return GoogleAuthSession.fromJson(
+            jsonDecode(raw) as Map<String, dynamic>,
+          );
+        }
+      } catch (_) {}
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_kGoogleSessionKey);
+    if (raw == null || raw.isEmpty) return const GoogleAuthSession();
+    try {
+      return GoogleAuthSession.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return const GoogleAuthSession();
+    }
+  }
+
+  Future<void> writeGoogleSession(GoogleAuthSession session) async {
+    final encoded = jsonEncode(session.toJson());
+    if (!kIsWeb) {
+      try {
+        await _secureStorage.write(key: _kGoogleSessionKey, value: encoded);
+        return;
+      } catch (_) {}
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kGoogleSessionKey, encoded);
+  }
+
+  Future<void> clearGoogleSession() async {
+    if (!kIsWeb) {
+      try {
+        await _secureStorage.delete(key: _kGoogleSessionKey);
+      } catch (_) {}
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kGoogleSessionKey);
+  }
 
   Future<String> readGeminiApiKey() async {
     if (!kIsWeb) {

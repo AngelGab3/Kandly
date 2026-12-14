@@ -1,7 +1,10 @@
 import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -15,15 +18,17 @@ import '../data/notebook_exporter.dart';
 import '../domain/notebook_models.dart';
 
 /// Editorial Structured Document View ("Documento Editorial") paired with the handwritten canvas.
-/// Renders headings, Definición/Teorema/Ejemplo callouts, `flutter_math_fork` LaTeX,
-/// and inline SVG vector diagrams — editable in-app and exportable to PDF, Markdown, or LaTeX
-/// without ever modifying or deleting the user's original handwritten strokes.
+/// Renders headings, unified Definición/Teorema/Nota de apoyo callouts, nested branching lists,
+/// real `flutter_math_fork` LaTeX, and inline SVG vector diagrams — editable in-app and exportable
+/// to true visually-rendered PDF (Fraunces + rendered LaTeX + real SVG), Markdown, or LaTeX.
 class StructuredDocumentView extends StatefulWidget {
   const StructuredDocumentView({
     super.key,
     required this.notebook,
     required this.markdown,
     required this.busy,
+    this.mode = EditorialDocumentMode.faithfulClean,
+    this.onModeChanged,
     required this.onConvertActivePage,
     required this.onConvertFullNotebook,
     required this.onSaveEditedMarkdown,
@@ -32,6 +37,8 @@ class StructuredDocumentView extends StatefulWidget {
   final StudioNotebook notebook;
   final String markdown;
   final bool busy;
+  final EditorialDocumentMode mode;
+  final ValueChanged<EditorialDocumentMode>? onModeChanged;
   final VoidCallback onConvertActivePage;
   final VoidCallback onConvertFullNotebook;
   final ValueChanged<String> onSaveEditedMarkdown;
@@ -41,7 +48,9 @@ class StructuredDocumentView extends StatefulWidget {
 }
 
 class _StructuredDocumentViewState extends State<StructuredDocumentView> {
+  final GlobalKey _renderBoundaryKey = GlobalKey();
   bool _editing = false;
+  bool _exportingPdf = false;
   late TextEditingController _editorCtrl;
 
   @override
@@ -64,6 +73,62 @@ class _StructuredDocumentViewState extends State<StructuredDocumentView> {
     super.dispose();
   }
 
+  /// Captures the actual rendered Flutter editorial layout (Fraunces, Inter, `Math.tex`, `SvgPicture`,
+  /// unified callouts, nested lists) and slices it into crisp US Letter pages embedded in PDF 1.4.
+  Future<Uint8List?> _captureRenderedEditorialPdfBytes() async {
+    if (_editing) return null;
+    final ctx = _renderBoundaryKey.currentContext;
+    if (ctx == null) return null;
+    final renderObj = ctx.findRenderObject();
+    if (renderObj is! RenderRepaintBoundary) return null;
+
+    try {
+      const pixelRatio = 1.85;
+      final image = await renderObj.toImage(pixelRatio: pixelRatio);
+      try {
+        final rawRgba = await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        );
+        if (rawRgba == null) return null;
+        final w = image.width;
+        final h = image.height;
+        if (w <= 0 || h <= 0) return null;
+
+        final rgbaBytes = rawRgba.buffer.asUint8List();
+        // Match US Letter printable ratio (540 x 714 pt) cleanly
+        final sliceH = math.max(120, (w * (714.0 / 540.0)).round());
+        final slices = <({Uint8List rgbBytes, int width, int height})>[];
+
+        var yStart = 0;
+        while (yStart < h) {
+          final curH = math.min(sliceH, h - yStart);
+          final rgb = Uint8List(w * curH * 3);
+          var outIdx = 0;
+          for (var y = yStart; y < yStart + curH; y++) {
+            final rowStart = y * w * 4;
+            for (var x = 0; x < w; x++) {
+              final p = rowStart + x * 4;
+              rgb[outIdx++] = rgbaBytes[p];
+              rgb[outIdx++] = rgbaBytes[p + 1];
+              rgb[outIdx++] = rgbaBytes[p + 2];
+            }
+          }
+          slices.add((rgbBytes: rgb, width: w, height: curH));
+          yStart += curH;
+        }
+
+        return NotebookExporter.fromRgbPageSlicesToPdfBytes(
+          title: widget.notebook.title,
+          pages: slices,
+        );
+      } finally {
+        image.dispose();
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _exportFile(String ext) async {
     final md = _editing ? _editorCtrl.text : widget.markdown;
     late Uint8List bytes;
@@ -76,10 +141,18 @@ class _StructuredDocumentViewState extends State<StructuredDocumentView> {
       bytes = Uint8List.fromList(utf8.encode(tex));
       mime = 'application/x-tex';
     } else {
-      bytes = NotebookExporter.toEditorialPdfBytes(
-        widget.notebook,
-        overrideMarkdown: md,
-      );
+      setState(() => _exportingPdf = true);
+      try {
+        // Prefer true visual rendered PDF (real LaTeX, real SVG, real Fraunces/Inter!)
+        final rendered = await _captureRenderedEditorialPdfBytes();
+        bytes = rendered ??
+            NotebookExporter.toEditorialPdfBytes(
+              widget.notebook,
+              overrideMarkdown: md,
+            );
+      } finally {
+        if (mounted) setState(() => _exportingPdf = false);
+      }
       mime = 'application/pdf';
     }
     final filename = NotebookExporter.safeFilename(widget.notebook.title, ext);
@@ -121,6 +194,53 @@ class _StructuredDocumentViewState extends State<StructuredDocumentView> {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
+                  if (widget.onModeChanged != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        color: k.surfaceSunken,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: k.borderSubtle),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final m in EditorialDocumentMode.values)
+                            GestureDetector(
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                widget.onModeChanged!(m);
+                              },
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 130),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: widget.mode == m
+                                      ? k.surfaceRaised
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  m.label,
+                                  style: textTheme.labelSmall?.copyWith(
+                                    color: widget.mode == m
+                                        ? k.accentInk
+                                        : k.inkSecondary,
+                                    fontWeight: widget.mode == m
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
                   FilledButton.icon(
                     onPressed: widget.busy ? null : widget.onConvertActivePage,
                     icon: const Icon(CupertinoIcons.sparkles, size: 15),
@@ -153,9 +273,11 @@ class _StructuredDocumentViewState extends State<StructuredDocumentView> {
                   ),
                   const SizedBox(width: 8),
                   OutlinedButton.icon(
-                    onPressed: hasContent ? () => _exportFile('pdf') : null,
+                    onPressed: (hasContent && !_exportingPdf)
+                        ? () => _exportFile('pdf')
+                        : null,
                     icon: const Icon(CupertinoIcons.doc_fill, size: 15),
-                    label: const Text('PDF'),
+                    label: Text(_exportingPdf ? 'Generando…' : 'PDF'),
                   ),
                   const SizedBox(width: 6),
                   OutlinedButton.icon(
@@ -166,7 +288,10 @@ class _StructuredDocumentViewState extends State<StructuredDocumentView> {
                   const SizedBox(width: 6),
                   OutlinedButton.icon(
                     onPressed: hasContent ? () => _exportFile('tex') : null,
-                    icon: const Icon(CupertinoIcons.chevron_left_slash_chevron_right, size: 15),
+                    icon: const Icon(
+                      CupertinoIcons.chevron_left_slash_chevron_right,
+                      size: 15,
+                    ),
                     label: const Text('.tex'),
                   ),
                   const SizedBox(width: 6),
@@ -181,19 +306,24 @@ class _StructuredDocumentViewState extends State<StructuredDocumentView> {
                             Clipboard.setData(ClipboardData(text: tex));
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
-                                content: Text('Documento LaTeX copiado al portapapeles.'),
+                                content: Text(
+                                  'Documento LaTeX copiado al portapapeles.',
+                                ),
                               ),
                             );
                           }
                         : null,
-                    icon: Icon(CupertinoIcons.doc_on_clipboard, color: k.inkSecondary),
+                    icon: Icon(
+                      CupertinoIcons.doc_on_clipboard,
+                      color: k.inkSecondary,
+                    ),
                   ),
                 ],
               ),
             ),
           ),
 
-          if (widget.busy)
+          if (widget.busy || _exportingPdf)
             LinearProgressIndicator(color: k.accent),
 
           Expanded(
@@ -211,7 +341,7 @@ class _StructuredDocumentViewState extends State<StructuredDocumentView> {
                           style: AppTheme.monoData(context, fontSize: 14),
                           decoration: const InputDecoration(
                             hintText:
-                                '# Título\n\n> **Definición:** ...\n\n\$\$\\int_a^b f(x)\\,dx\$\$',
+                                '# Título\n\n- Tipos\n  - Supervisado\n\n> **Nota de apoyo:** ...\n\n\$\$\\hat{y} = mx + b\$\$',
                           ),
                         ),
                       ),
@@ -247,7 +377,7 @@ class _StructuredDocumentViewState extends State<StructuredDocumentView> {
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              'Transforma tus apuntes manuscritos en un documento limpio con tipografía editorial, definiciones, teoremas, ecuaciones LaTeX renderizadas y diagramas vectoriales — sin borrar tu manuscrito original.',
+                              'Modo "${widget.mode.label}": ${widget.mode.description}',
                               style: textTheme.bodyMedium,
                               textAlign: TextAlign.center,
                             ),
@@ -256,7 +386,10 @@ class _StructuredDocumentViewState extends State<StructuredDocumentView> {
                               onPressed: widget.busy
                                   ? null
                                   : widget.onConvertActivePage,
-                              icon: const Icon(CupertinoIcons.sparkles, size: 16),
+                              icon: const Icon(
+                                CupertinoIcons.sparkles,
+                                size: 16,
+                              ),
                               label: const Text('Transformar página actual'),
                             ),
                           ],
@@ -270,15 +403,24 @@ class _StructuredDocumentViewState extends State<StructuredDocumentView> {
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 780),
                         child: Container(
-                          padding: const EdgeInsets.all(28),
                           decoration: BoxDecoration(
                             color: k.surfaceRaised,
                             borderRadius: BorderRadius.circular(18),
                             border: Border.all(color: k.borderSubtle),
                             boxShadow: k.elevationCard,
                           ),
-                          child: _EditorialMarkdownRenderer(
-                            markdown: widget.markdown,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(17),
+                            child: RepaintBoundary(
+                              key: _renderBoundaryKey,
+                              child: Container(
+                                color: k.surfaceRaised,
+                                padding: const EdgeInsets.all(30),
+                                child: EditorialMarkdownRenderer(
+                                  markdown: widget.markdown,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -291,16 +433,185 @@ class _StructuredDocumentViewState extends State<StructuredDocumentView> {
   }
 }
 
-class _EditorialMarkdownRenderer extends StatelessWidget {
-  const _EditorialMarkdownRenderer({required this.markdown});
+/// Public renderer for Structured Editorial Markdown with unified `>` callouts,
+/// nested hierarchical bullet trees, display & inline LaTeX, and inline SVG diagrams.
+class EditorialMarkdownRenderer extends StatelessWidget {
+  const EditorialMarkdownRenderer({super.key, required this.markdown});
 
   final String markdown;
+
+  /// Exposed parser for unit tests to verify callout unification and nested list hierarchy.
+  static List<EditorialDocBlock> parseBlocks(String raw) {
+    final blocks = <EditorialDocBlock>[];
+    final lines = raw.split('\n');
+    var i = 0;
+
+    // Skip optional YAML frontmatter
+    if (lines.isNotEmpty && lines.first.trim() == '---') {
+      i = 1;
+      while (i < lines.length && lines[i].trim() != '---') {
+        i++;
+      }
+      if (i < lines.length) i++;
+    }
+
+    final bulletRe = RegExp(r'^(\s*)([-*]|\d+\.)\s+(.*)$');
+
+    while (i < lines.length) {
+      final rawLine = lines[i];
+      final line = rawLine.trim();
+      if (line.isEmpty) {
+        i++;
+        continue;
+      }
+      if (line == '---' || line == '***') {
+        blocks.add(const EditorialDocBlock(EditorialBlockKind.divider, ''));
+        i++;
+        continue;
+      }
+      if (line.startsWith('<svg')) {
+        final buf = StringBuffer(rawLine);
+        while (!buf.toString().contains('</svg>') && i + 1 < lines.length) {
+          i++;
+          buf.writeln();
+          buf.write(lines[i]);
+        }
+        blocks.add(EditorialDocBlock(EditorialBlockKind.svg, buf.toString()));
+        i++;
+        continue;
+      }
+      if (line.startsWith(r'$$')) {
+        if (line.length > 4 && line.endsWith(r'$$')) {
+          blocks.add(
+            EditorialDocBlock(
+              EditorialBlockKind.displayMath,
+              line.substring(2, line.length - 2).trim(),
+            ),
+          );
+          i++;
+          continue;
+        }
+        final buf = StringBuffer();
+        final restFirst = line.substring(2).trim();
+        if (restFirst.isNotEmpty) buf.writeln(restFirst);
+        i++;
+        while (i < lines.length && !lines[i].trim().endsWith(r'$$')) {
+          buf.writeln(lines[i]);
+          i++;
+        }
+        if (i < lines.length) {
+          final last = lines[i].trim();
+          final beforeClose = last.substring(0, last.length - 2).trim();
+          if (beforeClose.isNotEmpty) buf.writeln(beforeClose);
+          i++;
+        }
+        blocks.add(
+          EditorialDocBlock(
+            EditorialBlockKind.displayMath,
+            buf.toString().trim(),
+          ),
+        );
+        continue;
+      }
+      if (line.startsWith('# ')) {
+        blocks.add(
+          EditorialDocBlock(EditorialBlockKind.h1, line.substring(2).trim()),
+        );
+        i++;
+        continue;
+      }
+      if (line.startsWith('## ')) {
+        blocks.add(
+          EditorialDocBlock(EditorialBlockKind.h2, line.substring(3).trim()),
+        );
+        i++;
+        continue;
+      }
+      if (line.startsWith('### ')) {
+        blocks.add(
+          EditorialDocBlock(EditorialBlockKind.h3, line.substring(4).trim()),
+        );
+        i++;
+        continue;
+      }
+
+      // Unified blockquote callout: consumes consecutive lines starting with `>` (including bare `>`)
+      if (line.startsWith('>')) {
+        final calloutParts = <String>[];
+        while (i < lines.length && lines[i].trim().startsWith('>')) {
+          var content = lines[i].trim().substring(1);
+          if (content.startsWith(' ')) content = content.substring(1);
+          calloutParts.add(content.trimRight());
+          i++;
+        }
+        final joined = calloutParts
+            .join('\n')
+            .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+            .trim();
+        if (joined.isNotEmpty) {
+          blocks.add(EditorialDocBlock(EditorialBlockKind.callout, joined));
+        }
+        continue;
+      }
+
+      // Nested bullet / ordered list block preserving exact indentation hierarchy
+      if (bulletRe.hasMatch(rawLine)) {
+        final items = <EditorialListItem>[];
+        while (i < lines.length) {
+          final m = bulletRe.firstMatch(lines[i]);
+          if (m == null) break;
+          final spaces = (m.group(1) ?? '').replaceAll('\t', '  ').length;
+          final marker = m.group(2) ?? '-';
+          final text = (m.group(3) ?? '').trim();
+          items.add(
+            EditorialListItem(
+              level: (spaces ~/ 2).clamp(0, 5),
+              ordered: marker != '-' && marker != '*',
+              marker: marker,
+              text: text,
+            ),
+          );
+          i++;
+        }
+        blocks.add(
+          EditorialDocBlock(
+            EditorialBlockKind.bulletList,
+            '',
+            listItems: items,
+          ),
+        );
+        continue;
+      }
+
+      final para = StringBuffer(line);
+      while (i + 1 < lines.length) {
+        final nextRaw = lines[i + 1];
+        final next = nextRaw.trim();
+        if (next.isEmpty ||
+            next.startsWith('#') ||
+            next.startsWith('>') ||
+            next.startsWith(r'$$') ||
+            next.startsWith('<svg') ||
+            next == '---' ||
+            bulletRe.hasMatch(nextRaw)) {
+          break;
+        }
+        i++;
+        para.write(' $next');
+      }
+      blocks.add(
+        EditorialDocBlock(EditorialBlockKind.paragraph, para.toString()),
+      );
+      i++;
+    }
+    return blocks;
+  }
 
   @override
   Widget build(BuildContext context) {
     final k = context.kandly;
     final textTheme = Theme.of(context).textTheme;
-    final blocks = _parseBlocks(markdown);
+    final blocks = parseBlocks(markdown);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -315,14 +626,14 @@ class _EditorialMarkdownRenderer extends StatelessWidget {
 
   Widget _buildBlock(
     BuildContext context,
-    _DocBlock block,
+    EditorialDocBlock block,
     KandlyTheme k,
     TextTheme textTheme,
   ) {
     switch (block.kind) {
-      case _DocBlockKind.h1:
+      case EditorialBlockKind.h1:
         return Text(block.content, style: textTheme.headlineLarge);
-      case _DocBlockKind.h2:
+      case EditorialBlockKind.h2:
         return Padding(
           padding: const EdgeInsets.only(top: 8),
           child: Text(
@@ -332,11 +643,11 @@ class _EditorialMarkdownRenderer extends StatelessWidget {
             ),
           ),
         );
-      case _DocBlockKind.h3:
+      case EditorialBlockKind.h3:
         return Text(block.content, style: textTheme.titleLarge);
-      case _DocBlockKind.divider:
+      case EditorialBlockKind.divider:
         return Divider(color: k.borderSubtle, height: 24);
-      case _DocBlockKind.displayMath:
+      case EditorialBlockKind.displayMath:
         return Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -361,9 +672,9 @@ class _EditorialMarkdownRenderer extends StatelessWidget {
             ),
           ),
         );
-      case _DocBlockKind.svg:
-        final validSvg = block.content.contains('<svg') &&
-            block.content.contains('</svg>');
+      case EditorialBlockKind.svg:
+        final validSvg =
+            block.content.contains('<svg') && block.content.contains('</svg>');
         return Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
@@ -372,7 +683,7 @@ class _EditorialMarkdownRenderer extends StatelessWidget {
             border: Border.all(color: k.borderSubtle),
           ),
           child: SizedBox(
-            height: 200,
+            height: 220,
             child: validSvg
                 ? SvgPicture.string(
                     block.content,
@@ -393,152 +704,175 @@ class _EditorialMarkdownRenderer extends StatelessWidget {
                   ),
           ),
         );
-      case _DocBlockKind.callout:
+      case EditorialBlockKind.callout:
         final lower = block.content.toLowerCase();
+        final isSupportNote = lower.contains('nota de apoyo');
         final isTheorem =
-            lower.contains('teorema') || lower.contains('theorem') || lower.contains('proposici');
-        final isDef = lower.contains('definici') || lower.contains('definition');
-        final bg = isTheorem
-            ? k.accentSoft
-            : (isDef ? k.sageSurface : k.butterSurface);
-        final border = isTheorem
-            ? k.accent
-            : (isDef ? k.success : k.warning);
+            lower.contains('teorema') ||
+            lower.contains('theorem') ||
+            lower.contains('proposici');
+        final isDef =
+            lower.contains('definici') || lower.contains('definition');
+        final bg = isSupportNote
+            ? k.lavenderSurface
+            : (isTheorem
+                  ? k.accentSoft
+                  : (isDef ? k.sageSurface : k.butterSurface));
+        final border = isSupportNote
+            ? k.secondary
+            : (isTheorem ? k.accent : (isDef ? k.success : k.warning));
         return Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: bg.withValues(alpha: k.isDark ? 0.55 : 0.7),
+            color: bg.withValues(alpha: k.isDark ? 0.55 : 0.72),
             borderRadius: BorderRadius.circular(12),
-            border: Border(
-              left: BorderSide(color: border, width: 3.5),
-            ),
+            border: Border(left: BorderSide(color: border, width: 3.5)),
           ),
-          child: MathMarkdownText(
-            block.content,
-            textStyle: textTheme.bodyLarge?.copyWith(fontSize: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (isSupportNote)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        CupertinoIcons.lightbulb,
+                        size: 13,
+                        color: k.secondary,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        'APOYO DE ESTUDIO',
+                        style: textTheme.labelSmall?.copyWith(
+                          color: k.secondary,
+                          fontSize: 10.5,
+                          letterSpacing: 0.8,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              MathMarkdownText(
+                block.content,
+                textStyle: textTheme.bodyLarge?.copyWith(fontSize: 15.5),
+              ),
+            ],
           ),
         );
-      case _DocBlockKind.paragraph:
+      case EditorialBlockKind.bulletList:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final item in block.listItems)
+              Padding(
+                padding: EdgeInsets.only(
+                  left: item.level * 20.0,
+                  bottom: 6.0,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (item.level > 0)
+                      Container(
+                        width: 10,
+                        height: 16,
+                        margin: const EdgeInsets.only(right: 4, top: 4),
+                        decoration: BoxDecoration(
+                          border: Border(
+                            left: BorderSide(color: k.borderStrong, width: 1.1),
+                            bottom: BorderSide(
+                              color: k.borderStrong,
+                              width: 1.1,
+                            ),
+                          ),
+                        ),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6, right: 8),
+                      child: item.ordered
+                          ? Text(
+                              item.marker,
+                              style: textTheme.labelMedium?.copyWith(
+                                color: k.accentInk,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            )
+                          : Container(
+                              width: item.level == 0 ? 6 : 5,
+                              height: item.level == 0 ? 6 : 5,
+                              decoration: BoxDecoration(
+                                color: item.level == 0
+                                    ? k.accent
+                                    : Colors.transparent,
+                                border: Border.all(
+                                  color: item.level == 0
+                                      ? k.accent
+                                      : k.inkSecondary,
+                                  width: 1.3,
+                                ),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                    ),
+                    Expanded(
+                      child: MathMarkdownText(
+                        item.text,
+                        textStyle: textTheme.bodyLarge?.copyWith(
+                          fontSize: item.level == 0 ? 16 : 15,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      case EditorialBlockKind.paragraph:
         return MathMarkdownText(
           block.content,
           textStyle: textTheme.bodyLarge?.copyWith(fontSize: 16),
         );
     }
   }
-
-  List<_DocBlock> _parseBlocks(String raw) {
-    final blocks = <_DocBlock>[];
-    final lines = raw.split('\n');
-    var i = 0;
-    // Skip optional YAML frontmatter
-    if (lines.isNotEmpty && lines.first.trim() == '---') {
-      i = 1;
-      while (i < lines.length && lines[i].trim() != '---') {
-        i++;
-      }
-      if (i < lines.length) i++;
-    }
-
-    while (i < lines.length) {
-      final line = lines[i].trim();
-      if (line.isEmpty) {
-        i++;
-        continue;
-      }
-      if (line == '---' || line == '***') {
-        blocks.add(const _DocBlock(_DocBlockKind.divider, ''));
-        i++;
-        continue;
-      }
-      if (line.startsWith('<svg')) {
-        final buf = StringBuffer(line);
-        while (!buf.toString().contains('</svg>') && i + 1 < lines.length) {
-          i++;
-          buf.writeln();
-          buf.write(lines[i]);
-        }
-        blocks.add(_DocBlock(_DocBlockKind.svg, buf.toString()));
-        i++;
-        continue;
-      }
-      if (line.startsWith(r'$$')) {
-        if (line.length > 4 && line.endsWith(r'$$')) {
-          blocks.add(
-            _DocBlock(
-              _DocBlockKind.displayMath,
-              line.substring(2, line.length - 2).trim(),
-            ),
-          );
-          i++;
-          continue;
-        }
-        final buf = StringBuffer();
-        final restFirst = line.substring(2).trim();
-        if (restFirst.isNotEmpty) buf.writeln(restFirst);
-        i++;
-        while (i < lines.length && !lines[i].trim().endsWith(r'$$')) {
-          buf.writeln(lines[i]);
-          i++;
-        }
-        if (i < lines.length) {
-          final last = lines[i].trim();
-          final beforeClose = last.substring(0, last.length - 2).trim();
-          if (beforeClose.isNotEmpty) buf.writeln(beforeClose);
-          i++;
-        }
-        blocks.add(_DocBlock(_DocBlockKind.displayMath, buf.toString().trim()));
-        continue;
-      }
-      if (line.startsWith('# ')) {
-        blocks.add(_DocBlock(_DocBlockKind.h1, line.substring(2).trim()));
-        i++;
-        continue;
-      }
-      if (line.startsWith('## ')) {
-        blocks.add(_DocBlock(_DocBlockKind.h2, line.substring(3).trim()));
-        i++;
-        continue;
-      }
-      if (line.startsWith('### ')) {
-        blocks.add(_DocBlock(_DocBlockKind.h3, line.substring(4).trim()));
-        i++;
-        continue;
-      }
-      if (line.startsWith('> ')) {
-        final buf = StringBuffer(line.substring(2).trim());
-        while (i + 1 < lines.length && lines[i + 1].trim().startsWith('> ')) {
-          i++;
-          buf.write('\n${lines[i].trim().substring(2).trim()}');
-        }
-        blocks.add(_DocBlock(_DocBlockKind.callout, buf.toString()));
-        i++;
-        continue;
-      }
-      final para = StringBuffer(line);
-      while (i + 1 < lines.length) {
-        final next = lines[i + 1].trim();
-        if (next.isEmpty ||
-            next.startsWith('#') ||
-            next.startsWith('>') ||
-            next.startsWith(r'$$') ||
-            next.startsWith('<svg') ||
-            next == '---') {
-          break;
-        }
-        i++;
-        para.write(' $next');
-      }
-      blocks.add(_DocBlock(_DocBlockKind.paragraph, para.toString()));
-      i++;
-    }
-    return blocks;
-  }
 }
 
-enum _DocBlockKind { h1, h2, h3, paragraph, displayMath, callout, svg, divider }
+enum EditorialBlockKind {
+  h1,
+  h2,
+  h3,
+  paragraph,
+  displayMath,
+  callout,
+  bulletList,
+  svg,
+  divider,
+}
 
-class _DocBlock {
-  const _DocBlock(this.kind, this.content);
-  final _DocBlockKind kind;
+class EditorialListItem {
+  const EditorialListItem({
+    required this.level,
+    required this.ordered,
+    required this.marker,
+    required this.text,
+  });
+
+  final int level;
+  final bool ordered;
+  final String marker;
+  final String text;
+}
+
+class EditorialDocBlock {
+  const EditorialDocBlock(
+    this.kind,
+    this.content, {
+    this.listItems = const [],
+  });
+
+  final EditorialBlockKind kind;
   final String content;
+  final List<EditorialListItem> listItems;
 }

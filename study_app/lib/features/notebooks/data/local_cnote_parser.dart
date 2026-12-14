@@ -101,10 +101,11 @@ class LocalCnoteParser {
       );
     }
 
-    // Parse `.cnote` metadata JSON if present
+    // Parse `.cnote` metadata JSON if present (either `<name>.cnote` or `metadata.json`)
     Map<String, dynamic> meta = const {};
     for (final entry in entries.entries) {
-      if (entry.key.toLowerCase().endsWith('.cnote')) {
+      final lowerKey = entry.key.toLowerCase();
+      if (lowerKey.endsWith('.cnote') || lowerKey.endsWith('metadata.json')) {
         try {
           final parsed = jsonDecode(utf8.decode(entry.value, allowMalformed: true));
           if (parsed is Map<String, dynamic>) {
@@ -138,6 +139,8 @@ class LocalCnoteParser {
     final embeddedPdf = _extractEmbeddedPdfBytes(meta);
     final embeddedPdfPages =
         embeddedPdf != null ? estimatePdfPageCount(embeddedPdf) : 0;
+    final inferredTemplate = _inferPaperTemplate(meta['paperOrTemplate']);
+    final bookmarkedSet = _parseBookmarkedIndices(meta['bookmarks']);
 
     final cpageNames = entries.keys
         .where((name) => name.toLowerCase().endsWith('.cpage'))
@@ -200,7 +203,8 @@ class LocalCnoteParser {
           notebookId: nbId,
           pageIndex: i,
           orientation: orientation,
-          template: hasPdfBg ? PaperTemplate.blank : PaperTemplate.dotGrid,
+          template: hasPdfBg ? PaperTemplate.blank : inferredTemplate,
+          isBookmarked: bookmarkedSet.contains(i),
           pdfAssetPath: hasPdfBg ? embeddedPdfAssetRef : null,
           pdfPageIndex: hasPdfBg ? i : null,
           strokes: strokes,
@@ -216,7 +220,7 @@ class LocalCnoteParser {
           notebookId: nbId,
           pageIndex: 0,
           orientation: orientation,
-          template: PaperTemplate.dotGrid,
+          template: inferredTemplate,
           updatedAt: nowIso,
         ),
       );
@@ -233,7 +237,7 @@ class LocalCnoteParser {
         folderId: folderId,
         folderName: folderName,
         coverColor: '#3B82C4',
-        defaultTemplate: PaperTemplate.dotGrid,
+        defaultTemplate: inferredTemplate,
         pageCount: pages.length,
         updatedAt: nowIso,
         pages: pages,
@@ -296,6 +300,47 @@ class LocalCnoteParser {
     }
     name = name.replaceAll('_', ' ').trim();
     return name.isEmpty ? 'Cuaderno importado' : name;
+  }
+
+  static PaperTemplate _inferPaperTemplate(Object? rawTemplate) {
+    final s = rawTemplate?.toString().toLowerCase().trim() ?? '';
+    if (s.isEmpty) return PaperTemplate.dotGrid;
+    if (s.contains('cornell')) return PaperTemplate.cornell;
+    if (s.contains('dot')) return PaperTemplate.dotGrid;
+    if (s.contains('axis') || s.contains('axes') || s.contains('coord')) {
+      return PaperTemplate.axes;
+    }
+    if (s.contains('grid') ||
+        s.contains('graph') ||
+        s.contains('square') ||
+        s.contains('millimeter') ||
+        s.contains('cuadr')) {
+      if (s.contains(' s') || s.endsWith('s') || s.contains('small') || s.contains('fine')) {
+        return PaperTemplate.gridFine;
+      }
+      return PaperTemplate.gridMedium;
+    }
+    if (s.contains('line') || s.contains('rule') || s.contains('rayad')) {
+      return PaperTemplate.ruled;
+    }
+    if (s.contains('blank') || s.contains('empty') || s.contains('white') || s.contains('plain')) {
+      return PaperTemplate.blank;
+    }
+    return PaperTemplate.dotGrid;
+  }
+
+  static Set<int> _parseBookmarkedIndices(Object? rawBookmarks) {
+    final out = <int>{};
+    if (rawBookmarks is! List) return out;
+    for (final item in rawBookmarks) {
+      if (item is num) {
+        out.add(item.toInt());
+      } else if (item is Map) {
+        final idx = (item['pageIndex'] ?? item['page'] ?? item['index']) as num?;
+        if (idx != null) out.add(idx.toInt());
+      }
+    }
+    return out;
   }
 
   static String _inferSubjectArea(String title) {
@@ -494,7 +539,64 @@ class LocalCnoteParser {
     return null;
   }
 
-  // ---------------- Pure-Dart ZIP + RFC-1951 Raw Inflate Reader ----------------
+  // ---------------- Pure-Dart ZIP + ZIP64 + RFC-1951 Raw Inflate Reader ----------------
+
+  static int _readUint64LE(ByteData bd, int offset) {
+    final lo = bd.getUint32(offset, Endian.little);
+    final hi = bd.getUint32(offset + 4, Endian.little);
+    return lo + (hi * 0x100000000);
+  }
+
+  /// Parses ZIP64 Extended Information Extra Field (Header ID 0x0001) when
+  /// 32-bit Central Directory fields contain 0xFFFFFFFF sentinels.
+  static ({int uncompSize, int compSize, int localHeaderOffset})
+      _resolveZip64ExtraFields({
+    required Uint8List data,
+    required ByteData bd,
+    required int extraStart,
+    required int extraLen,
+    required int uncompSize32,
+    required int compSize32,
+    required int localHeaderOffset32,
+  }) {
+    var uncomp = uncompSize32;
+    var comp = compSize32;
+    var localOff = localHeaderOffset32;
+    final needsUncomp = uncompSize32 == 0xFFFFFFFF;
+    final needsComp = compSize32 == 0xFFFFFFFF;
+    final needsLocalOff = localHeaderOffset32 == 0xFFFFFFFF;
+    if (!needsUncomp && !needsComp && !needsLocalOff) {
+      return (uncompSize: uncomp, compSize: comp, localHeaderOffset: localOff);
+    }
+
+    final extraEnd = math.min(data.length, extraStart + extraLen);
+    var pos = extraStart;
+    while (pos + 4 <= extraEnd) {
+      final headerId = bd.getUint16(pos, Endian.little);
+      final fieldSize = bd.getUint16(pos + 2, Endian.little);
+      pos += 4;
+      if (pos + fieldSize > extraEnd) break;
+      if (headerId == 0x0001) {
+        var fPos = pos;
+        final fEnd = pos + fieldSize;
+        if (needsUncomp && fPos + 8 <= fEnd) {
+          uncomp = _readUint64LE(bd, fPos);
+          fPos += 8;
+        }
+        if (needsComp && fPos + 8 <= fEnd) {
+          comp = _readUint64LE(bd, fPos);
+          fPos += 8;
+        }
+        if (needsLocalOff && fPos + 8 <= fEnd) {
+          localOff = _readUint64LE(bd, fPos);
+          fPos += 8;
+        }
+        break;
+      }
+      pos += fieldSize;
+    }
+    return (uncompSize: uncomp, compSize: comp, localHeaderOffset: localOff);
+  }
 
   static Map<String, Uint8List> _readZipEntries(Uint8List data) {
     final result = <String, Uint8List>{};
@@ -510,52 +612,182 @@ class LocalCnoteParser {
         break;
       }
     }
-    if (eocdOffset < 0) return result;
 
-    final totalEntries = bd.getUint16(eocdOffset + 10, Endian.little);
-    final cdOffset = bd.getUint32(eocdOffset + 16, Endian.little);
-    var cursor = cdOffset;
+    if (eocdOffset >= 0) {
+      var totalEntries = bd.getUint16(eocdOffset + 10, Endian.little);
+      var cdOffset = bd.getUint32(eocdOffset + 16, Endian.little);
 
-    for (var idx = 0; idx < totalEntries; idx++) {
-      if (cursor + 46 > data.length) break;
-      if (bd.getUint32(cursor, Endian.little) != 0x02014b50) break;
-      final method = bd.getUint16(cursor + 10, Endian.little);
-      final compSize = bd.getUint32(cursor + 20, Endian.little);
-      final nameLen = bd.getUint16(cursor + 28, Endian.little);
-      final extraLen = bd.getUint16(cursor + 30, Endian.little);
-      final commentLen = bd.getUint16(cursor + 32, Endian.little);
-      final localHeaderOffset = bd.getUint32(cursor + 42, Endian.little);
-
-      if (cursor + 46 + nameLen > data.length) break;
-      final name = utf8.decode(
-        Uint8List.sublistView(data, cursor + 46, cursor + 46 + nameLen),
-        allowMalformed: true,
-      );
-      cursor += 46 + nameLen + extraLen + commentLen;
-
-      if (name.endsWith('/')) continue;
-      if (localHeaderOffset + 30 > data.length) continue;
-      if (bd.getUint32(localHeaderOffset, Endian.little) != 0x04034b50) continue;
-
-      final localNameLen = bd.getUint16(localHeaderOffset + 26, Endian.little);
-      final localExtraLen = bd.getUint16(localHeaderOffset + 28, Endian.little);
-      final dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
-      if (dataStart + compSize > data.length) continue;
-
-      final slice = Uint8List.sublistView(data, dataStart, dataStart + compSize);
-      if (method == 0) {
-        result[name] = Uint8List.fromList(slice);
-      } else if (method == 8) {
-        try {
-          result[name] = _RawInflate(slice).inflate();
-        } catch (err) {
-          if (name.toLowerCase().endsWith('.cpage')) {
-            throw FormatException('Error descomprimiendo $name en .cnote: $err');
+      // Resolve ZIP64 EOCD Locator (0x07064b50) + ZIP64 EOCD (0x06064b50) if present
+      if ((totalEntries == 0xFFFF || cdOffset == 0xFFFFFFFF) &&
+          eocdOffset >= 20) {
+        final locOff = eocdOffset - 20;
+        if (bd.getUint32(locOff, Endian.little) == 0x07064b50) {
+          final z64EocdOff = _readUint64LE(bd, locOff + 8);
+          if (z64EocdOff >= 0 &&
+              z64EocdOff + 56 <= data.length &&
+              bd.getUint32(z64EocdOff, Endian.little) == 0x06064b50) {
+            totalEntries = _readUint64LE(bd, z64EocdOff + 32);
+            cdOffset = _readUint64LE(bd, z64EocdOff + 48);
           }
         }
       }
+
+      var cursor = cdOffset;
+      for (var idx = 0; idx < totalEntries; idx++) {
+        if (cursor + 46 > data.length) break;
+        if (bd.getUint32(cursor, Endian.little) != 0x02014b50) break;
+        final method = bd.getUint16(cursor + 10, Endian.little);
+        final compSize32 = bd.getUint32(cursor + 20, Endian.little);
+        final uncompSize32 = bd.getUint32(cursor + 24, Endian.little);
+        final nameLen = bd.getUint16(cursor + 28, Endian.little);
+        final extraLen = bd.getUint16(cursor + 30, Endian.little);
+        final commentLen = bd.getUint16(cursor + 32, Endian.little);
+        final localHeaderOffset32 = bd.getUint32(cursor + 42, Endian.little);
+
+        if (cursor + 46 + nameLen > data.length) break;
+        final name = utf8.decode(
+          Uint8List.sublistView(data, cursor + 46, cursor + 46 + nameLen),
+          allowMalformed: true,
+        );
+        final extraStart = cursor + 46 + nameLen;
+        final resolved = _resolveZip64ExtraFields(
+          data: data,
+          bd: bd,
+          extraStart: extraStart,
+          extraLen: extraLen,
+          uncompSize32: uncompSize32,
+          compSize32: compSize32,
+          localHeaderOffset32: localHeaderOffset32,
+        );
+        cursor += 46 + nameLen + extraLen + commentLen;
+
+        if (name.endsWith('/')) continue;
+        final localHeaderOffset = resolved.localHeaderOffset;
+        final compSize = resolved.compSize;
+        if (localHeaderOffset < 0 || localHeaderOffset + 30 > data.length) {
+          continue;
+        }
+        if (bd.getUint32(localHeaderOffset, Endian.little) != 0x04034b50) {
+          continue;
+        }
+
+        final localNameLen = bd.getUint16(localHeaderOffset + 26, Endian.little);
+        final localExtraLen = bd.getUint16(localHeaderOffset + 28, Endian.little);
+        final dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
+        if (compSize < 0 || dataStart + compSize > data.length) continue;
+
+        final slice = Uint8List.sublistView(data, dataStart, dataStart + compSize);
+        _storeExtractedEntry(result, name, method, slice);
+      }
+    }
+
+    // Fallback: sequential Local File Header scanner (recovers archives with missing/truncated EOCD)
+    if (result.isEmpty) {
+      _scanLocalZipHeadersFallback(data, bd, result);
     }
     return result;
+  }
+
+  static void _storeExtractedEntry(
+    Map<String, Uint8List> result,
+    String name,
+    int method,
+    Uint8List slice,
+  ) {
+    if (method == 0) {
+      result[name] = Uint8List.fromList(slice);
+    } else if (method == 8) {
+      try {
+        result[name] = _RawInflate(slice).inflate();
+      } catch (err) {
+        if (name.toLowerCase().endsWith('.cpage')) {
+          throw FormatException('Error descomprimiendo $name en .cnote: $err');
+        }
+      }
+    }
+  }
+
+  static void _scanLocalZipHeadersFallback(
+    Uint8List data,
+    ByteData bd,
+    Map<String, Uint8List> result,
+  ) {
+    var pos = 0;
+    while (pos + 30 <= data.length) {
+      if (bd.getUint32(pos, Endian.little) != 0x04034b50) break;
+      final flags = bd.getUint16(pos + 6, Endian.little);
+      final method = bd.getUint16(pos + 8, Endian.little);
+      final compSize32 = bd.getUint32(pos + 18, Endian.little);
+      final uncompSize32 = bd.getUint32(pos + 22, Endian.little);
+      final nameLen = bd.getUint16(pos + 26, Endian.little);
+      final extraLen = bd.getUint16(pos + 28, Endian.little);
+      final dataStart = pos + 30 + nameLen + extraLen;
+      if (dataStart > data.length) break;
+
+      final name = utf8.decode(
+        Uint8List.sublistView(data, pos + 30, pos + 30 + nameLen),
+        allowMalformed: true,
+      );
+      final resolved = _resolveZip64ExtraFields(
+        data: data,
+        bd: bd,
+        extraStart: pos + 30 + nameLen,
+        extraLen: extraLen,
+        uncompSize32: uncompSize32,
+        compSize32: compSize32,
+        localHeaderOffset32: pos,
+      );
+      var compSize = resolved.compSize;
+      final hasDataDescriptor = (flags & 0x0008) != 0;
+
+      if (hasDataDescriptor && (compSize == 0 || compSize == 0xFFFFFFFF)) {
+        // Locate next PK header (data descriptor 0x08074b50 or next local header 0x04034b50 / CD 0x02014b50)
+        var scan = dataStart;
+        var foundEnd = -1;
+        var descriptorBytes = 0;
+        while (scan + 4 <= data.length) {
+          final sig = bd.getUint32(scan, Endian.little);
+          if (sig == 0x08074b50) {
+            foundEnd = scan;
+            // ZIP64 descriptor = 24 bytes (sig+crc+8+8), standard = 16 bytes (sig+crc+4+4)
+            final nextAfter24 = scan + 24;
+            final isZ64Desc = nextAfter24 + 4 <= data.length &&
+                (bd.getUint32(nextAfter24, Endian.little) == 0x04034b50 ||
+                    bd.getUint32(nextAfter24, Endian.little) == 0x02014b50);
+            descriptorBytes = isZ64Desc ? 24 : 16;
+            break;
+          }
+          if (sig == 0x04034b50 || sig == 0x02014b50) {
+            foundEnd = scan;
+            descriptorBytes = 0;
+            break;
+          }
+          scan++;
+        }
+        if (foundEnd < dataStart) break;
+        compSize = foundEnd - dataStart;
+        if (!name.endsWith('/')) {
+          _storeExtractedEntry(
+            result,
+            name,
+            method,
+            Uint8List.sublistView(data, dataStart, foundEnd),
+          );
+        }
+        pos = foundEnd + descriptorBytes;
+      } else {
+        if (compSize < 0 || dataStart + compSize > data.length) break;
+        if (!name.endsWith('/')) {
+          _storeExtractedEntry(
+            result,
+            name,
+            method,
+            Uint8List.sublistView(data, dataStart, dataStart + compSize),
+          );
+        }
+        pos = dataStart + compSize;
+      }
+    }
   }
 }
 

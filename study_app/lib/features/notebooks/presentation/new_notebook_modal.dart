@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/utils/discipline_labels.dart';
 import '../domain/notebook_models.dart';
@@ -680,23 +681,35 @@ class _ModalTabPill extends StatelessWidget {
   }
 }
 
-/// Reusable visual notebook cover artwork used in both NewNotebookModal and NotebooksHomeScreen.
+/// Atelier Editorial de Autor notebook cover artwork:
+/// tactile stitched cloth spine, bound cream page edge, Fraunces bookplate title,
+/// and optional live page-1 stroke miniature preview.
 class NotebookCoverArt extends StatelessWidget {
   const NotebookCoverArt({
     super.key,
     required this.color,
     required this.style,
     required this.title,
+    this.subjectLabel,
+    this.previewStrokes = const [],
+    this.previewPageWidth = kLetterPortraitWidth,
+    this.previewPageHeight = kLetterPortraitHeight,
   });
 
   final Color color;
   final NotebookCoverStyle style;
   final String title;
+  final String? subjectLabel;
+  final List<InkStroke> previewStrokes;
+  final double previewPageWidth;
+  final double previewPageHeight;
 
   @override
   Widget build(BuildContext context) {
-    final lightTint = Color.lerp(color, Colors.white, 0.25)!;
-    final darkTint = Color.lerp(color, Colors.black, 0.22)!;
+    final lightTint = Color.lerp(color, Colors.white, 0.18)!;
+    final darkTint = Color.lerp(color, Colors.black, 0.28)!;
+    final spineColor = Color.lerp(color, Colors.black, 0.34)!;
+    final hasPreview = previewStrokes.isNotEmpty;
 
     return Container(
       decoration: BoxDecoration(
@@ -707,81 +720,286 @@ class NotebookCoverArt extends StatelessWidget {
             NotebookCoverStyle.minimal => [lightTint, color],
             NotebookCoverStyle.editorial => [darkTint, color],
             NotebookCoverStyle.geometric => [color, darkTint],
-            NotebookCoverStyle.classic => [color, lightTint],
+            NotebookCoverStyle.classic => [color, Color.lerp(color, darkTint, 0.35)!],
           },
         ),
       ),
       child: Stack(
         children: [
-          // Spine strip on left
+          // Tactile stitched cloth binding spine on left
           Positioned(
             left: 0,
             top: 0,
             bottom: 0,
-            width: 10,
-            child: Container(color: Colors.black.withValues(alpha: 0.16)),
+            width: 15,
+            child: CustomPaint(
+              painter: _StitchedSpinePainter(spineColor: spineColor),
+            ),
           ),
+
+          // Subtle stacked cream paper-edge strips on right
+          Positioned(
+            right: 0,
+            top: 4,
+            bottom: 4,
+            width: 4,
+            child: Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFFF7F2E7).withValues(alpha: 0.78),
+                border: Border(
+                  left: BorderSide(
+                    color: Colors.black.withValues(alpha: 0.14),
+                    width: 0.6,
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+          // Subtle geometric motifs for geometric style
           if (style == NotebookCoverStyle.geometric) ...[
             Positioned(
               right: -18,
               top: -18,
               child: Container(
-                width: 68,
-                height: 68,
+                width: 72,
+                height: 72,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: Colors.white.withValues(alpha: 0.16),
-                ),
-              ),
-            ),
-            Positioned(
-              left: 18,
-              bottom: 18,
-              child: Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(10),
-                  color: Colors.white.withValues(alpha: 0.14),
-                ),
-              ),
-            ),
-          ],
-          if (style == NotebookCoverStyle.editorial)
-            Positioned(
-              left: 18,
-              right: 12,
-              top: 16,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.92),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF1A1816),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.22),
+                    width: 1.2,
                   ),
                 ),
               ),
             ),
-          if (style == NotebookCoverStyle.classic)
-            Center(
-              child: Icon(
-                CupertinoIcons.book_fill,
-                size: 26,
-                color: Colors.white.withValues(alpha: 0.85),
+            Positioned(
+              right: 14,
+              bottom: 14,
+              child: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.2),
+                    width: 1.0,
+                  ),
+                ),
               ),
             ),
+          ],
+
+          // Atelier bookplate title + live Page-1 stroke preview inset
+          Positioned.fill(
+            left: 22,
+            right: 12,
+            top: 12,
+            bottom: 12,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Ivory linen bookplate with Fraunces title
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFDF9F1).withValues(alpha: 0.94),
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(
+                      color: const Color(0xFF1A1816).withValues(alpha: 0.12),
+                      width: 0.8,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.12),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (subjectLabel != null && subjectLabel!.isNotEmpty) ...[
+                        Text(
+                          subjectLabel!.toUpperCase(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: AppTheme.fontBody,
+                            fontSize: 7.5,
+                            letterSpacing: 0.9,
+                            fontWeight: FontWeight.w700,
+                            color: color.withValues(alpha: 0.85),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                      ],
+                      Text(
+                        title,
+                        maxLines: hasPreview ? 2 : 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: AppTheme.fontDisplay,
+                          fontSize: 12,
+                          height: 1.18,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF1A1816),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+
+                // Live Page-1 miniature preview when notebook has strokes,
+                // or subtle Atelier stationery emblem when blank
+                Expanded(
+                  child: hasPreview
+                      ? Container(
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFFDF8).withValues(alpha: 0.92),
+                            borderRadius: BorderRadius.circular(5),
+                            border: Border.all(
+                              color: Colors.black.withValues(alpha: 0.1),
+                              width: 0.7,
+                            ),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(4.5),
+                            child: CustomPaint(
+                              painter: _CoverMiniPagePainter(
+                                strokes: previewStrokes,
+                                pageWidth: previewPageWidth,
+                                pageHeight: previewPageHeight,
+                              ),
+                            ),
+                          ),
+                        )
+                      : Align(
+                          alignment: Alignment.bottomRight,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              'KANDLY',
+                              style: TextStyle(
+                                fontFamily: AppTheme.fontDisplay,
+                                fontSize: 8,
+                                letterSpacing: 1.4,
+                                color: Colors.white.withValues(alpha: 0.85),
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
   }
+}
+
+class _StitchedSpinePainter extends CustomPainter {
+  const _StitchedSpinePainter({required this.spineColor});
+
+  final Color spineColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = spineColor);
+
+    // Subtle recessed gutter highlight & shadow
+    canvas.drawLine(
+      Offset(size.width - 1.5, 0),
+      Offset(size.width - 1.5, size.height),
+      Paint()
+        ..color = Colors.black.withValues(alpha: 0.25)
+        ..strokeWidth = 1.0,
+    );
+    canvas.drawLine(
+      Offset(size.width - 0.5, 0),
+      Offset(size.width - 0.5, size.height),
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.18)
+        ..strokeWidth = 0.8,
+    );
+
+    // Japanese saddle-stitch thread ticks along the spine
+    final stitchPaint = Paint()
+      ..color = const Color(0xFFFDF8EE).withValues(alpha: 0.42)
+      ..strokeWidth = 1.0
+      ..strokeCap = StrokeCap.round;
+    const x = 7.0;
+    for (double y = 10.0; y < size.height - 8.0; y += 11.0) {
+      canvas.drawLine(Offset(x, y), Offset(x, y + 4.5), stitchPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _StitchedSpinePainter oldDelegate) =>
+      oldDelegate.spineColor != spineColor;
+}
+
+class _CoverMiniPagePainter extends CustomPainter {
+  const _CoverMiniPagePainter({
+    required this.strokes,
+    required this.pageWidth,
+    required this.pageHeight,
+  });
+
+  final List<InkStroke> strokes;
+  final double pageWidth;
+  final double pageHeight;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (strokes.isEmpty || pageWidth <= 0 || pageHeight <= 0) return;
+    // Faint stationery dot hint
+    final sx = size.width / pageWidth;
+    final sy = size.height / pageHeight;
+    final scale = sx < sy ? sx : sy;
+    final ox = (size.width - pageWidth * scale) * 0.5;
+    final oy = (size.height - pageHeight * scale) * 0.5;
+
+    final maxStrokes = strokes.length > 160 ? 160 : strokes.length;
+    for (var si = 0; si < maxStrokes; si++) {
+      final s = strokes[si];
+      if (s.points.length < 2) continue;
+      final path = Path()
+        ..moveTo(ox + s.points.first.x * scale, oy + s.points.first.y * scale);
+      final step = s.points.length > 40 ? 2 : 1;
+      for (var i = step; i < s.points.length; i += step) {
+        path.lineTo(ox + s.points[i].x * scale, oy + s.points[i].y * scale);
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = s.color.withValues(alpha: s.isHighlighter ? 0.25 : 0.82)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = (s.baseWidth * scale).clamp(0.7, 3.0)
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CoverMiniPagePainter oldDelegate) =>
+      !identical(oldDelegate.strokes, strokes);
 }
 
 class _PaperThumbPainter extends CustomPainter {

@@ -35,6 +35,15 @@ class _ActiveOverlayController extends ChangeNotifier {
   Offset? lassoRectStart;
   Offset? lassoRectEnd;
   Offset selectionDragAccum = Offset.zero;
+  final ValueNotifier<Offset> selectionDragNotifier = ValueNotifier<Offset>(
+    Offset.zero,
+  );
+
+  void setSelectionDragAccum(Offset next) {
+    selectionDragAccum = next;
+    selectionDragNotifier.value = next;
+    notifyListeners();
+  }
 
   InkStroke? buildActiveStrokeSnapshot() {
     final meta = activeStrokeMeta;
@@ -48,6 +57,12 @@ class _ActiveOverlayController extends ChangeNotifier {
   }
 
   void notify() => notifyListeners();
+
+  @override
+  void dispose() {
+    selectionDragNotifier.dispose();
+    super.dispose();
+  }
 }
 
 /// Custom GestureArena participant that immediately claims Apple Pencil (stylus) pointers
@@ -199,8 +214,13 @@ class PageCanvasView extends StatefulWidget {
     required this.toolMode,
     required this.inkColor,
     required this.strokeWidth,
+    this.inkOpacity = 1.0,
+    this.eraserRadius = 16.0,
     required this.stylusOnly,
     this.autoShapeEnabled = true,
+    this.holdToSnapMs = 650,
+    this.stabilizerAlpha = 0.0,
+    this.writingSoundEnabled = false,
     required this.highlighterStraightLine,
     required this.eraserHighlighterOnly,
     required this.ruler,
@@ -235,8 +255,13 @@ class PageCanvasView extends StatefulWidget {
   final CanvasToolMode toolMode;
   final Color inkColor;
   final double strokeWidth;
+  final double inkOpacity;
+  final double eraserRadius;
   final bool stylusOnly;
   final bool autoShapeEnabled;
+  final int holdToSnapMs;
+  final double stabilizerAlpha;
+  final bool writingSoundEnabled;
   final bool highlighterStraightLine;
   final bool eraserHighlighterOnly;
   final RulerOverlayState ruler;
@@ -275,11 +300,17 @@ class PageCanvasViewState extends State<PageCanvasView> {
   final SpatialStrokeIndex _spatialIndex = SpatialStrokeIndex();
   final _ActiveOverlayController _overlayCtrl = _ActiveOverlayController();
   ui.Picture? _committedPicture;
+  ui.Picture? _selectedStrokesPicture;
+  Set<String> _cachedSelectedIds = const {};
+  Path? _cachedSelectionDashedPath;
+  List<Offset> _cachedDashedPolygon = const [];
+  Rect? _cachedDashedRect;
   bool? _committedIsDark;
   Color? _committedSurfaceColor;
   int _committedCacheKey = 0;
   ui.Image? _pdfBgImage;
   Uint8List? _lastPdfBytes;
+  int _lastWritingClickMs = 0;
 
   // Active 120 Hz stroke & interactive Auto-Shape control-point state
   int? _draggingControlPointIndex;
@@ -327,13 +358,70 @@ class PageCanvasViewState extends State<PageCanvasView> {
     if (!identical(oldWidget.page.strokes, widget.page.strokes) ||
         oldWidget.page.template != widget.page.template ||
         oldWidget.page.orientation != widget.page.orientation ||
-        oldWidget.audioPlaybackMs != widget.audioPlaybackMs) {
+        oldWidget.audioPlaybackMs != widget.audioPlaybackMs ||
+        !_setsEqual(oldWidget.selectedStrokeIds, widget.selectedStrokeIds)) {
       _spatialIndex.rebuild(widget.page.strokes);
       _invalidateCommittedCache();
+    }
+    if (!identical(oldWidget.selectionPolygon, widget.selectionPolygon) ||
+        oldWidget.selectionBbox != widget.selectionBbox) {
+      _rebuildCachedSelectionDashedPath();
     }
     if (oldWidget.pdfBackgroundBytes != widget.pdfBackgroundBytes) {
       _decodePdfImageIfNeeded();
     }
+  }
+
+  static bool _setsEqual(Set<String> a, Set<String> b) =>
+      a.length == b.length && a.containsAll(b);
+
+  void _rebuildCachedSelectionDashedPath() {
+    if (widget.selectionPolygon.length >= 3) {
+      if (identical(_cachedDashedPolygon, widget.selectionPolygon) &&
+          _cachedSelectionDashedPath != null) {
+        return;
+      }
+      _cachedDashedPolygon = widget.selectionPolygon;
+      _cachedDashedRect = null;
+      final polyPath = Path()
+        ..moveTo(widget.selectionPolygon.first.dx, widget.selectionPolygon.first.dy);
+      for (var i = 1; i < widget.selectionPolygon.length; i++) {
+        polyPath.lineTo(widget.selectionPolygon[i].dx, widget.selectionPolygon[i].dy);
+      }
+      polyPath.close();
+      _cachedSelectionDashedPath = _buildDashedPath(polyPath);
+      return;
+    }
+    final box = widget.selectionBbox;
+    if (box != null && !box.isEmpty) {
+      if (_cachedDashedRect == box && _cachedSelectionDashedPath != null) {
+        return;
+      }
+      _cachedDashedPolygon = const [];
+      _cachedDashedRect = box;
+      final rectPath = Path()
+        ..addRRect(
+          RRect.fromRectAndRadius(box.inflate(6), const Radius.circular(8)),
+        );
+      _cachedSelectionDashedPath = _buildDashedPath(rectPath);
+      return;
+    }
+    _cachedDashedPolygon = const [];
+    _cachedDashedRect = null;
+    _cachedSelectionDashedPath = null;
+  }
+
+  static Path _buildDashedPath(Path source, {double dashLen = 7.0, double gapLen = 5.0}) {
+    final dashed = Path();
+    for (final metric in source.computeMetrics()) {
+      var dist = 0.0;
+      while (dist < metric.length) {
+        final end = math.min(dist + dashLen, metric.length);
+        dashed.addPath(metric.extractPath(dist, end), Offset.zero);
+        dist += dashLen + gapLen;
+      }
+    }
+    return dashed;
   }
 
   void _commitEditingAutoShape() {
@@ -353,6 +441,7 @@ class PageCanvasViewState extends State<PageCanvasView> {
     _laserFadeTimer?.cancel();
     _overlayCtrl.dispose();
     _committedPicture?.dispose();
+    _selectedStrokesPicture?.dispose();
     _pdfBgImage?.dispose();
     super.dispose();
   }
@@ -369,6 +458,9 @@ class PageCanvasViewState extends State<PageCanvasView> {
   void _invalidateCommittedCache() {
     _committedPicture?.dispose();
     _committedPicture = null;
+    _selectedStrokesPicture?.dispose();
+    _selectedStrokesPicture = null;
+    _cachedSelectedIds = const {};
     _committedCacheKey++;
   }
 
@@ -620,7 +712,7 @@ class PageCanvasViewState extends State<PageCanvasView> {
         widget.toolMode == CanvasToolMode.lassoRect) {
       if (_isPointInsideSelection(pos)) {
         _draggingSelection = true;
-        _overlayCtrl.selectionDragAccum = Offset.zero;
+        _overlayCtrl.setSelectionDragAccum(Offset.zero);
         _lastStylusPos = pos;
         return;
       }
@@ -644,10 +736,16 @@ class PageCanvasViewState extends State<PageCanvasView> {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     _lastPointMs = nowMs;
     _lastStylusPos = snappedPos;
+    if (widget.writingSoundEnabled) {
+      _lastWritingClickMs = nowMs;
+      SystemSound.play(SystemSoundType.click);
+    }
     final pressure = _extractPressure(e);
     final tilt = e.tilt;
     final toolKind = _inkToolKindForMode(widget.toolMode);
-    final opacity = toolKind == InkToolKind.highlighter ? 0.34 : 1.0;
+    final opacity = toolKind == InkToolKind.highlighter
+        ? (widget.inkOpacity * 0.42).clamp(0.14, 0.52)
+        : widget.inkOpacity.clamp(0.15, 1.0);
 
     final firstPt = InkPoint(
       x: snappedPos.dx,
@@ -714,8 +812,9 @@ class PageCanvasViewState extends State<PageCanvasView> {
     if (widget.toolMode == CanvasToolMode.lassoFreehand ||
         widget.toolMode == CanvasToolMode.lassoRect) {
       if (_draggingSelection) {
-        _overlayCtrl.selectionDragAccum += e.localDelta;
-        _overlayCtrl.notify();
+        _overlayCtrl.setSelectionDragAccum(
+          _overlayCtrl.selectionDragAccum + e.localDelta,
+        );
         return;
       }
       if (widget.toolMode == CanvasToolMode.lassoFreehand) {
@@ -733,8 +832,12 @@ class PageCanvasViewState extends State<PageCanvasView> {
     final meta = _overlayCtrl.activeStrokeMeta;
     if (meta == null) return;
 
-    final snappedPos = widget.ruler.snapPointIfNearEdge(pos);
-    final prev = _lastStylusPos ?? snappedPos;
+    final rawSnappedPos = widget.ruler.snapPointIfNearEdge(pos);
+    final prev = _lastStylusPos ?? rawSnappedPos;
+    final alpha = widget.stabilizerAlpha.clamp(0.0, 0.82);
+    final snappedPos = alpha > 0.01 && !meta.isStraightLine
+        ? Offset.lerp(rawSnappedPos, prev, alpha)!
+        : rawSnappedPos;
     final dist = (snappedPos - prev).distance;
     if (dist < 1.2) return;
 
@@ -743,6 +846,13 @@ class PageCanvasViewState extends State<PageCanvasView> {
     final velocity = dist / dt;
     _lastPointMs = nowMs;
     _lastStylusPos = snappedPos;
+
+    if (widget.writingSoundEnabled &&
+        nowMs - _lastWritingClickMs > 95 &&
+        dist > 6.0) {
+      _lastWritingClickMs = nowMs;
+      HapticFeedback.selectionClick();
+    }
 
     // Velocity-modulated pressure smoothing for fountain pen feel
     final rawP = _extractPressure(e);
@@ -767,13 +877,14 @@ class PageCanvasViewState extends State<PageCanvasView> {
     _overlayCtrl.snappedMatch = null;
     _overlayCtrl.notify();
 
-    // Reset Hold-to-Snap (~650 ms deliberate hold + stillness check) when Auto-Shapes is enabled
+    // Reset Hold-to-Snap (configurable duration + stillness check) when Auto-Shapes is enabled
     _holdToSnapTimer?.cancel();
     if (widget.autoShapeEnabled &&
+        widget.holdToSnapMs > 0 &&
         meta.tool != InkToolKind.highlighter &&
         !widget.ruler.visible) {
       final anchorSnapshot = snappedPos;
-      _holdToSnapTimer = Timer(const Duration(milliseconds: 650), () {
+      _holdToSnapTimer = Timer(Duration(milliseconds: widget.holdToSnapMs), () {
         if (!mounted || _overlayCtrl.activeStrokeMeta == null) return;
         final curPos = _lastStylusPos;
         if (curPos != null && (curPos - anchorSnapshot).distance > 4.0) {
@@ -821,8 +932,7 @@ class PageCanvasViewState extends State<PageCanvasView> {
       if (_draggingSelection) {
         final delta = _overlayCtrl.selectionDragAccum;
         _draggingSelection = false;
-        _overlayCtrl.selectionDragAccum = Offset.zero;
-        _overlayCtrl.notify();
+        _overlayCtrl.setSelectionDragAccum(Offset.zero);
         if (delta.distance > 1.5) {
           widget.onLassoDragged(delta);
         }
@@ -883,7 +993,7 @@ class PageCanvasViewState extends State<PageCanvasView> {
     _draggingRuler = false;
     _draggingControlPointIndex = null;
     _draggingSelection = false;
-    _overlayCtrl.selectionDragAccum = Offset.zero;
+    _overlayCtrl.setSelectionDragAccum(Offset.zero);
     _holdToSnapTimer?.cancel();
     _overlayCtrl.lassoPoly.clear();
     _overlayCtrl.lassoRectStart = null;
@@ -917,7 +1027,7 @@ class PageCanvasViewState extends State<PageCanvasView> {
     final hits = vectorEraseHitIds(
       index: _eraserWorkingIndex,
       center: pos,
-      radius: math.max(12.0, widget.strokeWidth * 3.0),
+      radius: math.max(8.0, widget.eraserRadius),
       highlighterOnly: widget.eraserHighlighterOnly,
     );
     if (hits.isEmpty) return;
@@ -936,7 +1046,7 @@ class PageCanvasViewState extends State<PageCanvasView> {
     final outcome = partialEraseStrokes(
       index: _eraserWorkingIndex,
       center: pos,
-      radius: math.max(10.0, widget.strokeWidth * 2.5),
+      radius: math.max(7.0, widget.eraserRadius * 0.85),
       nextId: () => _nextId('sub'),
       highlighterOnly: widget.eraserHighlighterOnly,
     );
@@ -1013,16 +1123,21 @@ class PageCanvasViewState extends State<PageCanvasView> {
     };
   }
 
-  ui.Picture _getOrBuildCommittedPicture(KandlyTheme k) {
+  void _ensurePicturesBuilt(KandlyTheme k) {
+    final selIds = widget.selectedStrokeIds;
     if (_committedPicture != null &&
         _committedIsDark == k.isDark &&
-        _committedSurfaceColor == k.surfaceRaised) {
-      return _committedPicture!;
+        _committedSurfaceColor == k.surfaceRaised &&
+        _setsEqual(_cachedSelectedIds, selIds)) {
+      return;
     }
     _committedPicture?.dispose();
     _committedPicture = null;
+    _selectedStrokesPicture?.dispose();
+    _selectedStrokesPicture = null;
     _committedIsDark = k.isDark;
     _committedSurfaceColor = k.surfaceRaised;
+    _cachedSelectedIds = Set<String>.from(selIds);
     _committedCacheKey++;
 
     final recorder = ui.PictureRecorder();
@@ -1052,9 +1167,12 @@ class PageCanvasViewState extends State<PageCanvasView> {
     }
 
     final strokesToDraw = _eraserWorkingStrokes ?? widget.page.strokes;
+    final unselected = selIds.isEmpty
+        ? strokesToDraw
+        : strokesToDraw.where((s) => !selIds.contains(s.id)).toList();
 
-    // 2. Highlighters ALWAYS beneath ink (BlendMode.multiply on paper, translucent screen on dark)
-    for (final s in strokesToDraw.where((st) => st.isHighlighter)) {
+    // 2. Highlighters ALWAYS beneath ink
+    for (final s in unselected.where((st) => st.isHighlighter)) {
       _paintInkStroke(
         canvas,
         s,
@@ -1064,7 +1182,7 @@ class PageCanvasViewState extends State<PageCanvasView> {
     }
 
     // 3. Committed pen/brush/auto-shape strokes
-    for (final s in strokesToDraw.where((st) => !st.isHighlighter)) {
+    for (final s in unselected.where((st) => !st.isHighlighter)) {
       _paintInkStroke(
         canvas,
         s,
@@ -1072,9 +1190,36 @@ class PageCanvasViewState extends State<PageCanvasView> {
         audioPlaybackMs: widget.audioPlaybackMs,
       );
     }
-
     _committedPicture = recorder.endRecording();
-    return _committedPicture!;
+
+    // 4. Separate cached ui.Picture for Lasso-selected strokes so dragging moves
+    // ALL selected strokes at 120 FPS with a single GPU canvas.translate!
+    if (selIds.isNotEmpty) {
+      final selectedList = strokesToDraw
+          .where((s) => selIds.contains(s.id))
+          .toList();
+      if (selectedList.isNotEmpty) {
+        final selRecorder = ui.PictureRecorder();
+        final selCanvas = Canvas(selRecorder);
+        for (final s in selectedList.where((st) => st.isHighlighter)) {
+          _paintInkStroke(
+            selCanvas,
+            s,
+            theme: k,
+            audioPlaybackMs: widget.audioPlaybackMs,
+          );
+        }
+        for (final s in selectedList.where((st) => !st.isHighlighter)) {
+          _paintInkStroke(
+            selCanvas,
+            s,
+            theme: k,
+            audioPlaybackMs: widget.audioPlaybackMs,
+          );
+        }
+        _selectedStrokesPicture = selRecorder.endRecording();
+      }
+    }
   }
 
   @override
@@ -1082,7 +1227,9 @@ class PageCanvasViewState extends State<PageCanvasView> {
     final k = context.kandly;
     final pageW = widget.page.width;
     final pageH = widget.page.height;
-    final committedPic = _getOrBuildCommittedPicture(k);
+    _ensurePicturesBuilt(k);
+    _rebuildCachedSelectionDashedPath();
+    final committedPic = _committedPicture!;
 
     final isInkOrEraseTool =
         widget.toolMode == CanvasToolMode.fountainPen ||
@@ -1153,6 +1300,9 @@ class PageCanvasViewState extends State<PageCanvasView> {
                 pageWidth: pageW,
                 pageHeight: pageH,
                 isSelected: widget.selectedObjectIds.contains(obj.id),
+                selectionDragOffset: widget.selectedObjectIds.contains(obj.id)
+                    ? _overlayCtrl.selectionDragNotifier
+                    : null,
                 passThroughInk:
                     isInkOrEraseTool &&
                     !widget.selectedObjectIds.contains(obj.id) &&
@@ -1162,7 +1312,7 @@ class PageCanvasViewState extends State<PageCanvasView> {
                 onDelete: () => widget.onDeleteObject(obj),
               ),
 
-            // LAYER 3: Isolated 120 Hz Active Stroke / Laser / Freehand Lasso / Ruler / Focus Highlight
+            // LAYER 3: Isolated 120 Hz Active Stroke / Selected Strokes GPU Translate / Laser / Freehand Lasso / Ruler
             IgnorePointer(
               child: RepaintBoundary(
                 child: CustomPaint(
@@ -1170,6 +1320,8 @@ class PageCanvasViewState extends State<PageCanvasView> {
                   painter: _ActiveOverlayPainter(
                     controller: _overlayCtrl,
                     theme: k,
+                    selectedStrokesPicture: _selectedStrokesPicture,
+                    cachedSelectionDashedPath: _cachedSelectionDashedPath,
                     selectionBbox: widget.selectionBbox,
                     selectionPolygon: widget.selectionPolygon,
                     highlightBbox: widget.highlightBbox,
@@ -1433,6 +1585,8 @@ class _ActiveOverlayPainter extends CustomPainter {
   _ActiveOverlayPainter({
     required this.controller,
     required this.theme,
+    required this.selectedStrokesPicture,
+    required this.cachedSelectionDashedPath,
     required this.selectionBbox,
     required this.selectionPolygon,
     required this.highlightBbox,
@@ -1441,6 +1595,8 @@ class _ActiveOverlayPainter extends CustomPainter {
 
   final _ActiveOverlayController controller;
   final KandlyTheme theme;
+  final ui.Picture? selectedStrokesPicture;
+  final Path? cachedSelectionDashedPath;
   final Rect? selectionBbox;
   final List<Offset> selectionPolygon;
   final AnchorBBox? highlightBbox;
@@ -1576,50 +1732,53 @@ class _ActiveOverlayPainter extends CustomPainter {
       );
     }
 
-    // 5. Committed Lasso selection: PRESERVES exact freehand contour (never turns into a rectangle!)
-    if (selectionPolygon.length >= 3) {
-      final p = Path()
-        ..moveTo(
-          selectionPolygon.first.dx + dragAccum.dx,
-          selectionPolygon.first.dy + dragAccum.dy,
+    // 5. Committed Lasso selection: GPU-translated selected strokes + precomputed dashed contour (120 FPS!)
+    if (selectedStrokesPicture != null ||
+        selectionPolygon.length >= 3 ||
+        (selectionBbox != null && !selectionBbox!.isEmpty)) {
+      canvas.save();
+      canvas.translate(dragAccum.dx, dragAccum.dy);
+
+      // Soft selection fill tint beneath the moving strokes
+      if (selectionPolygon.length >= 3) {
+        final fillPoly = Path()
+          ..moveTo(selectionPolygon.first.dx, selectionPolygon.first.dy);
+        for (var i = 1; i < selectionPolygon.length; i++) {
+          fillPoly.lineTo(selectionPolygon[i].dx, selectionPolygon[i].dy);
+        }
+        fillPoly.close();
+        canvas.drawPath(
+          fillPoly,
+          Paint()..color = accentColor.withValues(alpha: 0.08),
         );
-      for (var i = 1; i < selectionPolygon.length; i++) {
-        p.lineTo(
-          selectionPolygon[i].dx + dragAccum.dx,
-          selectionPolygon[i].dy + dragAccum.dy,
+      } else if (selectionBbox != null && !selectionBbox!.isEmpty) {
+        final rr = RRect.fromRectAndRadius(
+          selectionBbox!.inflate(6),
+          const Radius.circular(8),
+        );
+        canvas.drawRRect(
+          rr,
+          Paint()..color = accentColor.withValues(alpha: 0.07),
         );
       }
-      p.close();
-      canvas.drawPath(
-        p,
-        Paint()..color = accentColor.withValues(alpha: 0.08),
-      );
-      _drawDashedPath(
-        canvas,
-        p,
-        Paint()
-          ..color = accentColor
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.0
-          ..strokeCap = StrokeCap.round,
-      );
-    } else if (selectionBbox != null && !selectionBbox!.isEmpty) {
-      final shifted = selectionBbox!.shift(dragAccum);
-      final rr = RRect.fromRectAndRadius(
-        shifted.inflate(6),
-        const Radius.circular(8),
-      );
-      canvas.drawRRect(
-        rr,
-        Paint()..color = accentColor.withValues(alpha: 0.07),
-      );
-      canvas.drawRRect(
-        rr,
-        Paint()
-          ..color = accentColor
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.8,
-      );
+
+      // Draw cached selected strokes picture in ONE O(1) GPU call!
+      if (selectedStrokesPicture != null) {
+        canvas.drawPicture(selectedStrokesPicture!);
+      }
+
+      // Draw precomputed dashed contour (zero computeMetrics() per frame!)
+      if (cachedSelectionDashedPath != null) {
+        canvas.drawPath(
+          cachedSelectionDashedPath!,
+          Paint()
+            ..color = accentColor
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.9
+            ..strokeCap = StrokeCap.round,
+        );
+      }
+      canvas.restore();
     }
 
     // 6. Interactive Ruler & Protractor Overlay
@@ -1685,6 +1844,7 @@ class _CanvasObjectOverlay extends StatefulWidget {
     required this.pageWidth,
     required this.pageHeight,
     required this.isSelected,
+    this.selectionDragOffset,
     this.passThroughInk = false,
     required this.onUpdate,
     required this.onEdit,
@@ -1695,6 +1855,7 @@ class _CanvasObjectOverlay extends StatefulWidget {
   final double pageWidth;
   final double pageHeight;
   final bool isSelected;
+  final ValueNotifier<Offset>? selectionDragOffset;
   final bool passThroughInk;
   final ValueChanged<CanvasObject> onUpdate;
   final VoidCallback onEdit;
@@ -1935,12 +2096,7 @@ class _CanvasObjectOverlayState extends State<_CanvasObjectOverlay> {
         );
     }
 
-    return Positioned(
-      left: left,
-      top: top,
-      width: width,
-      height: height,
-      child: IgnorePointer(
+    final contentWidget = IgnorePointer(
         ignoring: widget.passThroughInk,
         child: Transform.rotate(
           angle: object.rotation,
@@ -2014,7 +2170,29 @@ class _CanvasObjectOverlayState extends State<_CanvasObjectOverlay> {
             ],
           ),
         ),
-      ),
+      );
+
+    final dragListenable = widget.selectionDragOffset;
+    if (dragListenable != null) {
+      return ValueListenableBuilder<Offset>(
+        valueListenable: dragListenable,
+        builder: (_, selDelta, child) => Positioned(
+          left: (left + selDelta.dx).clamp(0.0, maxLeft),
+          top: (top + selDelta.dy).clamp(0.0, maxTop),
+          width: width,
+          height: height,
+          child: child!,
+        ),
+        child: contentWidget,
+      );
+    }
+
+    return Positioned(
+      left: left,
+      top: top,
+      width: width,
+      height: height,
+      child: contentWidget,
     );
   }
 }

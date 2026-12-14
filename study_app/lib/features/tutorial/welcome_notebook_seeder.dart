@@ -127,7 +127,7 @@ $$\int_{\partial \Omega} \omega = \int_{\Omega} \mathrm{d}\omega$$
 ## Cómo sacar el máximo provecho en 60 segundos
 
 - **Apple Pencil sin deslizamientos:** Escribe libremente; el lápiz nunca moverá la hoja. Usa 1 o 2 dedos para desplazar y hacer zoom.
-- **Lazo Libre real:** Rodea trazos con la forma que quieras; el contorno libre se conserva para moverlos o aplicar **Lazo Cognitivo** (OCR → LaTeX, Auditar, Destilar Flashcard).
+- **Lazo Libre rápido:** Rodea trazos con la forma que quieras; muévelos con fluidez a 120 FPS o abre **IA ▾** (LaTeX, Gráfico, Auditar, Flashcard).
 - **Documento Editorial:** Pulsa **Convertir esta página** arriba para transformar apuntes manuscritos en tipografía limpia, ecuaciones LaTeX y diagramas exportables a `.pdf`, `.md` o `.tex`.
 ''';
 

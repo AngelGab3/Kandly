@@ -5,6 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/di/providers.dart';
 
+enum FocusTimerMode {
+  timer('Temporizador'),
+  pomodoro('Pomodoro'),
+  stopwatch('Cronómetro');
+
+  const FocusTimerMode(this.label);
+  final String label;
+}
+
 enum PomodoroPreset {
   classic25('25/5', 25, 5),
   deep50('50/10', 50, 10),
@@ -21,57 +30,108 @@ enum PomodoroPhase { focus, breakTime }
 
 class PomodoroState {
   const PomodoroState({
+    this.mode = FocusTimerMode.pomodoro,
     this.phase = PomodoroPhase.focus,
     this.preset = PomodoroPreset.classic25,
     this.workMinutes = 25,
     this.breakMinutes = 5,
     this.remainingSeconds = 25 * 60,
     this.totalSeconds = 25 * 60,
+    this.timerHours = 0,
+    this.timerMinutes = 25,
+    this.timerSeconds = 0,
+    this.timerRemainingSeconds = 25 * 60,
+    this.timerTotalSeconds = 25 * 60,
+    this.stopwatchSeconds = 0,
+    this.soundEnabled = true,
     this.isRunning = false,
     this.completedCycles = 0,
     this.todayFocusMinutes = 0,
     this.pillVisible = false,
   });
 
+  final FocusTimerMode mode;
   final PomodoroPhase phase;
   final PomodoroPreset preset;
   final int workMinutes;
   final int breakMinutes;
   final int remainingSeconds;
   final int totalSeconds;
+  final int timerHours;
+  final int timerMinutes;
+  final int timerSeconds;
+  final int timerRemainingSeconds;
+  final int timerTotalSeconds;
+  final int stopwatchSeconds;
+  final bool soundEnabled;
   final bool isRunning;
   final int completedCycles;
   final int todayFocusMinutes;
   final bool pillVisible;
 
-  double get progress => totalSeconds <= 0
-      ? 0.0
-      : (1.0 - (remainingSeconds / totalSeconds)).clamp(0.0, 1.0);
+  double get progress {
+    if (mode == FocusTimerMode.stopwatch) {
+      return (stopwatchSeconds % 60) / 60.0;
+    }
+    if (mode == FocusTimerMode.timer) {
+      return timerTotalSeconds <= 0
+          ? 0.0
+          : (1.0 - (timerRemainingSeconds / timerTotalSeconds)).clamp(0.0, 1.0);
+    }
+    return totalSeconds <= 0
+        ? 0.0
+        : (1.0 - (remainingSeconds / totalSeconds)).clamp(0.0, 1.0);
+  }
 
   String get formattedRemaining {
-    final m = (remainingSeconds ~/ 60).toString().padLeft(2, '0');
-    final s = (remainingSeconds % 60).toString().padLeft(2, '0');
+    final secs = switch (mode) {
+      FocusTimerMode.pomodoro => remainingSeconds,
+      FocusTimerMode.timer => timerRemainingSeconds,
+      FocusTimerMode.stopwatch => stopwatchSeconds,
+    };
+    final h = secs ~/ 3600;
+    final m = ((secs % 3600) ~/ 60).toString().padLeft(2, '0');
+    final s = (secs % 60).toString().padLeft(2, '0');
+    if (h > 0) {
+      return '$h:$m:$s';
+    }
     return '$m:$s';
   }
 
   PomodoroState copyWith({
+    FocusTimerMode? mode,
     PomodoroPhase? phase,
     PomodoroPreset? preset,
     int? workMinutes,
     int? breakMinutes,
     int? remainingSeconds,
     int? totalSeconds,
+    int? timerHours,
+    int? timerMinutes,
+    int? timerSeconds,
+    int? timerRemainingSeconds,
+    int? timerTotalSeconds,
+    int? stopwatchSeconds,
+    bool? soundEnabled,
     bool? isRunning,
     int? completedCycles,
     int? todayFocusMinutes,
     bool? pillVisible,
   }) => PomodoroState(
+    mode: mode ?? this.mode,
     phase: phase ?? this.phase,
     preset: preset ?? this.preset,
     workMinutes: workMinutes ?? this.workMinutes,
     breakMinutes: breakMinutes ?? this.breakMinutes,
     remainingSeconds: remainingSeconds ?? this.remainingSeconds,
     totalSeconds: totalSeconds ?? this.totalSeconds,
+    timerHours: timerHours ?? this.timerHours,
+    timerMinutes: timerMinutes ?? this.timerMinutes,
+    timerSeconds: timerSeconds ?? this.timerSeconds,
+    timerRemainingSeconds: timerRemainingSeconds ?? this.timerRemainingSeconds,
+    timerTotalSeconds: timerTotalSeconds ?? this.timerTotalSeconds,
+    stopwatchSeconds: stopwatchSeconds ?? this.stopwatchSeconds,
+    soundEnabled: soundEnabled ?? this.soundEnabled,
     isRunning: isRunning ?? this.isRunning,
     completedCycles: completedCycles ?? this.completedCycles,
     todayFocusMinutes: todayFocusMinutes ?? this.todayFocusMinutes,
@@ -102,6 +162,36 @@ class PomodoroNotifier extends Notifier<PomodoroState> {
   String _todayKey() {
     final now = DateTime.now();
     return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+  }
+
+  void setMode(FocusTimerMode nextMode) {
+    if (state.mode == nextMode) return;
+    _ticker?.cancel();
+    _ticker = null;
+    state = state.copyWith(mode: nextMode, isRunning: false);
+  }
+
+  void toggleSound() {
+    HapticFeedback.selectionClick();
+    state = state.copyWith(soundEnabled: !state.soundEnabled);
+  }
+
+  void setTimerDuration({int? hours, int? minutes, int? seconds}) {
+    final h = (hours ?? state.timerHours).clamp(0, 12);
+    final m = (minutes ?? state.timerMinutes).clamp(0, 59);
+    final s = (seconds ?? state.timerSeconds).clamp(0, 59);
+    final total = h * 3600 + m * 60 + s;
+    final effective = total > 0 ? total : 60;
+    _ticker?.cancel();
+    _ticker = null;
+    state = state.copyWith(
+      timerHours: h,
+      timerMinutes: m,
+      timerSeconds: s,
+      timerRemainingSeconds: effective,
+      timerTotalSeconds: effective,
+      isRunning: false,
+    );
   }
 
   void selectPreset(PomodoroPreset preset, {int? customWork, int? customBreak}) {
@@ -144,16 +234,32 @@ class PomodoroNotifier extends Notifier<PomodoroState> {
   void reset() {
     _ticker?.cancel();
     _ticker = null;
-    final secs =
-        (state.phase == PomodoroPhase.focus
-            ? state.workMinutes
-            : state.breakMinutes) *
-        60;
-    state = state.copyWith(
-      remainingSeconds: secs,
-      totalSeconds: secs,
-      isRunning: false,
-    );
+    switch (state.mode) {
+      case FocusTimerMode.stopwatch:
+        state = state.copyWith(stopwatchSeconds: 0, isRunning: false);
+      case FocusTimerMode.timer:
+        final total =
+            state.timerHours * 3600 +
+            state.timerMinutes * 60 +
+            state.timerSeconds;
+        final eff = total > 0 ? total : 60;
+        state = state.copyWith(
+          timerRemainingSeconds: eff,
+          timerTotalSeconds: eff,
+          isRunning: false,
+        );
+      case FocusTimerMode.pomodoro:
+        final secs =
+            (state.phase == PomodoroPhase.focus
+                ? state.workMinutes
+                : state.breakMinutes) *
+            60;
+        state = state.copyWith(
+          remainingSeconds: secs,
+          totalSeconds: secs,
+          isRunning: false,
+        );
+    }
   }
 
   void skipPhase() {
@@ -166,11 +272,43 @@ class PomodoroNotifier extends Notifier<PomodoroState> {
 
   void _onTick() {
     if (!state.isRunning) return;
-    if (state.remainingSeconds > 1) {
-      state = state.copyWith(remainingSeconds: state.remainingSeconds - 1);
-      return;
+    switch (state.mode) {
+      case FocusTimerMode.stopwatch:
+        state = state.copyWith(stopwatchSeconds: state.stopwatchSeconds + 1);
+      case FocusTimerMode.timer:
+        if (state.timerRemainingSeconds > 1) {
+          state = state.copyWith(
+            timerRemainingSeconds: state.timerRemainingSeconds - 1,
+          );
+          return;
+        }
+        _ticker?.cancel();
+        _ticker = null;
+        HapticFeedback.heavyImpact();
+        final minsAwarded = (state.timerTotalSeconds / 60).round();
+        final nextTodayMin = state.todayFocusMinutes + minsAwarded;
+        final prefs = ref.read(sharedPreferencesProvider);
+        prefs.setString(_kFocusDateKey, _todayKey());
+        prefs.setInt(_kFocusMinKey, nextTodayMin);
+        state = state.copyWith(
+          timerRemainingSeconds: state.timerTotalSeconds,
+          isRunning: false,
+          todayFocusMinutes: nextTodayMin,
+        );
+        if (state.soundEnabled) {
+          SystemSound.play(SystemSoundType.alert);
+          ref.read(localNotificationServiceProvider).showImmediateNotification(
+            title: 'Temporizador finalizado',
+            body: 'Completaste tu bloque de estudio en Kandly.',
+          );
+        }
+      case FocusTimerMode.pomodoro:
+        if (state.remainingSeconds > 1) {
+          state = state.copyWith(remainingSeconds: state.remainingSeconds - 1);
+          return;
+        }
+        _completeCurrentPhase(awardMinutes: true);
     }
-    _completeCurrentPhase(awardMinutes: true);
   }
 
   void _completeCurrentPhase({required bool awardMinutes}) {
@@ -206,7 +344,8 @@ class PomodoroNotifier extends Notifier<PomodoroState> {
       todayFocusMinutes: nextTodayMin,
     );
 
-    if (awardMinutes) {
+    if (awardMinutes && state.soundEnabled) {
+      SystemSound.play(SystemSoundType.alert);
       ref.read(localNotificationServiceProvider).showImmediateNotification(
         title: wasFocus
             ? 'Pomodoro completado · ¡Buen trabajo!'

@@ -81,6 +81,31 @@ enum CanvasToolMode {
   eyedropper,
 }
 
+enum EditorialDocumentMode {
+  faithfulClean(
+    'faithful_clean',
+    'Fiel limpio',
+    'Respeta 100% tus apuntes, jerarquía, ecuaciones y diagramas sin inventar texto.',
+  ),
+  enrichedStudy(
+    'enriched_study',
+    'Estudio enriquecido',
+    'Mantiene tus notas fieles y añade aclaraciones en bloques "Nota de apoyo".',
+  );
+
+  const EditorialDocumentMode(this.wire, this.label, this.description);
+  final String wire;
+  final String label;
+  final String description;
+
+  static EditorialDocumentMode fromWire(String? raw) {
+    for (final m in EditorialDocumentMode.values) {
+      if (m.wire == raw || m.name == raw) return m;
+    }
+    return EditorialDocumentMode.faithfulClean;
+  }
+}
+
 enum NotebookCoverStyle {
   classic('classic', 'Clásica'),
   geometric('geometric', 'Geométrica'),

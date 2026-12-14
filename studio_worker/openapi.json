@@ -2689,6 +2689,15 @@
             ],
             "title": "Language",
             "default": "es"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "faithful_clean",
+              "enriched_study"
+            ],
+            "title": "Mode",
+            "default": "faithful_clean"
           }
         },
         "type": "object",

@@ -113,16 +113,22 @@ class KandlyAdaptiveScaffold extends ConsumerWidget {
                     activeTab: activeTab,
                     themeMode: themeMode,
                     themeLabel: themeId.label,
+                    nextToggleLabel:
+                        ref
+                            .read(kandlyThemeIdProvider.notifier)
+                            .nextToggleTarget
+                            .label,
                     onSelect: (item) => _selectTab(context, item),
-                    onToggleTheme: () {
+                    onToggleTheme: () async {
                       HapticFeedback.selectionClick();
-                      final nextId = k.isDark
-                          ? KandlyThemeId.paperLight
-                          : KandlyThemeId.inkDark;
-                      ref.read(kandlyThemeIdProvider.notifier).setTheme(nextId);
-                      ref.read(themeModeProvider.notifier).setMode(
-                        nextId.isDark ? ThemeMode.dark : ThemeMode.light,
-                      );
+                      final nextId = await ref
+                          .read(kandlyThemeIdProvider.notifier)
+                          .toggleLightDark();
+                      await ref
+                          .read(themeModeProvider.notifier)
+                          .setMode(
+                            nextId.isDark ? ThemeMode.dark : ThemeMode.light,
+                          );
                     },
                   ),
                   VerticalDivider(width: 1, thickness: 1, color: k.borderSubtle),
@@ -151,6 +157,7 @@ class _Sidebar extends StatelessWidget {
     required this.activeTab,
     required this.themeMode,
     required this.themeLabel,
+    required this.nextToggleLabel,
     required this.onSelect,
     required this.onToggleTheme,
   });
@@ -158,6 +165,7 @@ class _Sidebar extends StatelessWidget {
   final KandlyNavTab activeTab;
   final ThemeMode themeMode;
   final String themeLabel;
+  final String nextToggleLabel;
   final ValueChanged<_NavItemData> onSelect;
   final VoidCallback onToggleTheme;
 
@@ -196,14 +204,31 @@ class _Sidebar extends StatelessWidget {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Text(
-                        'Kandly',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.titleLarge?.copyWith(
-                          fontFamily: AppTheme.fontDisplay,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Kandly',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.titleLarge?.copyWith(
+                              fontFamily: AppTheme.fontDisplay,
+                              fontWeight: FontWeight.w600,
+                              height: 1.1,
+                            ),
+                          ),
+                          Text(
+                            'ATELIER EDITORIAL',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.labelSmall?.copyWith(
+                              fontSize: 9.5,
+                              letterSpacing: 1.2,
+                              color: k.inkMuted,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -230,19 +255,33 @@ class _Sidebar extends StatelessWidget {
                             vertical: 10,
                           ),
                           decoration: BoxDecoration(
-                            color:
-                                selected ? k.accentSoft : Colors.transparent,
-                            borderRadius: BorderRadius.circular(12),
+                            color: selected
+                                ? k.surfaceRaised
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(11),
+                            border: selected
+                                ? Border.all(color: k.borderSubtle)
+                                : null,
                           ),
                           child: Row(
                             children: [
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 160),
+                                width: 3,
+                                height: selected ? 18 : 0,
+                                margin: const EdgeInsets.only(right: 9),
+                                decoration: BoxDecoration(
+                                  color: k.accent,
+                                  borderRadius: BorderRadius.circular(99),
+                                ),
+                              ),
                               Icon(
                                 selected ? item.activeIcon : item.icon,
-                                size: 20,
+                                size: 19,
                                 color:
                                     selected ? k.accentInk : k.inkSecondary,
                               ),
-                              const SizedBox(width: 12),
+                              const SizedBox(width: 11),
                               Expanded(
                                 child: Text(
                                   item.label,
@@ -250,7 +289,7 @@ class _Sidebar extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                   style: textTheme.bodyMedium?.copyWith(
                                     color: selected
-                                        ? k.accentInk
+                                        ? k.inkPrimary
                                         : k.inkSecondary,
                                     fontWeight: selected
                                         ? FontWeight.w600
@@ -284,9 +323,7 @@ class _Sidebar extends StatelessWidget {
                       ),
                     ),
                     IconButton(
-                      tooltip: k.isDark
-                          ? 'Cambiar a Papel Claro'
-                          : 'Cambiar a Tinta Oscura',
+                      tooltip: 'Cambiar a $nextToggleLabel',
                       constraints: const BoxConstraints(
                         minWidth: 44,
                         minHeight: 44,
