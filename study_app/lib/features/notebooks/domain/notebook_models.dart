@@ -90,6 +90,11 @@ enum CanvasToolMode {
 }
 
 enum EditorialDocumentMode {
+  localOnly(
+    'local_only',
+    'Local (sin IA)',
+    'Convierte tus apuntes 100% en tu dispositivo con Apple Vision y el motor geométrico local, sin usar IA.',
+  ),
   faithfulClean(
     'faithful_clean',
     'Fiel limpio',

@@ -1,112 +1,128 @@
-# Kandly
-
-**Kandly** es un sistema personal de consolidación neurocognitiva para **Física, Matemáticas y Computación** conectado directamente a tus apuntes manuscritos del iPad con Apple Pencil.
-
-En lugar de tarjetas genéricas de memoria literal, Kandly lee tus cuadernos de CollaNote (`.cnote`) y PDFs, destila los conceptos de mayor densidad estructural, genera diagramas editoriales en **LaTeX/TikZ** y **Matplotlib** auditados visualmente por un VLM, y evalúa tu comprensión conceptual por **voz, texto o trazos manuscritos** aplicando ciencia cognitiva moderna.
-
----
-
-## Sistema Visual ("Kandly × Apple HIG", v3)
-
-Diseñado para sentirse como una app nativa de iPadOS (inspirado en *Apple Human Interface Guidelines*, *Things 3* y *Craft*) conservando la identidad editorial cálida de [`AngelGab3/Geometry_and_Physics`](https://github.com/AngelGab3/Geometry_and_Physics): **Papel Claro `#FBF8F1`** y **Tinta Oscura `#141210`**, naranja Kandly como único acento de marca, tipografía empaquetada OFL (**Inter** para interfaz, **Fraunces** para títulos de concepto y display, **JetBrains Mono** para LaTeX/datos), navegación adaptable (`NavigationSplitView` en iPad horizontal y tab bar translúcida en compacto) y flujo progresivo en 4 pasos durante las sesiones de repaso. Ver [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
-
-| Diagrama TikZ (`pdflatex` → `dvisvgm`) | Retrato de Fase Matplotlib (`lab_style.py`) |
-| :---: | :---: |
-| ![TikZ Quantum Isometry](vault/graphics/showcase/tikz_quantum_isometry.png) | ![Matplotlib Hamiltonian Flow](vault/graphics/showcase/mpl_hamiltonian_flow.png) |
-
----
-
-## Principios Pedagógicos y Neurocognitivos
-
-- **Calibración Metacognitiva (`Confianza: [ 1 · 2 · 3 ]`) + *Hypercorrection Effect*:** Obliga a registrar tu certeza antes de evaluar. Un fallo conceptual con confianza máxima (`3`) dispara un subrayado animado editorial y agenda automáticamente un **contraejemplo visual** en el siguiente ciclo.
-- **Evaluador Socrático Bilingüe (máximo 1 repregunta):** Evalúa proposición por proposición contra una `atomic_rubric` precomputada, aceptando español, inglés o mezcla (*code-switching*) sin penalización. Si omites una hipótesis clave, formula una sola pregunta guía de frontera antes de revelar la síntesis formal.
-- **Cuatro Arquetipos Activos:** *Síntesis Oral* (`oral_synthesis`), *Ruptura de Hipótesis* (`hypothesis_breaker`), *Predicción Visual* (`visual_prediction`) y *Puente Semántico* (`semantic_bridge`, ~25 % *interleaving* translingüe con embeddings `768d`).
-- **Espejo del Cuaderno:** Cuadernos en inglés generan tarjetas en inglés; cuadernos en español generan tarjetas en español.
-- **Motor FSRS (`desired_retention = 0.90`):** Planificación paritaria en Python y TypeScript validada contra vectores deterministas compartidos ([`shared/fsrs_parity_vectors.json`](shared/fsrs_parity_vectors.json)).
+<div align="center">
+  <img src="study_app/assets/branding/kandly_logo.png" width="112" alt="Kandly">
+  <h1>Kandly</h1>
+  <p><b>Cuadernos manuscritos con Apple Pencil, documentos LaTeX y estudio espaciado 100% local-first</b></p>
+  <p>
+    <a href="ARCHITECTURE_SPEC.md">Arquitectura</a> ·
+    <a href="DESIGN_SYSTEM.md">Sistema de Diseño</a> ·
+    <a href="docs/INSTALL_IPAD.md">Instalación en iPad</a> ·
+    <a href="Conectar_Kandly_Mac.command">Conectar Mac</a> ·
+    <a href="studio_worker/pyproject.toml">Worker</a>
+  </p>
+  <br>
+  <img src="docs/redesign_v3/after/hoy_ipad_horizontal.png" width="840" alt="Vista principal de Kandly en iPad">
+  <p><i>Vista principal de Kandly en iPad (Papel Claro): resumen diario, repaso espaciado FSRS y acceso directo a cuadernos y biblioteca.</i></p>
+</div>
 
 ---
 
-## Arquitectura Híbrida (\$0/mes en servidores)
+## Resumen del proyecto
 
-```text
-Kandly/
-├── .github/workflows/ci.yml # CI completa (Ruff, Mypy strict, Pytest, Deno, Flutter build/tests)
-├── ARCHITECTURE_SPEC.md     # Especificación de arquitectura, datos y contratos
-├── DESIGN_SYSTEM.md         # Tokens Papel/Tinta, tipografía y accesibilidad WCAG AA
-├── config.yaml              # Exclusiones CollaNote y presupuesto cognitivo diario
-├── models.yaml              # ModelRouter desacoplado (Gemini, Groq, NVIDIA NIM)
-├── shared/                  # Vectores compartidos de paridad FSRS Python <-> Deno
-├── core_styles/             # study_graphics.sty (TikZ) + lab_style.py (Matplotlib)
-├── studio_worker/           # Obrador Python por capas: domain/, adapters/, services/, entrypoints/ (FastAPI + Typer)
-├── supabase/                # Migraciones PostgreSQL + pgvector (HNSW), Storage RLS y Edge Functions (Zod + TS)
-└── study_app/               # App Flutter feature-first (Riverpod, Freezed, GoRouter, Drift SQLite/IndexedDB)
-```
+Kandly es un entorno de estudio y toma de notas para **iPadOS**, **iOS** y **macOS** diseñado para trabajar con Apple Pencil, convertir apuntes manuscritos en documentos LaTeX/PDF, reconstruir diagramas geométricos vectoriales y organizar sesiones de repaso espaciado con FSRS. Funciona de forma íntegra sin depender de servicios en la nube ni de modelos de IA externos, e incorpora sincronización local directa con Mac y soporte opcional de Gemini BYOK.
+
+* **Plataformas:** iPadOS / iOS (`>= 15.0`) y macOS mediante Flutter y canales nativos Swift (`Apple Vision`, `AVAudioEngine`).
+* **Motor manuscrito (120 Hz):** 7 estilos de trazo, estabilizador de trazo, *hold-to-shape*, síntesis procedural de grafito sobre papel (`AVAudioEngine`), selección por lazo con umbral de solapamiento `≥ 10%` y reflujo horizontal ↔ vertical sin recortes de contenido.
+* **Motor local sin IA:** segmentación espacial con `Apple Vision`, `LocalManuscriptEngine`, reconstrucción SVG geométrica con evitación de solapamiento de etiquetas, modo explícito `Local (sin IA)` e interruptor global `Modo 100% local (sin IA)`.
+* **Ecuaciones y gráficos:** editor dividido Apple Pencil → LaTeX, cajas de fórmulas transparentes, dinámicas y editables, y generación de gráficos vectoriales con TikZ y Matplotlib.
+* **Estudio espaciado (FSRS):** deduplicación inteligente de flashcards, carrusel horizontal de pendientes en *Hoy* y detección de hipercorrección al comparar confianza vs. acierto.
+* **IA opcional (BYOK):** integración directa con Google Gemini limitada a 3 modelos curados (`gemini-3.5-flash-lite`, `gemma-4-31b-it` y `gemma-4-26b-a4b-it`), desactivable globalmente en Ajustes.
+* **Sincronización local con Mac:** script `Conectar_Kandly_Mac.command` con código QR en terminal, descubrimiento automático por Bonjour (`_kandly._tcp`), escáner QR auto-rotativo en iPad y `LaunchAgent` opcional de arranque automático.
+* **Verificación:** `flutter analyze` limpio (`0` advertencias/errores), `88` pruebas en Flutter y suite `pytest` en el worker de Python.
 
 ---
 
-## Inicio Rápido
+## Vistas y capacidades clave
 
-### 1. Configurar credenciales locales
+### 1. Interfaz editorial y modos de lectura
+
+<table align="center">
+  <tr>
+    <td width="50%" align="center">
+      <b>Papel Claro</b><br><br>
+      <img src="docs/redesign_v3/after/hoy_ipad_horizontal.png" alt="Kandly Papel Claro">
+    </td>
+    <td width="50%" align="center">
+      <b>Tinta Oscura</b><br><br>
+      <img src="docs/redesign_v3/after/hoy_ipad_horizontal_dark.png" alt="Kandly Tinta Oscura">
+    </td>
+  </tr>
+</table>
+
+La interfaz combina una barra superior de herramientas en una sola fila con submenús tipo *popover*, etiquetas personalizables por el usuario para cualquier área de estudio y memoria del tema seleccionado al alternar entre modo claro y oscuro.
+
+### 2. Gráficos científicos y evaluación diagnóstica
+
+<table align="center">
+  <tr>
+    <td width="50%" align="center">
+      <b>Flujo Hamiltoniano vs. Disipativo (Matplotlib)</b><br><br>
+      <img src="vault/graphics/showcase/mpl_hamiltonian_flow.png" alt="Flujo Hamiltoniano y Disipativo">
+    </td>
+    <td width="50%" align="center">
+      <b>Evolución Unitaria y Proyección (TikZ)</b><br><br>
+      <img src="vault/graphics/showcase/tikz_quantum_isometry.png" alt="Evolución Unitaria y Proyección">
+    </td>
+  </tr>
+</table>
+
+<div align="center">
+  <br>
+  <img src="docs/redesign_v3/after/sesion_paso4_ipad_horizontal.png" width="780" alt="Evaluación diagnóstica y rúbrica paso a paso">
+  <p><i>Sesión de repaso activo (Paso 4): calibración de confianza con alerta de revisión prioritaria, rúbrica desglosada y programación del siguiente intervalo FSRS.</i></p>
+</div>
+
+### 3. Modos de conversión de manuscritos
+
+| Modo | Motor | Uso de IA | Resultado |
+| :--- | :--- | :--- | :--- |
+| `Local (sin IA)` | `Apple Vision` + `LocalManuscriptEngine` + SVG geométrico | Ninguno (100% offline) | Documento editorial estructurado, ecuaciones LaTeX locales y diagramas vectoriales limpios |
+| `Fiel limpio` | `Apple Vision` + canal nativo local / puente sin reescritura | Opcional (sin inventar contenido) | Transcripción fiel del apunte manuscrito preservando estructura, fórmulas y bocetos |
+| `Estudio enriquecido` | `Gemini BYOK` (o fallback local automático) | Opcional (`gemini-3.5-flash-lite` / `gemma-4-*`) | Síntesis de estudio enriquecida con resúmenes, aclaraciones y preparación para flashcards |
+
+---
+
+## Estructura del repositorio
+
+| Ruta | Contenido | Referencia |
+| :--- | :--- | :--- |
+| `study_app/` | Aplicación principal en Flutter (iPadOS, iOS, macOS), lienzo 120 Hz, motor local y pruebas | [pubspec.yaml](study_app/pubspec.yaml) |
+| `studio_worker/` | Worker en Python (FastAPI, FSRS, pipeline LaTeX/TikZ/Matplotlib, servidor LAN y QR) | [pyproject.toml](studio_worker/pyproject.toml) |
+| `Conectar_Kandly_Mac.command` | Lanzador interactivo para conectar Mac e iPad por red local mediante QR y Bonjour | [Conectar_Kandly_Mac.command](Conectar_Kandly_Mac.command) |
+| `vault/graphics/showcase/` | Ejemplos vectoriales y rasterizados generados con TikZ y Matplotlib | [tikz_quantum_isometry.tex](vault/graphics/showcase/tikz_quantum_isometry.tex) |
+| `docs/` | Guía de instalación en iPad y capturas de referencia de la interfaz editorial | [INSTALL_IPAD.md](docs/INSTALL_IPAD.md) |
+| `ARCHITECTURE_SPEC.md` | Especificación técnica de arquitectura local-first, sincronización y módulos | [ARCHITECTURE_SPEC.md](ARCHITECTURE_SPEC.md) |
+| `DESIGN_SYSTEM.md` | Sistema de diseño visual, tipografía, paletas de papel/tinta y componentes | [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) |
+| `supabase/` | Esquemas, migraciones y funciones edge opcionales para respaldo remoto | [README_SETUP.md](supabase/README_SETUP.md) |
+
+---
+
+## Inicio rápido
+
+### 1. Conectar Mac e iPad en red local (sin nube)
+
 ```bash
-cp .env.example .env
-# Agrega tu GEMINI_API_KEY (y opcionalmente GROQ_API_KEY / NVIDIA_API_KEY / SUPABASE_*)
+./Conectar_Kandly_Mac.command
 ```
 
-### 2. Instalar entorno Python de `studio_worker` (`uv`)
+El script inicia el worker local en la Mac, muestra el código QR en la terminal y anuncia el servicio `_kandly._tcp` por Bonjour para emparejar el iPad desde **Ajustes**.
+
+### 2. Compilar e instalar en iPad (Xcode)
+
+Consulta la guía completa en [docs/INSTALL_IPAD.md](docs/INSTALL_IPAD.md). Flujo base desde terminal:
+
 ```bash
-uv sync --project studio_worker
+cd study_app
+flutter pub get
+cd ios && pod install && cd ..
+flutter build ios --release
 ```
 
-### 3. Comandos principales
+### 3. Verificación (análisis y pruebas)
+
 ```bash
-# Verificar herramientas (MacTeX, Flutter, llaves del ModelRouter)
-PYTHONPATH=. uv run --project studio_worker python -m studio_worker.cli status
+# Aplicación Flutter
+cd study_app && flutter analyze --no-pub && flutter test --no-pub
 
-# Escanear cuadernos de CollaNote (.cnote en iCloud) y PDFs en inbox_pdfs/
-PYTHONPATH=. uv run --project studio_worker python -m studio_worker.cli scan
-
-# Procesar páginas nuevas, extraer conceptos, generar tarjetas y compilar SVGs auditados
-PYTHONPATH=. uv run --project studio_worker python -m studio_worker.cli process-note "Quantum Computing" --pages 0 --max-cards 2
-
-# Exportar mazo abierto compatible con Anki (.apkg con SVGs adjuntos)
-PYTHONPATH=. uv run --project studio_worker python -m studio_worker.cli export-anki
-
-# Resolver hipercorrecciones pendientes (contraejemplos visuales) y enviar boletín editorial matutino
-PYTHONPATH=. uv run --project studio_worker python -m studio_worker.cli resolve-hypercorrections
-PYTHONPATH=. uv run --project studio_worker python -m studio_worker.cli send-digest
-PYTHONPATH=. uv run --project studio_worker python -m studio_worker.cli daily-run
-
-# Activar automatización diaria en macOS (launchd a las 06:00)
-bash studio_worker/scripts/install_launchd.sh
-
-# Iniciar servidor espejo FastAPI local + app web Kandly (accesible desde Mac y Safari en iPad)
-PYTHONPATH=. uv run --project studio_worker python -m studio_worker.cli serve-local --host 0.0.0.0 --port 8765
+# Worker Python
+cd studio_worker && uv run pytest
 ```
-
-### 4. Backend 24/7 en Supabase (Opcional)
-Sigue la guía en [supabase/README_SETUP.md](supabase/README_SETUP.md) para desplegar las migraciones [initial schema](supabase/migrations/20261209000001_initial_kandly_schema.sql) + [hardening](supabase/migrations/20261212000002_harden_rls_indexes_constraints.sql) y las Edge Functions `evaluate-answer` y `pencil-to-latex`.
-
-### 5. Verificación y Pruebas
-```bash
-# Python: lint, tipado estricto y pruebas con cobertura
-uv run --project studio_worker ruff check studio_worker
-uv run --project studio_worker mypy --strict --config-file studio_worker/pyproject.toml studio_worker
-PYTHONPATH=. uv run --project studio_worker pytest studio_worker/tests --cov=studio_worker
-
-# Supabase Edge Functions + paridad FSRS
-deno check supabase/functions/**/*.ts
-deno test --allow-read supabase/functions/tests/
-
-# Flutter: análisis, pruebas unitarias/goldens/E2E y compilación Web PWA
-(cd study_app && flutter analyze && flutter test && flutter build web --release)
-```
-
----
-
-## Estado del Roadmap
-
-- [x] **M1:** Lector vectorial `.cnote`/`.cpage` de CollaNote + `core_styles/` + compilador TikZ (`dvisvgm`) y Matplotlib.
-- [x] **M2:** Pipeline pedagógico reanudable (`ModelRouter`), `LocalVault` con búsqueda vectorial, FSRS, evaluador socrático bilingüe y exportador `.apkg`.
-- [x] **M3:** Migración Supabase (`pgvector` + RLS optimizado), Edge Functions en TypeScript con validación Zod, FastAPI + OpenAPI y servidor espejo local.
-- [x] **M4:** App Flutter `Kandly` (`study_app`) *feature-first* con `drift` offline-first, `GraphicCacheStore`, voz *Push-to-Talk*, zoom gráfico, pizarrón `MathScratchpad` y sistema de diseño editorial (`Papel Claro` y `Tinta Oscura`).
-- [x] **M5:** Automatización nocturna `launchd`, boletín matutino editorial tipo portada de revista con Resend, encolado automático de contraejemplos y pipeline CI en GitHub Actions.

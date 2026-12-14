@@ -1017,6 +1017,12 @@ void main() {
       await tester.tap(find.text('IA bajo demanda (Opcional)'));
       await tester.pumpAndSettle();
       expect(find.text('Guardar clave'), findsOneWidget);
+      expect(find.text('Modo 100% local (sin IA)'), findsOneWidget);
+      expect(find.text('gemini-3.5-flash-lite'), findsOneWidget);
+      expect(find.text('gemma-4-31b-it'), findsOneWidget);
+      expect(find.text('gemma-4-26b-a4b-it'), findsOneWidget);
+      expect(find.textContaining('OpenRouter'), findsNothing);
+      expect(find.textContaining('Groq'), findsNothing);
 
       await tester.scrollUntilVisible(
         find.text('OCR manuscrito local (Apple Vision)'),

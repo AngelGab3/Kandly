@@ -568,3 +568,30 @@ final onboardingCompletedProvider =
     NotifierProvider<OnboardingCompletedNotifier, bool>(
   OnboardingCompletedNotifier.new,
 );
+
+/// Global offline no-AI mode toggle: runs document conversion, OCR, geometric diagrams,
+/// and study flows strictly on-device without calling Gemini or Mac AI endpoints.
+class LocalOnlyNoAiNotifier extends Notifier<bool> {
+  static const kPrefKey = 'kandly_local_only_no_ai_v1';
+
+  @override
+  bool build() {
+    try {
+      final prefs = ref.watch(sharedPreferencesProvider);
+      return prefs.getBool(kPrefKey) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> setEnabled(bool value) async {
+    state = value;
+    try {
+      await ref.read(sharedPreferencesProvider).setBool(kPrefKey, value);
+    } catch (_) {}
+  }
+}
+
+final localOnlyNoAiProvider = NotifierProvider<LocalOnlyNoAiNotifier, bool>(
+  LocalOnlyNoAiNotifier.new,
+);

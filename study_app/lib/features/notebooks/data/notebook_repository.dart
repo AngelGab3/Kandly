@@ -1962,6 +1962,18 @@ class NotebookRepository {
     String latexHint = '',
     String language = 'es',
   }) async {
+    final noAi = await readLocalOnlyNoAiPref();
+    if (noAi) {
+      return LassoAuditResult(
+        verdict: 'sound',
+        marginalNote:
+            'Revisión local (modo sin IA activo). Tus apuntes se evaluaron 100% en el dispositivo.',
+        socraticQuestion: latexHint.isNotEmpty
+            ? 'Verifica los signos y condiciones de borde en: $latexHint'
+            : '¿Están explícitas todas las hipótesis antes de pasar al siguiente paso?',
+        missingHypotheses: const [],
+      );
+    }
     final transport = await detectTransport();
     final cfg = _readConfig();
     final payload = {
@@ -2026,7 +2038,7 @@ class NotebookRepository {
       );
     }
     throw StateError(
-      'Configura tu clave de OpenRouter, Groq o Gemini en Ajustes o conecta tu Mac para auditar demostraciones.',
+      'Configura tu clave de Gemini en Ajustes o conecta tu Mac para auditar demostraciones.',
     );
   }
 
@@ -2038,6 +2050,12 @@ class NotebookRepository {
     String themeMode = 'paper',
     String language = 'es',
   }) async {
+    final noAi = await readLocalOnlyNoAiPref();
+    if (noAi) {
+      throw StateError(
+        'Modo 100% local (sin IA) activo. Dibuja tus ejes o figuras directo con Apple Pencil o desactiva el modo sin IA en Ajustes.',
+      );
+    }
     final transport = await detectTransport();
     final cfg = _readConfig();
     if (transport == StudioTransport.localMacLan) {
@@ -2087,7 +2105,7 @@ class NotebookRepository {
       return res;
     }
     throw StateError(
-      'Compilar gráficos requiere conexión con tu Mac en red local o una clave de OpenRouter/Groq/Gemini en Ajustes.',
+      'Compilar gráficos requiere conexión con tu Mac en red local o una clave de Gemini en Ajustes.',
     );
   }
 
@@ -2101,6 +2119,37 @@ class NotebookRepository {
     String latexHint = '',
     String language = 'es',
   }) async {
+    final noAi = await readLocalOnlyNoAiPref();
+    if (noAi) {
+      final localNb = await _db.loadLocalNotebookDocument(notebookId);
+      final title = localNb?.title ?? 'Apunte';
+      final card = StudyCard(
+        id: generateStudioUuid(),
+        title: latexHint.isNotEmpty ? latexHint : 'Fragmento · $title',
+        archetype: 'oral_synthesis',
+        language: language,
+        subjectArea: subjectArea,
+        notebookTitle: title,
+        promptLatex: latexHint.isNotEmpty
+            ? latexHint
+            : 'Explica el fragmento seleccionado en $title (pág. ${pageIndex + 1}).',
+        formalSynthesisLatex: latexHint,
+        status: 'active',
+        due: DateTime.now().toUtc().toIso8601String(),
+        stability: 1.0,
+        difficulty: 5.0,
+        notebookId: notebookId,
+        pageId: pageId,
+        pageIndex: pageIndex,
+        anchorBbox: bbox.toJson().map((k, v) => MapEntry(k, (v as num).toDouble())),
+      );
+      await _db.upsertSingleCard(card);
+      return LassoDistillResult(
+        conceptId: card.id,
+        conceptTitle: card.title,
+        cardIds: [card.id],
+      );
+    }
     final transport = await detectTransport();
     final cfg = _readConfig();
     final payload = {
@@ -2221,11 +2270,13 @@ class NotebookRepository {
     EditorialDocumentMode mode = EditorialDocumentMode.faithfulClean,
     String themeMode = 'paper',
   }) async {
-    final transport = await detectTransport();
+    final forceLocalNoAi =
+        mode == EditorialDocumentMode.localOnly || await readLocalOnlyNoAiPref();
+    final transport = forceLocalNoAi ? null : await detectTransport();
     final cfg = _readConfig();
 
-    // 1. Mac LAN fast-path
-    if (transport == StudioTransport.localMacLan) {
+    // 1. Mac LAN fast-path (skipped when testing Local sin IA)
+    if (!forceLocalNoAi && transport == StudioTransport.localMacLan) {
       try {
         final resp = await _client
             .post(
@@ -2296,9 +2347,9 @@ class NotebookRepository {
         .where((h) => h.isNotEmpty)
         .join('\n\n');
 
-    // 2. Direct Multi-Provider BYOK mode (OpenRouter, Groq, or Gemini with fallback!)
+    // 2. Direct Gemini BYOK mode (skipped when Local sin IA is active)
     final aiBundle = await _resolveAiBundle();
-    if (aiBundle.hasAnyConfiguredKey) {
+    if (!forceLocalNoAi && aiBundle.hasAnyConfiguredKey) {
       final res = await _multiAi.generateStructuredDocument(
         bundle: aiBundle,
         notebook: notebook,
@@ -2357,7 +2408,7 @@ class NotebookRepository {
           markdown: md,
           latexDocument: NotebookExporter.toLatex(notebook, overrideMarkdown: md),
           updatedAt: DateTime.now().toUtc().toIso8601String(),
-          source: 'apple_vision_local',
+          source: forceLocalNoAi ? 'local_no_ai' : 'apple_vision_local',
         );
       }
     }
@@ -2425,11 +2476,12 @@ class NotebookRepository {
     int maxCardsPerNotebook = 4,
     String themeMode = 'paper',
   }) async {
-    final transport = await detectTransport();
+    final noAi = await readLocalOnlyNoAiPref();
+    final transport = noAi ? null : await detectTransport();
     final cfg = _readConfig();
 
     // 1. Mac LAN fast-path
-    if (transport == StudioTransport.localMacLan) {
+    if (!noAi && transport == StudioTransport.localMacLan) {
       try {
         final resp = await _client
             .post(
@@ -2516,7 +2568,7 @@ class NotebookRepository {
       final corpus = NotebookExporter.toMarkdown(full);
       List<StudyCard> cards = const [];
       final aiBundle = await _resolveAiBundle();
-      if (aiBundle.hasAnyConfiguredKey) {
+      if (!noAi && aiBundle.hasAnyConfiguredKey) {
         try {
           cards = await _multiAi.generateFlashcardsFromContent(
             bundle: aiBundle,

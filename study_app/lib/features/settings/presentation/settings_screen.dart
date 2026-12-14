@@ -26,13 +26,11 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   late TextEditingController _localUrlCtrl;
-  late TextEditingController _aiKeyCtrl;
-  late TextEditingController _aiModelCtrl;
+  late TextEditingController _geminiKeyCtrl;
   final MacLocalDiscoveryService _macDiscovery = MacLocalDiscoveryService();
 
   late BackendMode _mode;
-  AiProviderBundle _aiBundle = const AiProviderBundle();
-  AiProviderKind _selectedAiProvider = AiProviderKind.openRouter;
+  String _selectedGeminiModel = kDefaultGeminiModel;
   bool? _healthOk;
   int _pendingSyncCount = 0;
   bool _notifEnabled = false;
@@ -48,10 +46,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final cfg = ref.read(backendRepositoryProvider).config;
     _mode = cfg.mode;
     _localUrlCtrl = TextEditingController(text: cfg.localBaseUrl);
-    _aiKeyCtrl = TextEditingController(text: cfg.geminiApiKey);
-    _aiModelCtrl = TextEditingController(
-      text: AiProviderKind.openRouter.defaultModel,
-    );
+    _geminiKeyCtrl = TextEditingController(text: cfg.geminiApiKey);
+    _selectedGeminiModel = normalizeAllowedGeminiModel(cfg.geminiModel);
     Future.microtask(_loadDiagnostics);
   }
 
@@ -70,78 +66,52 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _notifEnabled = pref.enabled;
       _notifHour = pref.hour;
       _notifMinute = pref.minute;
-      _aiBundle = bundle;
-      _selectedAiProvider = bundle.preferredProvider;
-      _aiKeyCtrl.text = bundle.apiKeyFor(bundle.preferredProvider);
-      _aiModelCtrl.text = bundle.modelFor(bundle.preferredProvider);
+      _geminiKeyCtrl.text = bundle.geminiApiKey;
+      _selectedGeminiModel = bundle.effectiveModel;
     });
   }
 
   @override
   void dispose() {
     _localUrlCtrl.dispose();
-    _aiKeyCtrl.dispose();
-    _aiModelCtrl.dispose();
+    _geminiKeyCtrl.dispose();
     super.dispose();
   }
 
-  void _switchAiProvider(AiProviderKind next) {
-    // Preserve typed key/model for the previous provider in _aiBundle before switching
-    _aiBundle = _applyEditedProviderToBundle(_aiBundle, _selectedAiProvider);
-    setState(() {
-      _selectedAiProvider = next;
-      _aiKeyCtrl.text = _aiBundle.apiKeyFor(next);
-      _aiModelCtrl.text = _aiBundle.modelFor(next);
-    });
-  }
-
-  AiProviderBundle _applyEditedProviderToBundle(
-    AiProviderBundle bundle,
-    AiProviderKind kind,
-  ) {
-    final key = _aiKeyCtrl.text.trim();
-    final model = _aiModelCtrl.text.trim().isEmpty
-        ? kind.defaultModel
-        : _aiModelCtrl.text.trim();
-    return switch (kind) {
-      AiProviderKind.openRouter => bundle.copyWith(
-        preferredProvider: kind,
-        openRouterApiKey: key,
-        openRouterModel: model,
-      ),
-      AiProviderKind.groq => bundle.copyWith(
-        preferredProvider: kind,
-        groqApiKey: key,
-        groqModel: model,
-      ),
-      AiProviderKind.gemini => bundle.copyWith(
-        preferredProvider: kind,
-        geminiApiKey: key,
-        geminiModel: model,
-      ),
-    };
+  Future<void> _selectGeminiModel(String model) async {
+    final normalized = normalizeAllowedGeminiModel(model);
+    setState(() => _selectedGeminiModel = normalized);
+    final updatedBundle = AiProviderBundle(
+      geminiApiKey: _geminiKeyCtrl.text.trim(),
+      geminiModel: normalized,
+    );
+    await ref.read(tokenStoreProvider).writeAiProviderConfig(updatedBundle);
+    final repo = ref.read(backendRepositoryProvider);
+    await repo.updateConfig(
+      repo.config.copyWith(geminiModel: normalized),
+    );
   }
 
   Future<void> _saveAiProvider() async {
-    final updatedBundle = _applyEditedProviderToBundle(
-      _aiBundle,
-      _selectedAiProvider,
+    final normalized = normalizeAllowedGeminiModel(_selectedGeminiModel);
+    final cleanKey = _geminiKeyCtrl.text.trim();
+    final updatedBundle = AiProviderBundle(
+      geminiApiKey: cleanKey,
+      geminiModel: normalized,
     );
     await ref.read(tokenStoreProvider).writeAiProviderConfig(updatedBundle);
     final repo = ref.read(backendRepositoryProvider);
     await repo.updateConfig(
       repo.config.copyWith(
-        geminiApiKey: updatedBundle.geminiApiKey,
-        geminiModel: updatedBundle.geminiModel,
+        geminiApiKey: cleanKey,
+        geminiModel: normalized,
       ),
     );
     if (!mounted) return;
     setState(() {
-      _aiBundle = updatedBundle;
-      final count = updatedBundle.orderedConfiguredProviders.length;
-      _statusMsg = count > 0
-          ? 'Clave de ${_selectedAiProvider.label} guardada en Keychain ($count proveedor(es) activos).'
-          : 'Claves limpiadas. Modo 100% local activo.';
+      _statusMsg = cleanKey.isNotEmpty
+          ? 'Clave de Gemini ($normalized) guardada en Keychain.'
+          : 'Clave eliminada. Modo 100% local activo.';
     });
   }
 
@@ -234,6 +204,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final defaultStylusOnly = ref.watch(defaultStylusOnlyProvider);
     final autoShapeEnabled = ref.watch(autoShapeEnabledProvider);
     final visionAutoOcr = ref.watch(appleVisionAutoOcrProvider);
+    final localOnlyNoAi = ref.watch(localOnlyNoAiProvider);
     final notifs = ref.read(localNotificationServiceProvider);
     final k = context.kandly;
     final textTheme = Theme.of(context).textTheme;
@@ -367,11 +338,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 SettingsBackendSection(
                   mode: _mode,
                   localUrlCtrl: _localUrlCtrl,
-                  aiProvider: _selectedAiProvider,
-                  aiKeyCtrl: _aiKeyCtrl,
-                  aiModelCtrl: _aiModelCtrl,
-                  configuredAiCount:
-                      _aiBundle.orderedConfiguredProviders.length,
+                  geminiKeyCtrl: _geminiKeyCtrl,
+                  selectedGeminiModel: _selectedGeminiModel,
+                  localOnlyNoAi: localOnlyNoAi,
                   healthOk: _healthOk,
                   discoveringMacs: _discoveringMacs,
                   discoveredMacs: _discoveredMacs,
@@ -383,7 +352,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   },
                   onDisconnectMac: () =>
                       _saveConnection(overrideMode: BackendMode.directGemini),
-                  onAiProviderChanged: _switchAiProvider,
+                  onSelectGeminiModel: _selectGeminiModel,
+                  onToggleLocalOnlyNoAi: (v) async {
+                    await ref.read(localOnlyNoAiProvider.notifier).setEnabled(v);
+                    if (mounted) {
+                      setState(() {
+                        _statusMsg = v
+                            ? 'Modo 100% local (sin IA) activado.'
+                            : 'Modo 100% local (sin IA) desactivado.';
+                      });
+                    }
+                  },
                   onSaveConnection: () =>
                       _saveConnection(overrideMode: BackendMode.localMac),
                   onSaveAiProvider: _saveAiProvider,

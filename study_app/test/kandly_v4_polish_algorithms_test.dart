@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:drift/native.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,13 +14,17 @@ import 'package:study_app/core/ai/ai_provider_config.dart';
 import 'package:study_app/core/ai/multi_provider_ai_client.dart';
 import 'package:study_app/core/di/providers.dart';
 import 'package:study_app/core/platform/apple_vision_ocr.dart';
+import 'package:study_app/core/storage/app_database.dart';
+import 'package:study_app/core/storage/token_store.dart';
 import 'package:study_app/core/theme/app_theme.dart';
 import 'package:study_app/core/widgets/kandly_adaptive_scaffold.dart';
 import 'package:study_app/features/home/presentation/home_hero_cta_card.dart';
+import 'package:study_app/features/notebooks/data/notebook_repository.dart';
 import 'package:study_app/features/notebooks/domain/geometry_engine.dart';
 import 'package:study_app/features/notebooks/domain/local_manuscript_engine.dart';
 import 'package:study_app/features/notebooks/domain/notebook_models.dart';
 import 'package:study_app/features/notebooks/presentation/page_canvas_view.dart';
+import 'package:study_app/features/session/domain/study_models.dart';
 
 InkStroke _lineStroke(String id, Offset a, Offset b, {int steps = 8}) {
   return InkStroke(
@@ -290,53 +295,110 @@ void main() {
       expect(rotObj.y + rotObj.height, lessThanOrEqualTo(PageOrientation.portrait.height));
     });
 
-    test('MultiProviderAiClient supports OpenRouter/Groq and automatically falls back on HTTP error', () async {
-      final calledUrls = <String>[];
+    test('AiProviderConfig restricts models to 3 Gemini/Gemma4 choices and inlines Gemma instructions', () async {
+      expect(kAllowedGeminiModels, const [
+        'gemini-3.5-flash-lite',
+        'gemma-4-31b-it',
+        'gemma-4-26b-a4b-it',
+      ]);
+      expect(AiProviderKind.values, [AiProviderKind.gemini]);
+
       final mockHttp = MockClient((req) async {
-        calledUrls.add(req.url.toString());
-        if (req.url.host == 'openrouter.ai') {
-          // Simulate OpenRouter quota/rate limit -> should fall back cleanly to Groq!
-          return http.Response('{"error":"rate_limit"}', 429);
-        }
-        if (req.url.host == 'api.groq.com') {
-          expect(req.headers['Authorization'], 'Bearer gsk_test_groq');
-          final body = jsonDecode(req.body) as Map<String, dynamic>;
-          expect(body['model'], 'meta-llama/llama-4-scout-17b-16e-instruct');
-          return http.Response(
-            jsonEncode({
-              'choices': [
-                {
-                  'message': {
-                    'content': jsonEncode({
-                      'latex': r'E = mc^2',
-                      'display_latex': r'$$E = mc^2$$',
-                      'confidence': 0.96,
-                    }),
-                  },
+        expect(req.url.toString(), contains('models/gemma-4-31b-it:generateContent'));
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        // Gemma 4 should receive inline instructions without system_instruction or responseMimeType
+        expect(body.containsKey('system_instruction'), isFalse);
+        final genCfg = body['generationConfig'] as Map<String, dynamic>;
+        expect(genCfg.containsKey('responseMimeType'), isFalse);
+        return http.Response(
+          jsonEncode({
+            'candidates': [
+              {
+                'content': {
+                  'parts': [
+                    {
+                      'text':
+                          '```json\n{"latex":"E = mc^2","display_latex":"\$\$E = mc^2\$\$","confidence":0.95}\n```',
+                    },
+                  ],
                 },
-              ],
-            }),
-            200,
-          );
-        }
-        return http.Response('not found', 404);
+              },
+            ],
+          }),
+          200,
+        );
       });
 
       final aiClient = MultiProviderAiClient(client: mockHttp);
       const bundle = AiProviderBundle(
-        preferredProvider: AiProviderKind.openRouter,
-        openRouterApiKey: 'sk-or-test',
-        groqApiKey: 'gsk_test_groq',
+        geminiApiKey: 'AIzaTestKey',
+        geminiModel: 'gemma-4-31b-it',
       );
-
       final res = await aiClient.recognizePencil(
         bundle: bundle,
         pngBytes: Uint8List.fromList([137, 80, 78, 71]),
       );
-      expect(calledUrls.length, 2);
-      expect(calledUrls.first, contains('openrouter.ai'));
-      expect(calledUrls.last, contains('api.groq.com'));
-      expect(res.latex, r'E = mc^2');
+      expect(res.latex, 'E = mc^2');
+    });
+
+    test('EditorialDocumentMode.localOnly converts pages locally without calling Gemini even with a key set', () async {
+      SharedPreferences.setMockInitialValues({});
+      var httpCalls = 0;
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      final repo = NotebookRepository(
+        db: db,
+        client: MockClient((_) async {
+          httpCalls++;
+          throw StateError('Should never call network in localOnly mode');
+        }),
+        readConfig: () => const BackendConfig(
+          mode: BackendMode.directGemini,
+          geminiApiKey: 'AIzaShouldNotBeUsed',
+          geminiModel: 'gemini-3.5-flash-lite',
+        ),
+        tokenStore: TokenStore(),
+      );
+
+      final yAxis = _lineStroke('ax_y', const Offset(100, 100), const Offset(100, 260));
+      final xAxis = _lineStroke('ax_x', const Offset(100, 260), const Offset(280, 260));
+      final diag = _lineStroke('diag', const Offset(110, 250), const Offset(270, 120));
+      final nb = StudioNotebook(
+        id: 'nb-local-only',
+        title: 'Prueba Offline',
+        subjectArea: '',
+        pages: [
+          NotebookPage(
+            id: 'p-local-1',
+            notebookId: 'nb-local-only',
+            pageIndex: 0,
+            strokes: [yAxis, xAxis, diag],
+            objects: const [
+              CanvasObject(
+                id: 'o1',
+                pageId: 'p-local-1',
+                objectType: CanvasObjectType.latex,
+                x: 40,
+                y: 40,
+                width: 120,
+                height: 36,
+                data: {'latex': 'y = mx + b'},
+              ),
+            ],
+          ),
+        ],
+      );
+      await db.upsertLocalNotebook(nb);
+
+      final res = await repo.generateStructuredDocument(
+        notebook: nb,
+        mode: EditorialDocumentMode.localOnly,
+      );
+      expect(httpCalls, 0);
+      expect(res.source, 'local_no_ai');
+      expect(res.markdown, contains('<svg'));
+      expect(res.markdown, contains('y = mx + b'));
     });
 
     test('LocalManuscriptEngine clusters diagrams, vectorizes SVGs, and resolves y = mx + b label collisions', () {

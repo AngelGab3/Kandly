@@ -17,7 +17,7 @@ class DirectGeminiClient {
 
   final http.Client _client;
 
-  static const String defaultModel = 'gemini-2.5-flash';
+  static const String defaultModel = 'gemini-3.5-flash-lite';
 
   Uri _endpoint(String model, String apiKey) {
     final resolved = model.trim().isEmpty ? defaultModel : model.trim();
@@ -552,27 +552,46 @@ class DirectGeminiClient {
     required List<Map<String, dynamic>> parts,
     required bool expectJson,
   }) async {
-    final body = <String, dynamic>{
-      'system_instruction': {
-        'parts': [
-          {'text': systemPrompt},
+    final resolvedModel = model.trim().isEmpty ? defaultModel : model.trim();
+    final isGemma = resolvedModel.toLowerCase().startsWith('gemma-');
+
+    Future<http.Response> send({required bool inlineSystem}) {
+      final userParts = inlineSystem && systemPrompt.trim().isNotEmpty
+          ? <Map<String, dynamic>>[
+              {'text': 'System instructions:\n$systemPrompt\n'},
+              ...parts,
+            ]
+          : parts;
+      final body = <String, dynamic>{
+        if (!inlineSystem)
+          'system_instruction': {
+            'parts': [
+              {'text': systemPrompt},
+            ],
+          },
+        'contents': [
+          {'role': 'user', 'parts': userParts},
         ],
-      },
-      'contents': [
-        {'role': 'user', 'parts': parts},
-      ],
-      'generationConfig': {
-        'temperature': 0.2,
-        if (expectJson) 'responseMimeType': 'application/json',
-      },
-    };
-    final resp = await _client
-        .post(
-          _endpoint(model, apiKey),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode(body),
-        )
-        .timeout(const Duration(seconds: 45));
+        'generationConfig': {
+          'temperature': 0.2,
+          if (expectJson && !inlineSystem)
+            'responseMimeType': 'application/json',
+        },
+      };
+      return _client
+          .post(
+            _endpoint(resolvedModel, apiKey),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 45));
+    }
+
+    var resp = await send(inlineSystem: isGemma);
+    if (!isGemma && resp.statusCode == 400) {
+      // Fallback for models that reject system_instruction or responseMimeType
+      resp = await send(inlineSystem: true);
+    }
 
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw StateError(

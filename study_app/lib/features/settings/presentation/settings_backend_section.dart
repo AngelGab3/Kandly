@@ -6,6 +6,7 @@ import '../../../core/platform/mac_local_discovery.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/widgets/kandly_grouped_list.dart';
+import '../../../core/widgets/kandly_switch.dart';
 import '../../session/domain/study_models.dart';
 
 /// Frictionless Local Mac Sync + Optional On-Demand Gemini BYOK section.
@@ -15,10 +16,9 @@ class SettingsBackendSection extends StatefulWidget {
     super.key,
     required this.mode,
     required this.localUrlCtrl,
-    required this.aiProvider,
-    required this.aiKeyCtrl,
-    required this.aiModelCtrl,
-    required this.configuredAiCount,
+    required this.geminiKeyCtrl,
+    required this.selectedGeminiModel,
+    required this.localOnlyNoAi,
     required this.healthOk,
     required this.discoveringMacs,
     required this.discoveredMacs,
@@ -26,17 +26,17 @@ class SettingsBackendSection extends StatefulWidget {
     required this.onScanQr,
     required this.onConnectDiscoveredMac,
     required this.onDisconnectMac,
-    required this.onAiProviderChanged,
+    required this.onSelectGeminiModel,
+    required this.onToggleLocalOnlyNoAi,
     required this.onSaveConnection,
     required this.onSaveAiProvider,
   });
 
   final BackendMode mode;
   final TextEditingController localUrlCtrl;
-  final AiProviderKind aiProvider;
-  final TextEditingController aiKeyCtrl;
-  final TextEditingController aiModelCtrl;
-  final int configuredAiCount;
+  final TextEditingController geminiKeyCtrl;
+  final String selectedGeminiModel;
+  final bool localOnlyNoAi;
   final bool? healthOk;
   final bool discoveringMacs;
   final List<DiscoveredMacServer> discoveredMacs;
@@ -44,7 +44,8 @@ class SettingsBackendSection extends StatefulWidget {
   final VoidCallback onScanQr;
   final ValueChanged<DiscoveredMacServer> onConnectDiscoveredMac;
   final VoidCallback onDisconnectMac;
-  final ValueChanged<AiProviderKind> onAiProviderChanged;
+  final ValueChanged<String> onSelectGeminiModel;
+  final ValueChanged<bool> onToggleLocalOnlyNoAi;
   final VoidCallback onSaveConnection;
   final VoidCallback onSaveAiProvider;
 
@@ -308,9 +309,11 @@ class _SettingsBackendSectionState extends State<SettingsBackendSection> {
                 style: textTheme.bodyLarge?.copyWith(fontSize: 15.5),
               ),
               subtitle: Text(
-                widget.configuredAiCount > 0
-                    ? '${widget.aiProvider.label} activo · ${widget.configuredAiCount} proveedor(es) con respaldo automático.'
-                    : 'OpenRouter (Claude/GPT-4o/Qwen), Groq o Gemini. Tu escritura y Vision ya funcionan sin claves.',
+                widget.localOnlyNoAi
+                    ? 'Modo 100% local (sin IA) activo · Gemini en pausa.'
+                    : (widget.geminiKeyCtrl.text.trim().isNotEmpty
+                          ? 'Gemini (${normalizeAllowedGeminiModel(widget.selectedGeminiModel)}) listo.'
+                          : 'Opcional con Gemini. Tu escritura, diagramas y Vision ya funcionan sin claves.'),
                 style: textTheme.bodySmall,
               ),
               trailing: Icon(
@@ -327,65 +330,69 @@ class _SettingsBackendSectionState extends State<SettingsBackendSection> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    SegmentedButton<AiProviderKind>(
-                      showSelectedIcon: false,
-                      segments: [
-                        for (final p in AiProviderKind.values)
-                          ButtonSegment(
-                            value: p,
-                            label: Text(p.label, style: const TextStyle(fontSize: 12.5)),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Modo 100% local (sin IA)',
+                                style: textTheme.bodyMedium?.copyWith(
+                                  color: k.inkPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Prueba manuscritos, diagramas, flashcards y LaTeX solo en tu dispositivo sin usar tu clave.',
+                                style: textTheme.bodySmall,
+                              ),
+                            ],
                           ),
+                        ),
+                        const SizedBox(width: 10),
+                        KandlySwitch(
+                          value: widget.localOnlyNoAi,
+                          onChanged: widget.onToggleLocalOnlyNoAi,
+                          semanticLabel: 'Modo 100% local sin IA',
+                        ),
                       ],
-                      selected: {widget.aiProvider},
-                      onSelectionChanged: (sel) =>
-                          widget.onAiProviderChanged(sel.first),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 14),
                     Text(
-                      widget.aiProvider.description,
-                      style: textTheme.bodySmall?.copyWith(color: k.inkMuted),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: widget.aiKeyCtrl,
-                      obscureText: true,
-                      style: AppTheme.monoData(context, color: k.inkPrimary),
-                      decoration: InputDecoration(
-                        labelText:
-                            'Clave API de ${widget.aiProvider.label} (Keychain seguro)',
-                        hintText: widget.aiProvider.keyHint,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      'Modelos recomendados (${widget.aiProvider.label})',
+                      'Modelo Gemini',
                       style: textTheme.labelSmall?.copyWith(color: k.inkMuted),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
                       children: [
-                        for (final preset in widget.aiProvider.presetModels)
+                        for (final modelId in kAllowedGeminiModels)
                           ChoiceChip(
                             label: Text(
-                              preset,
-                              style: const TextStyle(fontSize: 11.5),
+                              modelId,
+                              style: const TextStyle(fontSize: 12),
                             ),
-                            selected: widget.aiModelCtrl.text.trim() == preset,
-                            onSelected: (_) {
-                              setState(() => widget.aiModelCtrl.text = preset);
-                            },
+                            selected:
+                                normalizeAllowedGeminiModel(
+                                  widget.selectedGeminiModel,
+                                ) ==
+                                modelId,
+                            onSelected: (_) =>
+                                widget.onSelectGeminiModel(modelId),
                           ),
                       ],
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     TextField(
-                      controller: widget.aiModelCtrl,
+                      controller: widget.geminiKeyCtrl,
+                      obscureText: true,
                       style: AppTheme.monoData(context, color: k.inkPrimary),
-                      decoration: InputDecoration(
-                        labelText: 'Modelo ${widget.aiProvider.label}',
-                        hintText: widget.aiProvider.defaultModel,
+                      decoration: const InputDecoration(
+                        labelText: 'Clave API de Gemini (Keychain seguro)',
+                        hintText: 'AIzaSy…',
                       ),
                     ),
                     const SizedBox(height: 12),

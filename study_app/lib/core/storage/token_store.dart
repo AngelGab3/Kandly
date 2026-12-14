@@ -103,11 +103,6 @@ class TokenStore {
   static const _kTokenKey = 'kandly_supabase_tokens_v2';
   static const _kGeminiKey = 'kandly_gemini_byok_key_v1';
   static const _kGeminiModelKey = 'kandly_gemini_byok_model_v1';
-  static const _kOpenRouterKey = 'kandly_openrouter_byok_key_v1';
-  static const _kOpenRouterModelKey = 'kandly_openrouter_byok_model_v1';
-  static const _kGroqKey = 'kandly_groq_byok_key_v1';
-  static const _kGroqModelKey = 'kandly_groq_byok_model_v1';
-  static const _kPreferredAiProviderKey = 'kandly_ai_preferred_provider_v1';
   static const _kGoogleSessionKey = 'kandly_google_oauth_session_v1';
   final FlutterSecureStorage _secureStorage;
 
@@ -220,67 +215,29 @@ class TokenStore {
   Future<void> writeGeminiApiKey(String apiKey) =>
       _writeSecretString(_kGeminiKey, apiKey);
 
-  Future<String> readGeminiModel() =>
-      _readPrefModel(_kGeminiModelKey, 'gemini-2.5-flash');
+  Future<String> readGeminiModel() async {
+    final saved = await _readPrefModel(_kGeminiModelKey, kDefaultGeminiModel);
+    return normalizeAllowedGeminiModel(saved);
+  }
 
-  Future<void> writeGeminiModel(String model) =>
-      _writePrefModel(_kGeminiModelKey, model, 'gemini-2.5-flash');
+  Future<void> writeGeminiModel(String model) => _writePrefModel(
+    _kGeminiModelKey,
+    normalizeAllowedGeminiModel(model),
+    kDefaultGeminiModel,
+  );
 
   Future<AiProviderBundle> readAiProviderConfig() async {
-    String? prefWire;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      prefWire = prefs.getString(_kPreferredAiProviderKey);
-    } catch (_) {}
-    final openRouterKey = await _readSecretString(_kOpenRouterKey);
-    final groqKey = await _readSecretString(_kGroqKey);
     final geminiKey = await readGeminiApiKey();
-
-    var preferred = AiProviderKind.fromWire(prefWire);
-    if ((prefWire == null || prefWire.isEmpty) &&
-        openRouterKey.isEmpty &&
-        groqKey.isEmpty &&
-        geminiKey.isNotEmpty) {
-      preferred = AiProviderKind.gemini;
-    }
-
+    final geminiModel = await readGeminiModel();
     return AiProviderBundle(
-      preferredProvider: preferred,
-      openRouterApiKey: openRouterKey,
-      openRouterModel: await _readPrefModel(
-        _kOpenRouterModelKey,
-        AiProviderKind.openRouter.defaultModel,
-      ),
-      groqApiKey: groqKey,
-      groqModel: await _readPrefModel(
-        _kGroqModelKey,
-        AiProviderKind.groq.defaultModel,
-      ),
       geminiApiKey: geminiKey,
-      geminiModel: await readGeminiModel(),
+      geminiModel: geminiModel,
     );
   }
 
   Future<void> writeAiProviderConfig(AiProviderBundle bundle) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _kPreferredAiProviderKey,
-      bundle.preferredProvider.wire,
-    );
-    await _writeSecretString(_kOpenRouterKey, bundle.openRouterApiKey);
-    await _writePrefModel(
-      _kOpenRouterModelKey,
-      bundle.openRouterModel,
-      AiProviderKind.openRouter.defaultModel,
-    );
-    await _writeSecretString(_kGroqKey, bundle.groqApiKey);
-    await _writePrefModel(
-      _kGroqModelKey,
-      bundle.groqModel,
-      AiProviderKind.groq.defaultModel,
-    );
     await writeGeminiApiKey(bundle.geminiApiKey);
-    await writeGeminiModel(bundle.geminiModel);
+    await writeGeminiModel(bundle.effectiveModel);
   }
 
   Future<SupabaseTokens> readTokens() async {

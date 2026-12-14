@@ -9,7 +9,9 @@ import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/di/providers.dart';
+import '../../../core/platform/apple_vision_ocr.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/appearance_prefs.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/utils/latex_macros.dart';
 import '../domain/geometry_engine.dart';
@@ -176,12 +178,37 @@ class _SplitLatexEditorDialogState
     });
     try {
       final png = await _rasterizePadPng();
-      final res = await ref
-          .read(backendRepositoryProvider)
-          .recognizePencil(pngBytes: png, contextHint: widget.contextHint);
+      final forceLocal = ref.read(localOnlyNoAiProvider);
+      if (forceLocal) {
+        final localOcr = await AppleVisionOcrService().recognizePngBytes(png);
+        if (!mounted) return;
+        final text = localOcr?.text.trim() ?? '';
+        if (text.isNotEmpty) {
+          _latexCtrl.text = text;
+          setState(() => _statusHint = 'Reconocido en local (Apple Vision, sin IA).');
+        } else {
+          setState(
+            () => _statusHint =
+                'Modo sin IA: escribe o ajusta el código LaTeX en el panel derecho.',
+          );
+        }
+        return;
+      }
+
+      String recognizedLatex = '';
+      try {
+        final res = await ref
+            .read(backendRepositoryProvider)
+            .recognizePencil(pngBytes: png, contextHint: widget.contextHint);
+        recognizedLatex = res.latex.trim();
+      } catch (_) {
+        final localOcr = await AppleVisionOcrService().recognizePngBytes(png);
+        recognizedLatex = localOcr?.text.trim() ?? '';
+      }
+
       if (!mounted) return;
-      if (res.latex.trim().isNotEmpty) {
-        _latexCtrl.text = res.latex.trim();
+      if (recognizedLatex.isNotEmpty) {
+        _latexCtrl.text = recognizedLatex;
         setState(() => _statusHint = null);
       } else {
         setState(

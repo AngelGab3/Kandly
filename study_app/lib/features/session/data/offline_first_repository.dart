@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/ai/ai_provider_config.dart';
 import '../../../core/ai/direct_gemini_client.dart';
 import '../../../core/ai/multi_provider_ai_client.dart';
+import '../../../core/platform/apple_vision_ocr.dart';
 import '../../../core/storage/app_database.dart';
 import '../../../core/storage/graphic_cache_store.dart';
 import '../../../core/storage/legacy_cache_migrator.dart';
@@ -256,6 +257,16 @@ class OfflineFirstBackendRepository implements BackendRepository {
     String? cardId,
     List<Map<String, dynamic>>? strokesJson,
   }) async {
+    final noAi = await readLocalOnlyNoAiPref();
+    if (noAi) {
+      final ocr = await AppleVisionOcrService().recognizePngBytes(pngBytes);
+      final recognized = ocr?.text.trim() ?? '';
+      return PencilRecognitionResult(
+        latex: recognized,
+        displayLatex: recognized.isNotEmpty ? '\$\$$recognized\$\$' : '',
+        confidence: ocr?.confidence ?? 0.0,
+      );
+    }
     final aiBundle = await _resolveAiBundle();
     if (_config.mode == BackendMode.directGemini && aiBundle.hasAnyConfiguredKey) {
       return _multiAi.recognizePencil(
@@ -318,8 +329,38 @@ class OfflineFirstBackendRepository implements BackendRepository {
   }) async {
     try {
       late EvaluationResult result;
+      final noAi = await readLocalOnlyNoAiPref();
       final aiBundle = await _resolveAiBundle();
-      if (_config.mode == BackendMode.directGemini &&
+      if (noAi) {
+        final cards = await _db.loadAllCards();
+        final card = cards.where((c) => c.id == cardId).firstOrNull;
+        final combined = '$studentText $scratchpadLatex'.trim();
+        final rating = combined.isEmpty ? 2 : 3;
+        final nextDue = DateTime.now()
+            .toUtc()
+            .add(Duration(days: rating == 2 ? 1 : 3))
+            .toIso8601String();
+        result = EvaluationResult(
+          status: 'completed',
+          propositionResults: [
+            for (final prop in card?.atomicRubric.propositions ?? const [])
+              PropositionResult(
+                id: prop.id,
+                status: combined.isNotEmpty ? 'covered' : 'partial',
+                note: 'Autoevaluación local (sin IA)',
+              ),
+          ],
+          detectedErrors: const [],
+          feedback:
+              'Modo 100% local (sin IA): compara tu respuesta contra la síntesis formal para confirmar el resultado.',
+          suggestedRating: rating,
+          finalRating: rating,
+          hypercorrectionTriggered: confidenceLevel == 3 && rating <= 2,
+          formalSynthesisLatex: card?.formalSynthesisLatex ?? '',
+          nextDue: nextDue,
+          reviewLogId: 'local_${DateTime.now().microsecondsSinceEpoch}',
+        );
+      } else if (_config.mode == BackendMode.directGemini &&
           aiBundle.hasAnyConfiguredKey) {
         final cards = await _db.loadAllCards();
         final card = cards.where((c) => c.id == cardId).firstOrNull;
