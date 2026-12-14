@@ -4,14 +4,18 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../../../core/ai/ai_provider_config.dart';
 import '../../../core/ai/direct_gemini_client.dart';
+import '../../../core/ai/multi_provider_ai_client.dart';
 import '../../../core/platform/apple_vision_ocr.dart';
 import '../../../core/platform/file_picker_helper.dart';
 import '../../../core/storage/app_database.dart';
 import '../../../core/storage/graphic_cache_store.dart';
+import '../../../core/storage/token_store.dart';
 import '../../../core/sync/smart_sync_engine.dart';
 import '../../session/data/local_mirror_repository.dart';
 import '../../session/domain/study_models.dart';
+import '../domain/local_manuscript_engine.dart';
 import '../domain/notebook_models.dart';
 import 'local_cnote_parser.dart';
 import 'notebook_exporter.dart';
@@ -154,20 +158,42 @@ class NotebookRepository {
     required BackendConfig Function() readConfig,
     GraphicCacheStore? cacheStore,
     DirectGeminiClient? directGeminiClient,
+    MultiProviderAiClient? multiAiClient,
     AppleVisionOcrService? visionOcrService,
+    TokenStore? tokenStore,
   }) : _db = db,
        _client = client,
        _readConfig = readConfig,
        _cacheStore = cacheStore ?? GraphicCacheStore.create(),
        _directGemini = directGeminiClient ?? DirectGeminiClient(client: client),
-       _visionOcr = visionOcrService ?? AppleVisionOcrService();
+       _visionOcr = visionOcrService ?? AppleVisionOcrService(),
+       _tokenStore = tokenStore ?? TokenStore() {
+    _multiAi = multiAiClient ??
+        MultiProviderAiClient(client: client, geminiClient: _directGemini);
+  }
 
   final AppDatabase _db;
   final http.Client _client;
   final BackendConfig Function() _readConfig;
   final GraphicCacheStore _cacheStore;
   final DirectGeminiClient _directGemini;
+  late final MultiProviderAiClient _multiAi;
   final AppleVisionOcrService _visionOcr;
+  final TokenStore _tokenStore;
+
+  Future<AiProviderBundle> _resolveAiBundle() async {
+    final cfg = _readConfig();
+    final stored = await _tokenStore.readAiProviderConfig();
+    if (cfg.geminiApiKey.trim().isNotEmpty && stored.geminiApiKey.trim().isEmpty) {
+      return stored.copyWith(
+        geminiApiKey: cfg.geminiApiKey.trim(),
+        geminiModel: cfg.geminiModel.trim().isNotEmpty
+            ? cfg.geminiModel.trim()
+            : stored.geminiModel,
+      );
+    }
+    return stored;
+  }
 
   static String pdfBackgroundCacheKey(
     String notebookId, {
@@ -1990,17 +2016,17 @@ class NotebookRepository {
       }
     }
 
-    if (cfg.hasGeminiByok) {
-      return _directGemini.auditProof(
-        apiKey: cfg.geminiApiKey,
-        model: cfg.geminiModel,
+    final aiBundle = await _resolveAiBundle();
+    if (aiBundle.hasAnyConfiguredKey) {
+      return _multiAi.auditProof(
+        bundle: aiBundle,
         pngBytes: pngBytes,
         latexHint: latexHint,
         language: language,
       );
     }
     throw StateError(
-      'Configura tu clave gratuita de Gemini en Ajustes o conecta tu Mac/Supabase para auditar demostraciones.',
+      'Configura tu clave de OpenRouter, Groq o Gemini en Ajustes o conecta tu Mac para auditar demostraciones.',
     );
   }
 
@@ -2039,17 +2065,29 @@ class NotebookRepository {
         if (!cfg.hasGeminiByok) rethrow;
       }
     }
-    if (cfg.hasGeminiByok) {
-      return _directGemini.generateSvgDiagram(
-        apiKey: cfg.geminiApiKey,
-        model: cfg.geminiModel,
+    final aiBundle = await _resolveAiBundle();
+    if (aiBundle.hasAnyConfiguredKey) {
+      final res = await _multiAi.generateSvgDiagram(
+        bundle: aiBundle,
         promptOrLatex: promptOrLatex,
         themeMode: themeMode,
         language: language,
       );
+      if (res.svgContent.contains('<svg')) {
+        return LassoGraphicResult(
+          ok: res.ok,
+          engine: res.engine,
+          svgContent: LocalManuscriptEngine.fixSvgLabelCollisions(res.svgContent),
+          assetUrl: res.assetUrl,
+          sourceCode: res.sourceCode,
+          auditApproved: res.auditApproved,
+          error: res.error,
+        );
+      }
+      return res;
     }
     throw StateError(
-      'Compilar gráficos requiere conexión con tu Mac en red local o una clave gratuita de Gemini en Ajustes.',
+      'Compilar gráficos requiere conexión con tu Mac en red local o una clave de OpenRouter/Groq/Gemini en Ajustes.',
     );
   }
 
@@ -2114,7 +2152,8 @@ class NotebookRepository {
       }
     }
 
-    if (cfg.hasGeminiByok) {
+    final aiBundle = await _resolveAiBundle();
+    if (aiBundle.hasAnyConfiguredKey) {
       final localNb = await _db.loadLocalNotebookDocument(notebookId);
       final nb = localNb ??
           StudioNotebook(
@@ -2123,9 +2162,8 @@ class NotebookRepository {
             subjectArea: subjectArea,
             language: language,
           );
-      final cards = await _directGemini.generateFlashcardsFromContent(
-        apiKey: cfg.geminiApiKey,
-        model: cfg.geminiModel,
+      final cards = await _multiAi.generateFlashcardsFromContent(
+        bundle: aiBundle,
         notebook: nb,
         corpus: latexHint.isNotEmpty ? latexHint : nb.title,
         pagePngs: [pngBytes],
@@ -2207,7 +2245,9 @@ class NotebookRepository {
         if (resp.statusCode >= 200 && resp.statusCode < 300) {
           final decoded =
               jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
-          final md = decoded['markdown']?.toString() ?? '';
+          final md = LocalManuscriptEngine.fixSvgCollisionsInMarkdown(
+            decoded['markdown']?.toString() ?? '',
+          );
           final tex = decoded['latex_document']?.toString() ??
               NotebookExporter.toLatex(notebook, overrideMarkdown: md);
           final updatedAt = decoded['updated_at']?.toString() ??
@@ -2223,46 +2263,95 @@ class NotebookRepository {
       } catch (_) {}
     }
 
-    // 2. Direct Gemini BYOK mode (works on iPad/Web with zero server!)
-    if (cfg.hasGeminiByok) {
-      final res = await _directGemini.generateStructuredDocument(
-        apiKey: cfg.geminiApiKey,
-        model: cfg.geminiModel,
+    // Build local geometric + Vision OCR analysis for hybrid hints & strong offline mode
+    final targetPages = pageId == null
+        ? notebook.pages
+        : notebook.pages.where((p) => p.id == pageId).toList();
+    final langs = notebook.language == 'en'
+        ? const ['en-US', 'es-ES']
+        : const ['es-ES', 'en-US'];
+
+    final pageOcrResults = <VisionOcrResult?>[];
+    for (var i = 0; i < targetPages.length; i++) {
+      final png = i < pagePngs.length ? pagePngs[i] : null;
+      if (png != null && png.isNotEmpty) {
+        pageOcrResults.add(await _visionOcr.recognizePngBytes(png, languages: langs));
+      } else {
+        pageOcrResults.add(null);
+      }
+    }
+
+    final localAnalyses = <LocalPageAnalysis>[];
+    for (var i = 0; i < targetPages.length; i++) {
+      localAnalyses.add(
+        LocalManuscriptEngine.analyzePageLocally(
+          notebook: notebook,
+          page: targetPages[i],
+          ocrResult: i < pageOcrResults.length ? pageOcrResults[i] : null,
+        ),
+      );
+    }
+    final localHybridHints = localAnalyses
+        .map((a) => a.structuralHints)
+        .where((h) => h.isNotEmpty)
+        .join('\n\n');
+
+    // 2. Direct Multi-Provider BYOK mode (OpenRouter, Groq, or Gemini with fallback!)
+    final aiBundle = await _resolveAiBundle();
+    if (aiBundle.hasAnyConfiguredKey) {
+      final res = await _multiAi.generateStructuredDocument(
+        bundle: aiBundle,
         notebook: notebook,
         pageId: pageId,
         pagePngs: pagePngs,
         mode: mode,
         language: notebook.language,
+        localHybridHints: localHybridHints,
+      );
+      final cleanedMd = LocalManuscriptEngine.fixSvgCollisionsInMarkdown(
+        res.markdown,
+      );
+      final cleanedRes = GenerateStructuredDocResult(
+        markdown: cleanedMd,
+        latexDocument: NotebookExporter.toLatex(
+          notebook,
+          overrideMarkdown: cleanedMd,
+        ),
+        updatedAt: res.updatedAt,
+        source: res.source,
       );
       await _persistStructuredDocLocally(
         notebook,
         pageId: pageId,
-        markdown: res.markdown,
+        markdown: cleanedMd,
       );
-      return res;
+      return cleanedRes;
     }
 
-    // 3. On-device Apple Vision OCR fallback (zero API calls, 100% offline!)
-    if (pagePngs.isNotEmpty) {
-      final visionChunks = <String>[];
-      final langs = notebook.language == 'en'
-          ? const ['en-US', 'es-ES']
-          : const ['es-ES', 'en-US'];
-      for (var i = 0; i < pagePngs.length; i++) {
-        final vRes = await _visionOcr.recognizePngBytes(
-          pagePngs[i],
-          languages: langs,
+    // 3. On-device Local Hybrid Engine + Apple Vision OCR (zero API calls, 100% offline!)
+    final hasAnyLocalContent =
+        localAnalyses.any(
+          (a) => a.diagramClusters.isNotEmpty || a.structuralHints.isNotEmpty,
+        ) ||
+        pageOcrResults.any((r) => r != null && r.isNotEmpty);
+    if (hasAnyLocalContent) {
+      final chunks = <String>[];
+      for (var i = 0; i < localAnalyses.length; i++) {
+        final body = localAnalyses[i].markdown.replaceFirst(
+          '# ${notebook.title}\n\n',
+          '',
         );
-        if (vRes != null && vRes.isNotEmpty) {
-          if (pagePngs.length > 1) {
-            visionChunks.add('## Página ${i + 1}\n\n${vRes.text}');
-          } else {
-            visionChunks.add(vRes.text);
-          }
+        if (body.trim().isEmpty) continue;
+        if (localAnalyses.length > 1) {
+          chunks.add('## Página ${i + 1}\n\n$body');
+        } else {
+          chunks.add(body);
         }
       }
-      if (visionChunks.isNotEmpty) {
-        final md = '# ${notebook.title}\n\n${visionChunks.join('\n\n---\n\n')}';
+      if (chunks.isNotEmpty) {
+        final md = LocalManuscriptEngine.fixSvgCollisionsInMarkdown(
+          '# ${notebook.title}\n\n${chunks.join('\n\n---\n\n')}',
+        );
         await _persistStructuredDocLocally(notebook, pageId: pageId, markdown: md);
         return GenerateStructuredDocResult(
           markdown: md,
@@ -2426,11 +2515,11 @@ class NotebookRepository {
 
       final corpus = NotebookExporter.toMarkdown(full);
       List<StudyCard> cards = const [];
-      if (cfg.hasGeminiByok) {
+      final aiBundle = await _resolveAiBundle();
+      if (aiBundle.hasAnyConfiguredKey) {
         try {
-          cards = await _directGemini.generateFlashcardsFromContent(
-            apiKey: cfg.geminiApiKey,
-            model: cfg.geminiModel,
+          cards = await _multiAi.generateFlashcardsFromContent(
+            bundle: aiBundle,
             notebook: full,
             corpus: corpus,
             existingTitles: existingTitles,

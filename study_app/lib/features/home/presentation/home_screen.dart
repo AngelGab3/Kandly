@@ -120,24 +120,6 @@ class HomeScreen extends ConsumerWidget {
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
-                                Container(
-                                  width: 48,
-                                  height: 48,
-                                  padding: const EdgeInsets.all(5),
-                                  decoration: BoxDecoration(
-                                    color: k.surfaceRaised,
-                                    borderRadius: BorderRadius.circular(16),
-                                    border: Border.all(
-                                      color: k.accent.withValues(alpha: 0.25),
-                                    ),
-                                    boxShadow: k.elevationCard,
-                                  ),
-                                  child: Image.asset(
-                                    'assets/branding/kandly_logo.png',
-                                    fit: BoxFit.contain,
-                                  ),
-                                ),
-                                const SizedBox(width: 14),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment:

@@ -388,6 +388,7 @@ private final class KandlyStudioMacBridge: NSObject, ASWebAuthenticationPresenta
         try handler.perform([request])
         let observations = request.results ?? []
         var lines: [String] = []
+        var blocks: [[String: Any]] = []
         var confSum: Double = 0
         for obs in observations {
           if let best = obs.topCandidates(1).first {
@@ -395,6 +396,15 @@ private final class KandlyStudioMacBridge: NSObject, ASWebAuthenticationPresenta
             if !trimmed.isEmpty {
               lines.append(trimmed)
               confSum += Double(best.confidence)
+              let bb = obs.boundingBox
+              blocks.append([
+                "text": trimmed,
+                "x": Double(bb.origin.x),
+                "y": Double(max(0.0, 1.0 - bb.origin.y - bb.height)),
+                "w": Double(bb.size.width),
+                "h": Double(bb.size.height),
+                "confidence": Double(best.confidence),
+              ])
             }
           }
         }
@@ -403,6 +413,7 @@ private final class KandlyStudioMacBridge: NSObject, ASWebAuthenticationPresenta
           result([
             "text": lines.joined(separator: "\n"),
             "lines": lines,
+            "blocks": blocks,
             "confidence": avgConf,
           ])
         }

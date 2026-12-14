@@ -183,143 +183,135 @@ class _StructuredDocumentViewState extends State<StructuredDocumentView> {
       color: k.surface,
       child: Column(
         children: [
-          // Editorial action bar
+          // Editorial action bar (wrapping cleanly on narrow screens so Editar & exports never clip)
           Container(
+            width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             decoration: BoxDecoration(
               color: k.surfaceRaised,
               border: Border(bottom: BorderSide(color: k.borderSubtle)),
             ),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  if (widget.onModeChanged != null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(2),
-                      decoration: BoxDecoration(
-                        color: k.surfaceSunken,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: k.borderSubtle),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (final m in EditorialDocumentMode.values)
-                            GestureDetector(
-                              onTap: () {
-                                HapticFeedback.selectionClick();
-                                widget.onModeChanged!(m);
-                              },
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 130),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (widget.onModeChanged != null) ...[
+                  Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      color: k.surfaceSunken,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: k.borderSubtle),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final m in EditorialDocumentMode.values)
+                          GestureDetector(
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              widget.onModeChanged!(m);
+                            },
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 130),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: widget.mode == m
+                                    ? k.surfaceRaised
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                m.label,
+                                style: textTheme.labelSmall?.copyWith(
                                   color: widget.mode == m
-                                      ? k.surfaceRaised
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  m.label,
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: widget.mode == m
-                                        ? k.accentInk
-                                        : k.inkSecondary,
-                                    fontWeight: widget.mode == m
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
-                                  ),
+                                      ? k.accentInk
+                                      : k.inkSecondary,
+                                  fontWeight: widget.mode == m
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
                                 ),
                               ),
                             ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                  ],
-                  FilledButton.icon(
-                    onPressed: widget.busy ? null : widget.onConvertActivePage,
-                    icon: const Icon(CupertinoIcons.sparkles, size: 15),
-                    label: const Text('Convertir esta página'),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    onPressed: widget.busy ? null : widget.onConvertFullNotebook,
-                    icon: const Icon(CupertinoIcons.doc_text_search, size: 15),
-                    label: const Text('Todo el cuaderno'),
-                  ),
-                  const SizedBox(width: 12),
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      if (_editing) {
-                        widget.onSaveEditedMarkdown(_editorCtrl.text);
-                        setState(() => _editing = false);
-                      } else {
-                        _editorCtrl.text = widget.markdown;
-                        setState(() => _editing = true);
-                      }
-                    },
-                    icon: Icon(
-                      _editing
-                          ? CupertinoIcons.checkmark
-                          : CupertinoIcons.pencil,
-                      size: 15,
-                    ),
-                    label: Text(_editing ? 'Guardar cambios' : 'Editar'),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    onPressed: (hasContent && !_exportingPdf)
-                        ? () => _exportFile('pdf')
-                        : null,
-                    icon: const Icon(CupertinoIcons.doc_fill, size: 15),
-                    label: Text(_exportingPdf ? 'Generando…' : 'PDF'),
-                  ),
-                  const SizedBox(width: 6),
-                  OutlinedButton.icon(
-                    onPressed: hasContent ? () => _exportFile('md') : null,
-                    icon: const Icon(CupertinoIcons.doc_plaintext, size: 15),
-                    label: const Text('.md'),
-                  ),
-                  const SizedBox(width: 6),
-                  OutlinedButton.icon(
-                    onPressed: hasContent ? () => _exportFile('tex') : null,
-                    icon: const Icon(
-                      CupertinoIcons.chevron_left_slash_chevron_right,
-                      size: 15,
-                    ),
-                    label: const Text('.tex'),
-                  ),
-                  const SizedBox(width: 6),
-                  IconButton(
-                    tooltip: 'Copiar LaTeX al portapapeles',
-                    onPressed: hasContent
-                        ? () {
-                            final tex = NotebookExporter.toLatex(
-                              widget.notebook,
-                              overrideMarkdown: widget.markdown,
-                            );
-                            Clipboard.setData(ClipboardData(text: tex));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Documento LaTeX copiado al portapapeles.',
-                                ),
-                              ),
-                            );
-                          }
-                        : null,
-                    icon: Icon(
-                      CupertinoIcons.doc_on_clipboard,
-                      color: k.inkSecondary,
+                          ),
+                      ],
                     ),
                   ),
                 ],
-              ),
+                FilledButton.icon(
+                  onPressed: widget.busy ? null : widget.onConvertActivePage,
+                  icon: const Icon(CupertinoIcons.sparkles, size: 15),
+                  label: const Text('Convertir esta página'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: widget.busy ? null : widget.onConvertFullNotebook,
+                  icon: const Icon(CupertinoIcons.doc_text_search, size: 15),
+                  label: const Text('Todo el cuaderno'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    if (_editing) {
+                      widget.onSaveEditedMarkdown(_editorCtrl.text);
+                      setState(() => _editing = false);
+                    } else {
+                      _editorCtrl.text = widget.markdown;
+                      setState(() => _editing = true);
+                    }
+                  },
+                  icon: Icon(
+                    _editing ? CupertinoIcons.checkmark : CupertinoIcons.pencil,
+                    size: 15,
+                  ),
+                  label: Text(_editing ? 'Guardar cambios' : 'Editar'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: (hasContent && !_exportingPdf)
+                      ? () => _exportFile('pdf')
+                      : null,
+                  icon: const Icon(CupertinoIcons.doc_fill, size: 15),
+                  label: Text(_exportingPdf ? 'Generando…' : 'PDF'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: hasContent ? () => _exportFile('md') : null,
+                  icon: const Icon(CupertinoIcons.doc_plaintext, size: 15),
+                  label: const Text('.md'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: hasContent ? () => _exportFile('tex') : null,
+                  icon: const Icon(
+                    CupertinoIcons.chevron_left_slash_chevron_right,
+                    size: 15,
+                  ),
+                  label: const Text('.tex'),
+                ),
+                IconButton(
+                  tooltip: 'Copiar LaTeX al portapapeles',
+                  onPressed: hasContent
+                      ? () {
+                          final tex = NotebookExporter.toLatex(
+                            widget.notebook,
+                            overrideMarkdown: widget.markdown,
+                          );
+                          Clipboard.setData(ClipboardData(text: tex));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Documento LaTeX copiado al portapapeles.',
+                              ),
+                            ),
+                          );
+                        }
+                      : null,
+                  icon: Icon(
+                    CupertinoIcons.doc_on_clipboard,
+                    color: k.inkSecondary,
+                  ),
+                ),
+              ],
             ),
           ),
 

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/ai/ai_provider_config.dart';
 import '../../../core/di/providers.dart';
 import '../../../core/platform/mac_local_discovery.dart';
 import '../../../core/theme/appearance_prefs.dart';
@@ -25,11 +26,13 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   late TextEditingController _localUrlCtrl;
-  late TextEditingController _geminiKeyCtrl;
-  late TextEditingController _geminiModelCtrl;
+  late TextEditingController _aiKeyCtrl;
+  late TextEditingController _aiModelCtrl;
   final MacLocalDiscoveryService _macDiscovery = MacLocalDiscoveryService();
 
   late BackendMode _mode;
+  AiProviderBundle _aiBundle = const AiProviderBundle();
+  AiProviderKind _selectedAiProvider = AiProviderKind.openRouter;
   bool? _healthOk;
   int _pendingSyncCount = 0;
   bool _notifEnabled = false;
@@ -45,9 +48,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final cfg = ref.read(backendRepositoryProvider).config;
     _mode = cfg.mode;
     _localUrlCtrl = TextEditingController(text: cfg.localBaseUrl);
-    _geminiKeyCtrl = TextEditingController(text: cfg.geminiApiKey);
-    _geminiModelCtrl = TextEditingController(
-      text: cfg.geminiModel.isEmpty ? 'gemini-2.5-flash' : cfg.geminiModel,
+    _aiKeyCtrl = TextEditingController(text: cfg.geminiApiKey);
+    _aiModelCtrl = TextEditingController(
+      text: AiProviderKind.openRouter.defaultModel,
     );
     Future.microtask(_loadDiagnostics);
   }
@@ -55,9 +58,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _loadDiagnostics() async {
     final repo = ref.read(backendRepositoryProvider);
     final notifs = ref.read(localNotificationServiceProvider);
+    final tokenStore = ref.read(tokenStoreProvider);
     final health = await repo.checkHealth();
     final pending = await repo.pendingQueueCount();
     final pref = await notifs.loadPreference();
+    final bundle = await tokenStore.readAiProviderConfig();
     if (!mounted) return;
     setState(() {
       _healthOk = health;
@@ -65,15 +70,79 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _notifEnabled = pref.enabled;
       _notifHour = pref.hour;
       _notifMinute = pref.minute;
+      _aiBundle = bundle;
+      _selectedAiProvider = bundle.preferredProvider;
+      _aiKeyCtrl.text = bundle.apiKeyFor(bundle.preferredProvider);
+      _aiModelCtrl.text = bundle.modelFor(bundle.preferredProvider);
     });
   }
 
   @override
   void dispose() {
     _localUrlCtrl.dispose();
-    _geminiKeyCtrl.dispose();
-    _geminiModelCtrl.dispose();
+    _aiKeyCtrl.dispose();
+    _aiModelCtrl.dispose();
     super.dispose();
+  }
+
+  void _switchAiProvider(AiProviderKind next) {
+    // Preserve typed key/model for the previous provider in _aiBundle before switching
+    _aiBundle = _applyEditedProviderToBundle(_aiBundle, _selectedAiProvider);
+    setState(() {
+      _selectedAiProvider = next;
+      _aiKeyCtrl.text = _aiBundle.apiKeyFor(next);
+      _aiModelCtrl.text = _aiBundle.modelFor(next);
+    });
+  }
+
+  AiProviderBundle _applyEditedProviderToBundle(
+    AiProviderBundle bundle,
+    AiProviderKind kind,
+  ) {
+    final key = _aiKeyCtrl.text.trim();
+    final model = _aiModelCtrl.text.trim().isEmpty
+        ? kind.defaultModel
+        : _aiModelCtrl.text.trim();
+    return switch (kind) {
+      AiProviderKind.openRouter => bundle.copyWith(
+        preferredProvider: kind,
+        openRouterApiKey: key,
+        openRouterModel: model,
+      ),
+      AiProviderKind.groq => bundle.copyWith(
+        preferredProvider: kind,
+        groqApiKey: key,
+        groqModel: model,
+      ),
+      AiProviderKind.gemini => bundle.copyWith(
+        preferredProvider: kind,
+        geminiApiKey: key,
+        geminiModel: model,
+      ),
+    };
+  }
+
+  Future<void> _saveAiProvider() async {
+    final updatedBundle = _applyEditedProviderToBundle(
+      _aiBundle,
+      _selectedAiProvider,
+    );
+    await ref.read(tokenStoreProvider).writeAiProviderConfig(updatedBundle);
+    final repo = ref.read(backendRepositoryProvider);
+    await repo.updateConfig(
+      repo.config.copyWith(
+        geminiApiKey: updatedBundle.geminiApiKey,
+        geminiModel: updatedBundle.geminiModel,
+      ),
+    );
+    if (!mounted) return;
+    setState(() {
+      _aiBundle = updatedBundle;
+      final count = updatedBundle.orderedConfiguredProviders.length;
+      _statusMsg = count > 0
+          ? 'Clave de ${_selectedAiProvider.label} guardada en Keychain ($count proveedor(es) activos).'
+          : 'Claves limpiadas. Modo 100% local activo.';
+    });
   }
 
   Future<void> _saveConnection({BackendMode? overrideMode}) async {
@@ -83,10 +152,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       repo.config.copyWith(
         mode: nextMode,
         localBaseUrl: _localUrlCtrl.text.trim(),
-        geminiApiKey: _geminiKeyCtrl.text.trim(),
-        geminiModel: _geminiModelCtrl.text.trim().isEmpty
-            ? 'gemini-2.5-flash'
-            : _geminiModelCtrl.text.trim(),
       ),
     );
     final ok = await repo.checkHealth();
@@ -302,8 +367,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 SettingsBackendSection(
                   mode: _mode,
                   localUrlCtrl: _localUrlCtrl,
-                  geminiKeyCtrl: _geminiKeyCtrl,
-                  geminiModelCtrl: _geminiModelCtrl,
+                  aiProvider: _selectedAiProvider,
+                  aiKeyCtrl: _aiKeyCtrl,
+                  aiModelCtrl: _aiModelCtrl,
+                  configuredAiCount:
+                      _aiBundle.orderedConfiguredProviders.length,
                   healthOk: _healthOk,
                   discoveringMacs: _discoveringMacs,
                   discoveredMacs: _discoveredMacs,
@@ -315,8 +383,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   },
                   onDisconnectMac: () =>
                       _saveConnection(overrideMode: BackendMode.directGemini),
+                  onAiProviderChanged: _switchAiProvider,
                   onSaveConnection: () =>
                       _saveConnection(overrideMode: BackendMode.localMac),
+                  onSaveAiProvider: _saveAiProvider,
                 ),
                 const SizedBox(height: 24),
 

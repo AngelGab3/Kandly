@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/cupertino.dart';
@@ -15,6 +16,7 @@ import '../../../core/platform/file_picker_helper.dart';
 import '../../../core/sync/smart_sync_engine.dart';
 import '../../../core/theme/appearance_prefs.dart';
 import '../../../core/theme/kandly_theme.dart';
+import '../../../core/utils/discipline_labels.dart';
 import '../../../core/widgets/kandly_anchored_popover.dart';
 import '../../../core/widgets/kandly_glass_bar.dart';
 import '../../../core/widgets/subject_dot.dart';
@@ -916,6 +918,96 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
     final nb = _notebook;
     if (nb == null || index < 0 || index >= nb.pages.length) return;
     final p = nb.pages[index];
+
+    if (orientation != null && orientation != p.orientation) {
+      final reflowed = reflowPageForOrientation(p, orientation).copyWith(
+        template: template ?? p.template,
+        isBookmarked: isBookmarked ?? p.isBookmarked,
+      );
+      final stack = _stackForPage(p.id);
+      final forwardOps = <NotebookOp>[
+        NotebookOp(
+          clientOpId: _uid('op_pmeta'),
+          notebookId: nb.id,
+          pageId: p.id,
+          opType: 'page_meta',
+          payload: {
+            'template': reflowed.template.wire,
+            'orientation': reflowed.orientation.wire,
+            'is_bookmarked': reflowed.isBookmarked,
+          },
+        ),
+        for (final s in reflowed.strokes)
+          NotebookOp(
+            clientOpId: _uid('op_stroke_reflow'),
+            notebookId: nb.id,
+            pageId: p.id,
+            opType: 'stroke_upsert',
+            payload: s.toJson(),
+          ),
+        for (final o in reflowed.objects)
+          NotebookOp(
+            clientOpId: _uid('op_obj_reflow'),
+            notebookId: nb.id,
+            pageId: p.id,
+            opType: 'object_upsert',
+            payload: o.toJson(),
+          ),
+      ];
+      final backwardOps = <NotebookOp>[
+        NotebookOp(
+          clientOpId: _uid('op_pmeta_rev'),
+          notebookId: nb.id,
+          pageId: p.id,
+          opType: 'page_meta',
+          payload: {
+            'template': p.template.wire,
+            'orientation': p.orientation.wire,
+            'is_bookmarked': p.isBookmarked,
+          },
+        ),
+        for (final s in p.strokes)
+          NotebookOp(
+            clientOpId: _uid('op_stroke_rev'),
+            notebookId: nb.id,
+            pageId: p.id,
+            opType: 'stroke_upsert',
+            payload: s.toJson(),
+          ),
+        for (final o in p.objects)
+          NotebookOp(
+            clientOpId: _uid('op_obj_rev'),
+            notebookId: nb.id,
+            pageId: p.id,
+            opType: 'object_upsert',
+            payload: o.toJson(),
+          ),
+      ];
+      final cmd = PageEditCommand(
+        description: 'Cambiar orientación de página',
+        apply: (_) => reflowed,
+        revert: (_) => p,
+        forwardOps: forwardOps,
+        backwardOps: backwardOps,
+      );
+      final outcome = stack.execute(p, cmd);
+      final updatedNb = nb.copyWith(
+        pages: [
+          for (var i = 0; i < nb.pages.length; i++)
+            i == index ? outcome.page : nb.pages[i],
+        ],
+      );
+      setState(() => _notebook = updatedNb);
+      await ref
+          .read(notebookRepositoryProvider)
+          .savePageAndEnqueueOps(
+            notebook: updatedNb,
+            updatedPage: outcome.page,
+            ops: outcome.ops,
+          );
+      return;
+    }
+
     final updated = p.copyWith(
       template: template ?? p.template,
       orientation: orientation ?? p.orientation,
@@ -1020,14 +1112,15 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
         contextHint: nb.title,
       );
       if (submitted == null || submitted.isEmpty || !mounted) return;
+      final tightSize = estimateTightLatexBoxSize(submitted);
       final obj = CanvasObject(
         id: generateStudioUuid(),
         pageId: page.id,
         objectType: CanvasObjectType.latex,
-        x: pos.dx.clamp(16.0, page.width - 300),
-        y: pos.dy.clamp(16.0, page.height - 90),
-        width: 300,
-        height: 64,
+        x: pos.dx.clamp(16.0, math.max(16.0, page.width - tightSize.width - 12)),
+        y: pos.dy.clamp(16.0, math.max(16.0, page.height - tightSize.height - 12)),
+        width: tightSize.width,
+        height: tightSize.height,
         data: {'latex': submitted},
       );
       await _commitPageCommand(
@@ -1216,7 +1309,14 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
     if (updated == null || updated.isEmpty || updated == initial || !mounted) {
       return;
     }
+    final tightSize = isLatex ? estimateTightLatexBoxSize(updated) : null;
     final next = obj.copyWith(
+      width: tightSize != null && obj.data['manual_size'] != true
+          ? tightSize.width
+          : obj.width,
+      height: tightSize != null && obj.data['manual_size'] != true
+          ? tightSize.height
+          : obj.height,
       data: {...obj.data, if (isLatex) 'latex': updated else 'text': updated},
     );
     await _commitPageCommand(
@@ -2520,330 +2620,92 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
               )
             : Column(
                 children: [
-                  // COMPACT TOP WRITING BAR (CollaNote-inspired: left nav/undo, center tools, right view/export/pages)
+                  // SINGLE-ROW FREENOTES-STYLE TOP BAR
                   KandlyGlassBar(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
-                      vertical: 5,
+                      vertical: 4,
                     ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
+                    child: Row(
                       children: [
-                        Row(
-                          children: [
-                            // Left: Back, Thumbnails, Undo, Redo
-                            IconButton(
-                              tooltip: 'Volver a Cuadernos',
-                              onPressed: () => context.go('/notebooks'),
-                              icon: const Icon(
-                                CupertinoIcons.chevron_back,
-                                size: 20,
-                              ),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            IconButton(
-                              tooltip: 'Miniaturas y plantillas de página',
-                              onPressed: () => _openThumbnails(nb),
-                              icon: const Icon(
-                                CupertinoIcons.line_horizontal_3,
-                                size: 20,
-                              ),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            IconButton(
-                              tooltip: 'Deshacer',
-                              onPressed: (activeStack?.canUndo ?? false)
-                                  ? _handleUndo
-                                  : null,
-                              icon: const Icon(
-                                CupertinoIcons.arrow_uturn_left,
-                                size: 18,
-                              ),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            IconButton(
-                              tooltip: 'Rehacer',
-                              onPressed: (activeStack?.canRedo ?? false)
-                                  ? _handleRedo
-                                  : null,
-                              icon: const Icon(
-                                CupertinoIcons.arrow_uturn_right,
-                                size: 18,
-                              ),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            const SizedBox(width: 6),
-
-                            // Center: Primary Ink Tools Bar (scrollable on compact screens)
-                            Expanded(
-                              child: Center(
-                                child: SingleChildScrollView(
-                                  scrollDirection: Axis.horizontal,
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      _TopToolIcon(
-                                        key: _penBtnKey,
-                                        icon: CupertinoIcons.pencil,
-                                        tooltip: 'Pluma estilográfica (presión)',
-                                        selected: isPenActive,
-                                        accentDot: _inkColor,
-                                        onTap: () {
-                                          if (isPenActive) {
-                                            _openPenPopover();
-                                          } else {
-                                            setState(
-                                              () => _showStructuredDoc = false,
-                                            );
-                                            _selectTool(_lastPenTool);
-                                          }
-                                        },
-                                        onLongPress: _openPenPopover,
-                                      ),
-                                      _TopToolIcon(
-                                        key: _highlighterBtnKey,
-                                        icon: CupertinoIcons.scribble,
-                                        tooltip: 'Resaltador',
-                                        selected: isHighlighterActive,
-                                        accentDot: _highlighterColor,
-                                        onTap: () {
-                                          if (isHighlighterActive) {
-                                            _openHighlighterPopover();
-                                          } else {
-                                            setState(
-                                              () => _showStructuredDoc = false,
-                                            );
-                                            _selectTool(
-                                              CanvasToolMode.highlighter,
-                                            );
-                                          }
-                                        },
-                                        onLongPress: _openHighlighterPopover,
-                                      ),
-                                      _TopToolIcon(
-                                        key: _eraserBtnKey,
-                                        icon: CupertinoIcons.clear,
-                                        tooltip: 'Borrador',
-                                        selected: isEraserActive,
-                                        onTap: () {
-                                          if (isEraserActive) {
-                                            _openEraserPopover();
-                                          } else {
-                                            setState(
-                                              () => _showStructuredDoc = false,
-                                            );
-                                            _selectTool(_lastEraserTool);
-                                          }
-                                        },
-                                        onLongPress: _openEraserPopover,
-                                      ),
-                                      _TopToolIcon(
-                                        key: _lassoBtnKey,
-                                        icon: CupertinoIcons.lasso,
-                                        tooltip: 'Lazo',
-                                        selected: isLassoActive,
-                                        onTap: () {
-                                          if (isLassoActive) {
-                                            _openLassoPopover();
-                                          } else {
-                                            setState(
-                                              () => _showStructuredDoc = false,
-                                            );
-                                            _selectTool(_lastLassoTool);
-                                          }
-                                        },
-                                        onLongPress: _openLassoPopover,
-                                      ),
-                                      _TopToolIcon(
-                                        icon: CupertinoIcons.textformat,
-                                        tooltip: 'Caja de texto',
-                                        selected:
-                                            !_showStructuredDoc &&
-                                            _toolMode == CanvasToolMode.textBox,
-                                        onTap: () {
-                                          setState(() => _showStructuredDoc = false);
-                                          _selectTool(CanvasToolMode.textBox);
-                                        },
-                                      ),
-                                      _TopToolIcon(
-                                        icon: CupertinoIcons.function,
-                                        tooltip: 'Insertar ecuación LaTeX',
-                                        selected:
-                                            !_showStructuredDoc &&
-                                            _toolMode == CanvasToolMode.latexBox,
-                                        onTap: () {
-                                          setState(() => _showStructuredDoc = false);
-                                          _selectTool(CanvasToolMode.latexBox);
-                                        },
-                                      ),
-                                      _TopToolIcon(
-                                        icon: CupertinoIcons.photo,
-                                        tooltip: 'Insertar imagen',
-                                        selected:
-                                            !_showStructuredDoc &&
-                                            _toolMode ==
-                                                CanvasToolMode.imageInsert,
-                                        onTap: () {
-                                          setState(() => _showStructuredDoc = false);
-                                          _selectTool(CanvasToolMode.imageInsert);
-                                        },
-                                      ),
-                                      _TopToolIcon(
-                                        icon: CupertinoIcons.rays,
-                                        tooltip: 'Puntero láser',
-                                        selected:
-                                            !_showStructuredDoc &&
-                                            _toolMode == CanvasToolMode.laser,
-                                        onTap: () {
-                                          setState(() => _showStructuredDoc = false);
-                                          _selectTool(CanvasToolMode.laser);
-                                        },
-                                      ),
-                                      // Quick ink color dots right in top bar
-                                      const SizedBox(width: 6),
-                                      for (final c in favoriteColors.take(4))
-                                        Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 2.5,
-                                          ),
-                                          child: GestureDetector(
-                                            onTap: () {
-                                              HapticFeedback.selectionClick();
-                                              setState(() {
-                                                if (isHighlighterActive) {
-                                                  _highlighterColor = c;
-                                                } else {
-                                                  _inkColor = c;
-                                                }
-                                              });
-                                            },
-                                            child: Container(
-                                              width: 18,
-                                              height: 18,
-                                              decoration: BoxDecoration(
-                                                color: c,
-                                                shape: BoxShape.circle,
-                                                border: Border.all(
-                                                  color:
-                                                      (isHighlighterActive
-                                                                      ? _highlighterColor
-                                                                      : _inkColor)
-                                                                  .toARGB32() ==
-                                                              c.toARGB32()
-                                                          ? k.accent
-                                                          : k.borderStrong,
-                                                  width:
-                                                      (isHighlighterActive
-                                                                      ? _highlighterColor
-                                                                      : _inkColor)
-                                                                  .toARGB32() ==
-                                                              c.toARGB32()
-                                                          ? 2.4
-                                                          : 1.0,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-
-                            const SizedBox(width: 6),
-                            // Right: Manuscrito <-> Documento toggle, Add page, Export
-                            Container(
-                              padding: const EdgeInsets.all(2),
-                              decoration: BoxDecoration(
-                                color: k.surfaceSunken,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Row(
+                        // Left: Back, Thumbnails, Compact Title/Page Pill, Undo, Redo
+                        IconButton(
+                          tooltip: 'Volver a Cuadernos',
+                          onPressed: () => context.go('/notebooks'),
+                          icon: const Icon(
+                            CupertinoIcons.chevron_back,
+                            size: 19,
+                          ),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 34,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        IconButton(
+                          tooltip: 'Miniaturas y plantillas de página',
+                          onPressed: () => _openThumbnails(nb),
+                          icon: const Icon(
+                            CupertinoIcons.line_horizontal_3,
+                            size: 19,
+                          ),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 34,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        Container(
+                          constraints: const BoxConstraints(maxWidth: 148),
+                          margin: const EdgeInsets.symmetric(horizontal: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: k.surfaceSunken,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: k.borderSubtle),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  _MiniModeChip(
-                                    label: 'Manuscrito',
-                                    selected: !_showStructuredDoc,
-                                    onTap: () => setState(
-                                      () => _showStructuredDoc = false,
-                                    ),
+                                  SubjectDot(
+                                    subjectArea: nb.subjectArea,
+                                    showLabel: false,
+                                    dotSize: 6,
                                   ),
-                                  _MiniModeChip(
-                                    label: 'Documento',
-                                    selected: _showStructuredDoc,
-                                    onTap: () => setState(
-                                      () => _showStructuredDoc = true,
+                                  if (humanSubjectLabel(
+                                    nb.subjectArea,
+                                  ).isNotEmpty)
+                                    const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      nb.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: textTheme.labelSmall?.copyWith(
+                                        color: k.inkPrimary,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 11.5,
+                                        height: 1.15,
+                                      ),
                                     ),
                                   ),
                                 ],
                               ),
-                            ),
-                            IconButton(
-                              tooltip: 'Añadir hoja Tamaño Carta',
-                              onPressed: () =>
-                                  _insertBlankPage(_activePageIndex),
-                              icon: const Icon(
-                                CupertinoIcons.add_circled,
-                                size: 20,
-                              ),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            IconButton(
-                              tooltip: nb.pages.length > 1
-                                  ? 'Eliminar hoja actual'
-                                  : 'Debe quedar al menos 1 hoja',
-                              onPressed: nb.pages.length > 1
-                                  ? () => _confirmAndDeleteCurrentPage(nb)
-                                  : null,
-                              icon: const Icon(
-                                CupertinoIcons.minus_circle,
-                                size: 20,
-                              ),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            IconButton(
-                              tooltip: 'Exportar cuaderno',
-                              onPressed: _showExportSheet,
-                              icon: const Icon(CupertinoIcons.share, size: 19),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                          ],
-                        ),
-                        // Slim title + page status sub-bar
-                        Padding(
-                          padding: const EdgeInsets.only(
-                            left: 10,
-                            right: 10,
-                            top: 2,
-                          ),
-                          child: Row(
-                            children: [
-                              SubjectDot(
-                                subjectArea: nb.subjectArea,
-                                showLabel: false,
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  nb.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.labelMedium?.copyWith(
-                                    color: k.inkPrimary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
                               InkWell(
                                 key: _pageMenuBtnKey,
-                                borderRadius: BorderRadius.circular(8),
+                                borderRadius: BorderRadius.circular(6),
                                 onTap: () => _openPageOptionsPopover(nb),
                                 child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
+                                  padding: const EdgeInsets.only(top: 1),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
@@ -2852,96 +2714,374 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                         style: textTheme.labelSmall?.copyWith(
                                           color: k.inkSecondary,
                                           fontWeight: FontWeight.w600,
+                                          fontSize: 10,
+                                          height: 1.15,
                                           fontFeatures: const [
                                             FontFeature.tabularFigures(),
                                           ],
                                         ),
                                       ),
-                                      const SizedBox(width: 3),
+                                      const SizedBox(width: 2),
                                       Icon(
                                         CupertinoIcons.chevron_down,
-                                        size: 11,
+                                        size: 9.5,
                                         color: k.inkMuted,
                                       ),
                                     ],
                                   ),
                                 ),
                               ),
-                              if (_isRecordingAudio ||
-                                  _isAudioPlaying ||
-                                  _pageHasSavedAudio(activePage)) ...[
-                                const SizedBox(width: 10),
-                                InkWell(
-                                  borderRadius: BorderRadius.circular(999),
-                                  onTap: () async {
-                                    if (_isRecordingAudio) {
-                                      await _toggleAudioRecord();
-                                    } else if (_isAudioPlaying) {
-                                      await _audioPlayer.pause();
-                                      setState(() => _isAudioPlaying = false);
-                                    } else if (activePage != null) {
-                                      final ok =
-                                          await _ensureAudioLoadedForPage(
-                                            activePage,
-                                          );
-                                      if (!ok) return;
-                                      await _audioPlayer.play();
-                                      if (mounted) {
-                                        setState(
-                                          () => _isAudioPlaying =
-                                              _audioPlayer.isPlaying,
-                                        );
-                                      }
-                                    }
-                                  },
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 2,
+                            ],
+                          ),
+                        ),
+                        if (_isRecordingAudio ||
+                            _isAudioPlaying ||
+                            _pageHasSavedAudio(activePage)) ...[
+                          InkWell(
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: () async {
+                              if (_isRecordingAudio) {
+                                await _toggleAudioRecord();
+                              } else if (_isAudioPlaying) {
+                                await _audioPlayer.pause();
+                                setState(() => _isAudioPlaying = false);
+                              } else if (activePage != null) {
+                                final ok = await _ensureAudioLoadedForPage(
+                                  activePage,
+                                );
+                                if (!ok) return;
+                                await _audioPlayer.play();
+                                if (mounted) {
+                                  setState(
+                                    () =>
+                                        _isAudioPlaying = _audioPlayer.isPlaying,
+                                  );
+                                }
+                              }
+                            },
+                            child: Container(
+                              margin: const EdgeInsets.only(right: 2),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _isRecordingAudio
+                                    ? k.dangerSoft
+                                    : k.accentSoft,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    _isRecordingAudio
+                                        ? CupertinoIcons.stop_fill
+                                        : (_isAudioPlaying
+                                            ? CupertinoIcons.pause_fill
+                                            : CupertinoIcons.play_fill),
+                                    size: 10,
+                                    color: _isRecordingAudio
+                                        ? k.danger
+                                        : k.accentInk,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    _formatMs(
+                                      _isRecordingAudio
+                                          ? _recordingElapsedMs
+                                          : (_audioPlaybackMs ?? 0),
                                     ),
-                                    decoration: BoxDecoration(
+                                    style: textTheme.labelSmall?.copyWith(
+                                      fontSize: 10,
                                       color: _isRecordingAudio
-                                          ? k.dangerSoft
-                                          : k.accentSoft,
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          _isRecordingAudio
-                                              ? CupertinoIcons.stop_fill
-                                              : (_isAudioPlaying
-                                                  ? CupertinoIcons.pause_fill
-                                                  : CupertinoIcons.play_fill),
-                                          size: 11,
-                                          color: _isRecordingAudio
-                                              ? k.danger
-                                              : k.accentInk,
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          _formatMs(
-                                            _isRecordingAudio
-                                                ? _recordingElapsedMs
-                                                : (_audioPlaybackMs ?? 0),
-                                          ),
-                                          style: textTheme.labelSmall?.copyWith(
-                                            color: _isRecordingAudio
-                                                ? k.danger
-                                                : k.accentInk,
-                                            fontFeatures: const [
-                                              FontFeature.tabularFigures(),
-                                            ],
-                                          ),
-                                        ),
+                                          ? k.danger
+                                          : k.accentInk,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
                                       ],
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                        IconButton(
+                          tooltip: 'Deshacer',
+                          onPressed: (activeStack?.canUndo ?? false)
+                              ? _handleUndo
+                              : null,
+                          icon: const Icon(
+                            CupertinoIcons.arrow_uturn_left,
+                            size: 17,
+                          ),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 30,
+                            minHeight: 34,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        IconButton(
+                          tooltip: 'Rehacer',
+                          onPressed: (activeStack?.canRedo ?? false)
+                              ? _handleRedo
+                              : null,
+                          icon: const Icon(
+                            CupertinoIcons.arrow_uturn_right,
+                            size: 17,
+                          ),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 30,
+                            minHeight: 34,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        const SizedBox(width: 4),
+
+                        // Center: Primary Ink Tools Bar (scrollable on compact screens)
+                        Expanded(
+                          child: Center(
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _TopToolIcon(
+                                    key: _penBtnKey,
+                                    icon: CupertinoIcons.pencil,
+                                    tooltip: 'Pluma estilográfica (presión)',
+                                    selected: isPenActive,
+                                    accentDot: _inkColor,
+                                    onTap: () {
+                                      if (isPenActive) {
+                                        _openPenPopover();
+                                      } else {
+                                        setState(
+                                          () => _showStructuredDoc = false,
+                                        );
+                                        _selectTool(_lastPenTool);
+                                      }
+                                    },
+                                    onLongPress: _openPenPopover,
+                                  ),
+                                  _TopToolIcon(
+                                    key: _highlighterBtnKey,
+                                    icon: CupertinoIcons.scribble,
+                                    tooltip: 'Resaltador',
+                                    selected: isHighlighterActive,
+                                    accentDot: _highlighterColor,
+                                    onTap: () {
+                                      if (isHighlighterActive) {
+                                        _openHighlighterPopover();
+                                      } else {
+                                        setState(
+                                          () => _showStructuredDoc = false,
+                                        );
+                                        _selectTool(CanvasToolMode.highlighter);
+                                      }
+                                    },
+                                    onLongPress: _openHighlighterPopover,
+                                  ),
+                                  _TopToolIcon(
+                                    key: _eraserBtnKey,
+                                    icon: CupertinoIcons.clear,
+                                    tooltip: 'Borrador',
+                                    selected: isEraserActive,
+                                    onTap: () {
+                                      if (isEraserActive) {
+                                        _openEraserPopover();
+                                      } else {
+                                        setState(
+                                          () => _showStructuredDoc = false,
+                                        );
+                                        _selectTool(_lastEraserTool);
+                                      }
+                                    },
+                                    onLongPress: _openEraserPopover,
+                                  ),
+                                  _TopToolIcon(
+                                    key: _lassoBtnKey,
+                                    icon: CupertinoIcons.lasso,
+                                    tooltip: 'Lazo',
+                                    selected: isLassoActive,
+                                    onTap: () {
+                                      if (isLassoActive) {
+                                        _openLassoPopover();
+                                      } else {
+                                        setState(
+                                          () => _showStructuredDoc = false,
+                                        );
+                                        _selectTool(_lastLassoTool);
+                                      }
+                                    },
+                                    onLongPress: _openLassoPopover,
+                                  ),
+                                  _TopToolIcon(
+                                    icon: CupertinoIcons.textformat,
+                                    tooltip: 'Caja de texto',
+                                    selected:
+                                        !_showStructuredDoc &&
+                                        _toolMode == CanvasToolMode.textBox,
+                                    onTap: () {
+                                      setState(() => _showStructuredDoc = false);
+                                      _selectTool(CanvasToolMode.textBox);
+                                    },
+                                  ),
+                                  _TopToolIcon(
+                                    icon: CupertinoIcons.function,
+                                    tooltip: 'Insertar ecuación LaTeX',
+                                    selected:
+                                        !_showStructuredDoc &&
+                                        _toolMode == CanvasToolMode.latexBox,
+                                    onTap: () {
+                                      setState(() => _showStructuredDoc = false);
+                                      _selectTool(CanvasToolMode.latexBox);
+                                    },
+                                  ),
+                                  _TopToolIcon(
+                                    icon: CupertinoIcons.photo,
+                                    tooltip: 'Insertar imagen',
+                                    selected:
+                                        !_showStructuredDoc &&
+                                        _toolMode == CanvasToolMode.imageInsert,
+                                    onTap: () {
+                                      setState(() => _showStructuredDoc = false);
+                                      _selectTool(CanvasToolMode.imageInsert);
+                                    },
+                                  ),
+                                  _TopToolIcon(
+                                    icon: CupertinoIcons.rays,
+                                    tooltip: 'Puntero láser',
+                                    selected:
+                                        !_showStructuredDoc &&
+                                        _toolMode == CanvasToolMode.laser,
+                                    onTap: () {
+                                      setState(() => _showStructuredDoc = false);
+                                      _selectTool(CanvasToolMode.laser);
+                                    },
+                                  ),
+                                  const SizedBox(width: 6),
+                                  for (final c in favoriteColors.take(4))
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 2.5,
+                                      ),
+                                      child: GestureDetector(
+                                        onTap: () {
+                                          HapticFeedback.selectionClick();
+                                          setState(() {
+                                            if (isHighlighterActive) {
+                                              _highlighterColor = c;
+                                            } else {
+                                              _inkColor = c;
+                                            }
+                                          });
+                                        },
+                                        child: Container(
+                                          width: 17,
+                                          height: 17,
+                                          decoration: BoxDecoration(
+                                            color: c,
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color:
+                                                  (isHighlighterActive
+                                                                  ? _highlighterColor
+                                                                  : _inkColor)
+                                                              .toARGB32() ==
+                                                          c.toARGB32()
+                                                      ? k.accent
+                                                      : k.borderStrong,
+                                              width:
+                                                  (isHighlighterActive
+                                                                  ? _highlighterColor
+                                                                  : _inkColor)
+                                                              .toARGB32() ==
+                                                          c.toARGB32()
+                                                      ? 2.2
+                                                      : 1.0,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+
+                        const SizedBox(width: 4),
+                        // Right: Manuscrito <-> Documento toggle, Add/Delete page, Export
+                        Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            color: k.surfaceSunken,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _MiniModeChip(
+                                label: 'Manuscrito',
+                                selected: !_showStructuredDoc,
+                                onTap: () =>
+                                    setState(() => _showStructuredDoc = false),
+                              ),
+                              _MiniModeChip(
+                                label: 'Documento',
+                                selected: _showStructuredDoc,
+                                onTap: () =>
+                                    setState(() => _showStructuredDoc = true),
+                              ),
                             ],
                           ),
+                        ),
+                        IconButton(
+                          tooltip: 'Añadir hoja Tamaño Carta',
+                          onPressed: () => _insertBlankPage(_activePageIndex),
+                          icon: const Icon(
+                            CupertinoIcons.add_circled,
+                            size: 19,
+                          ),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 30,
+                            minHeight: 34,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        IconButton(
+                          tooltip: nb.pages.length > 1
+                              ? 'Eliminar hoja actual'
+                              : 'Debe quedar al menos 1 hoja',
+                          onPressed: nb.pages.length > 1
+                              ? () => _confirmAndDeleteCurrentPage(nb)
+                              : null,
+                          icon: const Icon(
+                            CupertinoIcons.minus_circle,
+                            size: 19,
+                          ),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 30,
+                            minHeight: 34,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        IconButton(
+                          tooltip: 'Exportar cuaderno',
+                          onPressed: _showExportSheet,
+                          icon: const Icon(CupertinoIcons.share, size: 18),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 30,
+                            minHeight: 34,
+                          ),
+                          visualDensity: VisualDensity.compact,
                         ),
                       ],
                     ),

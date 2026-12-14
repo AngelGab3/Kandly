@@ -37,17 +37,17 @@ class HomeHeroCtaCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Container(
-              width: 68,
-              height: 68,
-              padding: const EdgeInsets.all(8),
+              width: 56,
+              height: 56,
               decoration: BoxDecoration(
-                color: k.accentSoft,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: k.accent.withValues(alpha: 0.2)),
+                color: k.successSoft,
+                shape: BoxShape.circle,
+                border: Border.all(color: k.success.withValues(alpha: 0.24)),
               ),
-              child: Image.asset(
-                'assets/branding/kandly_logo.png',
-                fit: BoxFit.contain,
+              child: Icon(
+                CupertinoIcons.checkmark_seal_fill,
+                size: 28,
+                color: k.success,
               ),
             ),
             const SizedBox(width: 18),

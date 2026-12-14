@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'dart:ui' show Offset, Rect;
+import 'dart:ui' show Offset, Rect, Size;
 
 import 'notebook_models.dart';
 
@@ -366,11 +366,15 @@ LassoSelectionResult computeLassoSelection({
   }
 
   for (final ob in objects) {
-    final center = ob.rect.center;
-    final captured = rect != null
-        ? rect.overlaps(ob.rect)
-        : (hasPoly && pointInPolygon(center, polygon));
-    if (captured) {
+    final overlap = objectLassoOverlapFraction(
+      ob.rect,
+      rect: rect,
+      polygon: polygon,
+    );
+    final centerHit = rect != null
+        ? rect.overlaps(ob.rect) && rect.contains(ob.rect.center)
+        : (hasPoly && pointInPolygon(ob.rect.center, polygon));
+    if (overlap >= 0.10 || centerHit) {
       selectedObjects.add(ob.id);
       expand(ob.rect);
     }
@@ -381,6 +385,182 @@ LassoSelectionResult computeLassoSelection({
     objectIds: selectedObjects,
     boundingBox: unionBox ?? Rect.zero,
     lassoPolygon: hasPoly ? List<Offset>.unmodifiable(polygon) : const [],
+  );
+}
+
+/// Computes the fraction [0.0, 1.0] of [objRect] covered by a selection [rect] or [polygon].
+double objectLassoOverlapFraction(
+  Rect objRect, {
+  Rect? rect,
+  List<Offset>? polygon,
+}) {
+  final objArea = objRect.width * objRect.height;
+  if (objArea <= 1e-6) return 0.0;
+
+  if (rect != null) {
+    if (!rect.overlaps(objRect)) return 0.0;
+    final inter = rect.intersect(objRect);
+    if (inter.width <= 0 || inter.height <= 0) return 0.0;
+    return ((inter.width * inter.height) / objArea).clamp(0.0, 1.0);
+  }
+
+  if (polygon == null || polygon.length < 3) return 0.0;
+  final polyBounds = _pointsBounds(polygon);
+  if (!polyBounds.overlaps(objRect)) return 0.0;
+
+  // Fast 10x10 stratified grid sampling -> exact 1% area resolution
+  const grid = 10;
+  var inside = 0;
+  for (var gx = 0; gx < grid; gx++) {
+    final x = objRect.left + objRect.width * ((gx + 0.5) / grid);
+    for (var gy = 0; gy < grid; gy++) {
+      final y = objRect.top + objRect.height * ((gy + 0.5) / grid);
+      if (pointInPolygon(Offset(x, y), polygon)) {
+        inside++;
+      }
+    }
+  }
+  return inside / (grid * grid);
+}
+
+/// Estimates tight dynamic initial box dimensions around a rendered LaTeX formula.
+Size estimateTightLatexBoxSize(String latex, {double fontSize = 18.0}) {
+  final clean = latex.trim();
+  if (clean.isEmpty) return const Size(84, 34);
+
+  final hasFraction = clean.contains(r'\frac') || clean.contains(r'\dfrac');
+  final hasBigOp =
+      clean.contains(r'\int') ||
+      clean.contains(r'\sum') ||
+      clean.contains(r'\prod') ||
+      clean.contains(r'\lim');
+  final lineBreaks = RegExp(r'\\\\').allMatches(clean).length;
+
+  var display = clean
+      .replaceAll(RegExp(r'\\(left|right|big|Big|mathrm|mathbf|mathit|text)'), '')
+      .replaceAll(RegExp(r'\\(frac|dfrac)\b'), '')
+      .replaceAll(RegExp(r'\\(int|sum|prod|lim|sqrt|partial|infty|cdot|times)'), 'X')
+      .replaceAll(RegExp(r'\\[a-zA-Z]+'), 'xx')
+      .replaceAll(RegExp(r'[{}\s$]'), '');
+
+  final visibleUnits = math.max(2, display.length);
+  final avgCharW = fontSize * 0.58;
+  final rawW = visibleUnits * avgCharW + (hasFraction ? 18.0 : 12.0);
+  final baseH = fontSize * 1.45;
+  final rawH =
+      baseH +
+      (hasFraction ? fontSize * 1.15 : 0.0) +
+      (hasBigOp ? fontSize * 0.6 : 0.0) +
+      (lineBreaks * fontSize * 1.4) +
+      8.0;
+
+  return Size(
+    rawW.clamp(56.0, 520.0),
+    rawH.clamp(32.0, 260.0),
+  );
+}
+
+/// Adapts a page's strokes and objects when switching between Portrait and Landscape.
+/// Keeps content at 1:1 when it fits within [targetOrientation], or uniformly scales &
+/// translates within [margin] so nothing is clipped at the edge.
+NotebookPage reflowPageForOrientation(
+  NotebookPage page,
+  PageOrientation targetOrientation, {
+  double margin = 20.0,
+}) {
+  if (page.orientation == targetOrientation) return page;
+
+  Rect? contentBox;
+  void includeRect(Rect r) {
+    if (r.isEmpty && r.width == 0 && r.height == 0) return;
+    contentBox = contentBox == null ? r : contentBox!.expandToInclude(r);
+  }
+
+  for (final s in page.strokes) {
+    if (s.points.isNotEmpty) {
+      includeRect(s.bounds);
+    }
+  }
+  for (final o in page.objects) {
+    includeRect(o.rect);
+  }
+
+  if (contentBox == null) {
+    return page.copyWith(orientation: targetOrientation);
+  }
+
+  final box = contentBox!;
+  final newW = targetOrientation.width;
+  final newH = targetOrientation.height;
+
+  // Already fits cleanly inside new orientation bounds -> keep exact 1:1 positions
+  if (box.left >= 0 &&
+      box.top >= 0 &&
+      box.right <= newW &&
+      box.bottom <= newH) {
+    return page.copyWith(orientation: targetOrientation);
+  }
+
+  final availW = math.max(80.0, newW - margin * 2);
+  final availH = math.max(80.0, newH - margin * 2);
+  final sx = box.width > availW ? (availW / box.width) : 1.0;
+  final sy = box.height > availH ? (availH / box.height) : 1.0;
+  final scale = math.min(1.0, math.min(sx, sy));
+
+  final anchorX = box.left;
+  final anchorY = box.top;
+  final scaledRight = anchorX + box.width * scale;
+  final scaledBottom = anchorY + box.height * scale;
+
+  var dx = 0.0;
+  if (scaledRight > newW - margin) {
+    dx -= scaledRight - (newW - margin);
+  }
+  if (anchorX + dx < margin) {
+    dx += margin - (anchorX + dx);
+  }
+
+  var dy = 0.0;
+  if (scaledBottom > newH - margin) {
+    dy -= scaledBottom - (newH - margin);
+  }
+  if (anchorY + dy < margin) {
+    dy += margin - (anchorY + dy);
+  }
+
+  Offset mapPt(Offset p) => Offset(
+    anchorX + (p.dx - anchorX) * scale + dx,
+    anchorY + (p.dy - anchorY) * scale + dy,
+  );
+
+  final nextStrokes = [
+    for (final s in page.strokes)
+      s.copyWith(
+        baseWidth: (s.baseWidth * scale).clamp(0.5, 48.0),
+        points: [
+          for (final pt in s.points)
+            pt.copyWith(
+              x: mapPt(pt.offset).dx,
+              y: mapPt(pt.offset).dy,
+            ),
+        ],
+      ),
+  ];
+
+  final nextObjects = [
+    for (final o in page.objects)
+      o.copyWith(
+        x: mapPt(Offset(o.x, o.y)).dx,
+        y: mapPt(Offset(o.x, o.y)).dy,
+        width: (o.width * scale).clamp(24.0, newW - margin * 2),
+        height: (o.height * scale).clamp(20.0, newH - margin * 2),
+      ),
+  ];
+
+  return page.copyWith(
+    orientation: targetOrientation,
+    strokes: nextStrokes,
+    objects: nextObjects,
   );
 }
 

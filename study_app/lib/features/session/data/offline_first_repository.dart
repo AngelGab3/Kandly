@@ -4,7 +4,9 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/ai/ai_provider_config.dart';
 import '../../../core/ai/direct_gemini_client.dart';
+import '../../../core/ai/multi_provider_ai_client.dart';
 import '../../../core/storage/app_database.dart';
 import '../../../core/storage/graphic_cache_store.dart';
 import '../../../core/storage/legacy_cache_migrator.dart';
@@ -26,6 +28,7 @@ class OfflineFirstBackendRepository implements BackendRepository {
     required LocalMirrorClient localClient,
     required SupabaseCloudClient supabaseClient,
     DirectGeminiClient? directGeminiClient,
+    MultiProviderAiClient? multiAiClient,
     required BackendConfig initialConfig,
     void Function(BackendConfig)? onConfigChanged,
   }) : _db = db,
@@ -36,7 +39,9 @@ class OfflineFirstBackendRepository implements BackendRepository {
        _supabaseClient = supabaseClient,
        _directGemini = directGeminiClient ?? DirectGeminiClient(),
        _config = initialConfig,
-       _onConfigChanged = onConfigChanged;
+       _onConfigChanged = onConfigChanged {
+    _multiAi = multiAiClient ?? MultiProviderAiClient(geminiClient: _directGemini);
+  }
 
   final AppDatabase _db;
   final GraphicCacheStore _graphicStore;
@@ -45,7 +50,22 @@ class OfflineFirstBackendRepository implements BackendRepository {
   final LocalMirrorClient _localClient;
   final SupabaseCloudClient _supabaseClient;
   final DirectGeminiClient _directGemini;
+  late final MultiProviderAiClient _multiAi;
   final void Function(BackendConfig)? _onConfigChanged;
+
+  Future<AiProviderBundle> _resolveAiBundle() async {
+    final stored = await _tokenStore.readAiProviderConfig();
+    if (_config.geminiApiKey.trim().isNotEmpty &&
+        stored.geminiApiKey.trim().isEmpty) {
+      return stored.copyWith(
+        geminiApiKey: _config.geminiApiKey.trim(),
+        geminiModel: _config.geminiModel.trim().isNotEmpty
+            ? _config.geminiModel.trim()
+            : stored.geminiModel,
+      );
+    }
+    return stored;
+  }
 
   BackendConfig _config;
 
@@ -236,10 +256,10 @@ class OfflineFirstBackendRepository implements BackendRepository {
     String? cardId,
     List<Map<String, dynamic>>? strokesJson,
   }) async {
-    if (_config.mode == BackendMode.directGemini && _config.hasGeminiByok) {
-      return _directGemini.recognizePencil(
-        apiKey: _config.geminiApiKey,
-        model: _config.geminiModel,
+    final aiBundle = await _resolveAiBundle();
+    if (_config.mode == BackendMode.directGemini && aiBundle.hasAnyConfiguredKey) {
+      return _multiAi.recognizePencil(
+        bundle: aiBundle,
         pngBytes: pngBytes,
         contextHint: contextHint,
       );
@@ -254,10 +274,9 @@ class OfflineFirstBackendRepository implements BackendRepository {
           strokesJson: strokesJson,
         );
       } catch (err) {
-        if (_config.hasGeminiByok) {
-          return _directGemini.recognizePencil(
-            apiKey: _config.geminiApiKey,
-            model: _config.geminiModel,
+        if (aiBundle.hasAnyConfiguredKey) {
+          return _multiAi.recognizePencil(
+            bundle: aiBundle,
             pngBytes: pngBytes,
             contextHint: contextHint,
           );
@@ -275,10 +294,9 @@ class OfflineFirstBackendRepository implements BackendRepository {
         strokesJson: strokesJson,
       );
     } catch (err) {
-      if (_config.hasGeminiByok) {
-        return _directGemini.recognizePencil(
-          apiKey: _config.geminiApiKey,
-          model: _config.geminiModel,
+      if (aiBundle.hasAnyConfiguredKey) {
+        return _multiAi.recognizePencil(
+          bundle: aiBundle,
           pngBytes: pngBytes,
           contextHint: contextHint,
         );
@@ -300,15 +318,16 @@ class OfflineFirstBackendRepository implements BackendRepository {
   }) async {
     try {
       late EvaluationResult result;
-      if (_config.mode == BackendMode.directGemini && _config.hasGeminiByok) {
+      final aiBundle = await _resolveAiBundle();
+      if (_config.mode == BackendMode.directGemini &&
+          aiBundle.hasAnyConfiguredKey) {
         final cards = await _db.loadAllCards();
         final card = cards.where((c) => c.id == cardId).firstOrNull;
         if (card == null) {
           throw StateError('Tarjeta no encontrada en almacenamiento local.');
         }
-        result = await _directGemini.evaluateAnswer(
-          apiKey: _config.geminiApiKey,
-          model: _config.geminiModel,
+        result = await _multiAi.evaluateAnswer(
+          bundle: aiBundle,
           card: card,
           confidenceLevel: confidenceLevel,
           attemptCount: attemptCount,
@@ -330,13 +349,12 @@ class OfflineFirstBackendRepository implements BackendRepository {
             priorSocraticQuestion: priorSocraticQuestion,
           );
         } catch (err) {
-          if (_config.hasGeminiByok) {
+          if (aiBundle.hasAnyConfiguredKey) {
             final cards = await _db.loadAllCards();
             final card = cards.where((c) => c.id == cardId).firstOrNull;
             if (card != null) {
-              result = await _directGemini.evaluateAnswer(
-                apiKey: _config.geminiApiKey,
-                model: _config.geminiModel,
+              result = await _multiAi.evaluateAnswer(
+                bundle: aiBundle,
                 card: card,
                 confidenceLevel: confidenceLevel,
                 attemptCount: attemptCount,
@@ -366,13 +384,12 @@ class OfflineFirstBackendRepository implements BackendRepository {
             priorSocraticQuestion: priorSocraticQuestion,
           );
         } catch (err) {
-          if (_config.hasGeminiByok) {
+          if (aiBundle.hasAnyConfiguredKey) {
             final cards = await _db.loadAllCards();
             final card = cards.where((c) => c.id == cardId).firstOrNull;
             if (card != null) {
-              result = await _directGemini.evaluateAnswer(
-                apiKey: _config.geminiApiKey,
-                model: _config.geminiModel,
+              result = await _multiAi.evaluateAnswer(
+                bundle: aiBundle,
                 card: card,
                 confidenceLevel: confidenceLevel,
                 attemptCount: attemptCount,

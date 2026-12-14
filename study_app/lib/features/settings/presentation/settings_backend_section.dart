@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/ai/ai_provider_config.dart';
 import '../../../core/platform/mac_local_discovery.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/kandly_theme.dart';
@@ -14,8 +15,10 @@ class SettingsBackendSection extends StatefulWidget {
     super.key,
     required this.mode,
     required this.localUrlCtrl,
-    required this.geminiKeyCtrl,
-    required this.geminiModelCtrl,
+    required this.aiProvider,
+    required this.aiKeyCtrl,
+    required this.aiModelCtrl,
+    required this.configuredAiCount,
     required this.healthOk,
     required this.discoveringMacs,
     required this.discoveredMacs,
@@ -23,13 +26,17 @@ class SettingsBackendSection extends StatefulWidget {
     required this.onScanQr,
     required this.onConnectDiscoveredMac,
     required this.onDisconnectMac,
+    required this.onAiProviderChanged,
     required this.onSaveConnection,
+    required this.onSaveAiProvider,
   });
 
   final BackendMode mode;
   final TextEditingController localUrlCtrl;
-  final TextEditingController geminiKeyCtrl;
-  final TextEditingController geminiModelCtrl;
+  final AiProviderKind aiProvider;
+  final TextEditingController aiKeyCtrl;
+  final TextEditingController aiModelCtrl;
+  final int configuredAiCount;
   final bool? healthOk;
   final bool discoveringMacs;
   final List<DiscoveredMacServer> discoveredMacs;
@@ -37,7 +44,9 @@ class SettingsBackendSection extends StatefulWidget {
   final VoidCallback onScanQr;
   final ValueChanged<DiscoveredMacServer> onConnectDiscoveredMac;
   final VoidCallback onDisconnectMac;
+  final ValueChanged<AiProviderKind> onAiProviderChanged;
   final VoidCallback onSaveConnection;
+  final VoidCallback onSaveAiProvider;
 
   @override
   State<SettingsBackendSection> createState() => _SettingsBackendSectionState();
@@ -299,9 +308,9 @@ class _SettingsBackendSectionState extends State<SettingsBackendSection> {
                 style: textTheme.bodyLarge?.copyWith(fontSize: 15.5),
               ),
               subtitle: Text(
-                widget.geminiKeyCtrl.text.trim().isNotEmpty
-                    ? 'Clave configurada para LaTeX avanzado y flashcards IA.'
-                    : 'Tu escritura, búsqueda y Apple Vision funcionan 100% sin claves.',
+                widget.configuredAiCount > 0
+                    ? '${widget.aiProvider.label} activo · ${widget.configuredAiCount} proveedor(es) con respaldo automático.'
+                    : 'OpenRouter (Claude/GPT-4o/Qwen), Groq o Gemini. Tu escritura y Vision ya funcionan sin claves.',
                 style: textTheme.bodySmall,
               ),
               trailing: Icon(
@@ -314,33 +323,76 @@ class _SettingsBackendSectionState extends State<SettingsBackendSection> {
             ),
             if (_aiExpanded)
               Padding(
-                padding: const EdgeInsets.fromLTRB(18, 6, 18, 18),
+                padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    SegmentedButton<AiProviderKind>(
+                      showSelectedIcon: false,
+                      segments: [
+                        for (final p in AiProviderKind.values)
+                          ButtonSegment(
+                            value: p,
+                            label: Text(p.label, style: const TextStyle(fontSize: 12.5)),
+                          ),
+                      ],
+                      selected: {widget.aiProvider},
+                      onSelectionChanged: (sel) =>
+                          widget.onAiProviderChanged(sel.first),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      widget.aiProvider.description,
+                      style: textTheme.bodySmall?.copyWith(color: k.inkMuted),
+                    ),
+                    const SizedBox(height: 12),
                     TextField(
-                      controller: widget.geminiKeyCtrl,
+                      controller: widget.aiKeyCtrl,
                       obscureText: true,
                       style: AppTheme.monoData(context, color: k.inkPrimary),
-                      decoration: const InputDecoration(
-                        labelText: 'Clave API de Gemini (BYOK · Keychain seguro)',
-                        hintText: 'AIzaSy… (opcional)',
+                      decoration: InputDecoration(
+                        labelText:
+                            'Clave API de ${widget.aiProvider.label} (Keychain seguro)',
+                        hintText: widget.aiProvider.keyHint,
                       ),
                     ),
                     const SizedBox(height: 10),
+                    Text(
+                      'Modelos recomendados (${widget.aiProvider.label})',
+                      style: textTheme.labelSmall?.copyWith(color: k.inkMuted),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final preset in widget.aiProvider.presetModels)
+                          ChoiceChip(
+                            label: Text(
+                              preset,
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                            selected: widget.aiModelCtrl.text.trim() == preset,
+                            onSelected: (_) {
+                              setState(() => widget.aiModelCtrl.text = preset);
+                            },
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
                     TextField(
-                      controller: widget.geminiModelCtrl,
+                      controller: widget.aiModelCtrl,
                       style: AppTheme.monoData(context, color: k.inkPrimary),
-                      decoration: const InputDecoration(
-                        labelText: 'Modelo Gemini',
-                        hintText: 'gemini-2.5-flash',
+                      decoration: InputDecoration(
+                        labelText: 'Modelo ${widget.aiProvider.label}',
+                        hintText: widget.aiProvider.defaultModel,
                       ),
                     ),
                     const SizedBox(height: 12),
                     Align(
                       alignment: Alignment.centerLeft,
                       child: FilledButton.tonal(
-                        onPressed: widget.onSaveConnection,
+                        onPressed: widget.onSaveAiProvider,
                         child: const Text('Guardar clave'),
                       ),
                     ),

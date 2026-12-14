@@ -425,6 +425,7 @@ private final class KandlyStudioIOSBridge: NSObject, UIDocumentPickerDelegate, A
         try handler.perform([request])
         let observations = request.results ?? []
         var lines: [String] = []
+        var blocks: [[String: Any]] = []
         var confSum: Double = 0
         for obs in observations {
           if let best = obs.topCandidates(1).first {
@@ -432,6 +433,15 @@ private final class KandlyStudioIOSBridge: NSObject, UIDocumentPickerDelegate, A
             if !trimmed.isEmpty {
               lines.append(trimmed)
               confSum += Double(best.confidence)
+              let bb = obs.boundingBox
+              blocks.append([
+                "text": trimmed,
+                "x": Double(bb.origin.x),
+                "y": Double(max(0.0, 1.0 - bb.origin.y - bb.height)),
+                "w": Double(bb.size.width),
+                "h": Double(bb.size.height),
+                "confidence": Double(best.confidence),
+              ])
             }
           }
         }
@@ -441,6 +451,7 @@ private final class KandlyStudioIOSBridge: NSObject, UIDocumentPickerDelegate, A
           result([
             "text": joined,
             "lines": lines,
+            "blocks": blocks,
             "confidence": avgConf,
           ])
         }
@@ -790,9 +801,50 @@ private final class KandlyQrScannerViewController: UIViewController, AVCaptureMe
     view.layer.insertSublayer(layer, at: 0)
     self.previewLayer = layer
     self.session = cap
+    updatePreviewOrientation()
     setupOverlay(message: "Apunta al código QR que aparece en tu Mac")
     DispatchQueue.global(qos: .userInitiated).async {
       cap.startRunning()
+    }
+  }
+
+  private func updatePreviewOrientation() {
+    previewLayer?.frame = view.bounds
+    guard let connection = previewLayer?.connection else { return }
+    let interfaceOrientation = view.window?.windowScene?.interfaceOrientation
+      ?? UIApplication.shared.windows.first?.windowScene?.interfaceOrientation
+      ?? .portrait
+
+    if #available(iOS 17.0, *) {
+      let angle: CGFloat
+      switch interfaceOrientation {
+      case .portrait:
+        angle = 90
+      case .landscapeLeft:
+        angle = 180
+      case .landscapeRight:
+        angle = 0
+      case .portraitUpsideDown:
+        angle = 270
+      default:
+        angle = 90
+      }
+      if connection.isVideoRotationAngleSupported(angle) {
+        connection.videoRotationAngle = angle
+      }
+    } else if connection.isVideoOrientationSupported {
+      switch interfaceOrientation {
+      case .portrait:
+        connection.videoOrientation = .portrait
+      case .landscapeLeft:
+        connection.videoOrientation = .landscapeLeft
+      case .landscapeRight:
+        connection.videoOrientation = .landscapeRight
+      case .portraitUpsideDown:
+        connection.videoOrientation = .portraitUpsideDown
+      default:
+        connection.videoOrientation = .portrait
+      }
     }
   }
 
@@ -840,7 +892,17 @@ private final class KandlyQrScannerViewController: UIViewController, AVCaptureMe
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
-    previewLayer?.frame = view.bounds
+    updatePreviewOrientation()
+  }
+
+  override func viewWillTransition(
+    to size: CGSize,
+    with coordinator: UIViewControllerTransitionCoordinator
+  ) {
+    super.viewWillTransition(to: size, with: coordinator)
+    coordinator.animate(alongsideTransition: { [weak self] _ in
+      self?.updatePreviewOrientation()
+    })
   }
 
   @objc private func onCancelTap() {

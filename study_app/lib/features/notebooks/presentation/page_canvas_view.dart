@@ -331,8 +331,11 @@ class PageCanvasViewState extends State<PageCanvasView> {
   // Laser pointer ephemeral fade timer
   Timer? _laserFadeTimer;
 
-  // Lasso selection drag flag
+  // Lasso selection drag & Pen double-tap LaTeX edit state
   bool _draggingSelection = false;
+  DateTime? _lastLatexTapAt;
+  Offset? _lastLatexTapPos;
+  String? _lastLatexTapId;
 
   // Ruler drag state
   bool _draggingRuler = false;
@@ -987,6 +990,33 @@ class PageCanvasViewState extends State<PageCanvasView> {
       WritingSoundEngine.stop();
     }
     if (snapped == null && active != null && active.points.isNotEmpty) {
+      // Double-tap on a LaTeX object while writing opens the split LaTeX editor
+      if (active.points.length <= 4 && active.bounds.longestSide < 18.0) {
+        final tapPos = active.points.last.offset;
+        final hitLatex = widget.page.objects
+            .where(
+              (o) =>
+                  o.objectType == CanvasObjectType.latex &&
+                  o.rect.inflate(10.0).contains(tapPos),
+            )
+            .lastOrNull;
+        if (hitLatex != null) {
+          final now = DateTime.now();
+          if (_lastLatexTapId == hitLatex.id &&
+              _lastLatexTapAt != null &&
+              now.difference(_lastLatexTapAt!).inMilliseconds <= 420 &&
+              _lastLatexTapPos != null &&
+              (_lastLatexTapPos! - tapPos).distance <= 28.0) {
+            _lastLatexTapAt = null;
+            _lastLatexTapId = null;
+            widget.onEditObject(hitLatex);
+            return;
+          }
+          _lastLatexTapAt = now;
+          _lastLatexTapPos = tapPos;
+          _lastLatexTapId = hitLatex.id;
+        }
+      }
       widget.onStrokeCommitted(active);
     }
   }
@@ -1329,6 +1359,11 @@ class PageCanvasViewState extends State<PageCanvasView> {
                     isInkOrEraseTool &&
                     !widget.selectedObjectIds.contains(obj.id) &&
                     obj.objectType != CanvasObjectType.socraticNote,
+                allowSingleTapEdit:
+                    widget.toolMode == CanvasToolMode.pan ||
+                    widget.toolMode == CanvasToolMode.lassoFreehand ||
+                    widget.toolMode == CanvasToolMode.lassoRect ||
+                    widget.toolMode == CanvasToolMode.latexBox,
                 onUpdate: widget.onUpdateObject,
                 onEdit: () => widget.onEditObject(obj),
                 onDelete: () => widget.onDeleteObject(obj),
@@ -1978,6 +2013,7 @@ class _CanvasObjectOverlay extends StatefulWidget {
     required this.isSelected,
     this.selectionDragOffset,
     this.passThroughInk = false,
+    this.allowSingleTapEdit = false,
     required this.onUpdate,
     required this.onEdit,
     required this.onDelete,
@@ -1989,6 +2025,7 @@ class _CanvasObjectOverlay extends StatefulWidget {
   final bool isSelected;
   final ValueNotifier<Offset>? selectionDragOffset;
   final bool passThroughInk;
+  final bool allowSingleTapEdit;
   final ValueChanged<CanvasObject> onUpdate;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
@@ -2002,11 +2039,14 @@ class _CanvasObjectOverlayState extends State<_CanvasObjectOverlay> {
   Offset _resizeDelta = Offset.zero;
   String? _cachedImageB64;
   Uint8List? _cachedImageBytes;
+  final GlobalKey _latexMeasureKey = GlobalKey();
+  String? _measuredForLatex;
 
   @override
   void initState() {
     super.initState();
     _syncImageBytesIfNeeded();
+    _scheduleLatexMeasureIfNeeded();
   }
 
   @override
@@ -2016,7 +2056,34 @@ class _CanvasObjectOverlayState extends State<_CanvasObjectOverlay> {
       _dragDelta = Offset.zero;
       _resizeDelta = Offset.zero;
       _syncImageBytesIfNeeded();
+      _scheduleLatexMeasureIfNeeded();
     }
+  }
+
+  void _scheduleLatexMeasureIfNeeded() {
+    if (widget.object.objectType != CanvasObjectType.latex) return;
+    if (widget.object.data['manual_size'] == true) return;
+    final eq = widget.object.data['latex']?.toString() ?? '';
+    if (eq == _measuredForLatex) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ro = _latexMeasureKey.currentContext?.findRenderObject();
+      if (ro is! RenderBox || !ro.hasSize) return;
+      _measuredForLatex = eq;
+      final natural = ro.size;
+      final targetW = (natural.width + 8.0)
+          .clamp(48.0, math.max(60.0, widget.pageWidth - 24.0))
+          .toDouble();
+      final targetH = (natural.height + 6.0)
+          .clamp(28.0, math.max(36.0, widget.pageHeight - 24.0))
+          .toDouble();
+      if ((targetW - widget.object.width).abs() > 6.0 ||
+          (targetH - widget.object.height).abs() > 6.0) {
+        widget.onUpdate(
+          widget.object.copyWith(width: targetW, height: targetH),
+        );
+      }
+    });
   }
 
   void _syncImageBytesIfNeeded() {
@@ -2045,10 +2112,13 @@ class _CanvasObjectOverlayState extends State<_CanvasObjectOverlay> {
     final textTheme = Theme.of(context).textTheme;
     final object = widget.object;
     final isSelected = widget.isSelected;
-    final maxW = math.max(60.0, widget.pageWidth - 16.0);
-    final maxH = math.max(36.0, widget.pageHeight - 16.0);
-    final width = (object.width + _resizeDelta.dx).clamp(60.0, maxW);
-    final height = (object.height + _resizeDelta.dy).clamp(36.0, maxH);
+    final isLatex = object.objectType == CanvasObjectType.latex;
+    final minW = isLatex ? 44.0 : 60.0;
+    final minH = isLatex ? 26.0 : 36.0;
+    final maxW = math.max(minW, widget.pageWidth - 16.0);
+    final maxH = math.max(minH, widget.pageHeight - 16.0);
+    final width = (object.width + _resizeDelta.dx).clamp(minW, maxW);
+    final height = (object.height + _resizeDelta.dy).clamp(minH, maxH);
     final maxLeft = math.max(0.0, widget.pageWidth - width);
     final maxTop = math.max(0.0, widget.pageHeight - height);
     final left = (object.x + _dragDelta.dx).clamp(0.0, maxLeft);
@@ -2059,21 +2129,31 @@ class _CanvasObjectOverlayState extends State<_CanvasObjectOverlay> {
       case CanvasObjectType.latex:
         final eq = object.data['latex']?.toString() ?? r'E = mc^2';
         inner = Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          alignment: Alignment.centerLeft,
           decoration: BoxDecoration(
-            color: k.surfaceRaised.withValues(alpha: 0.92),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: isSelected ? k.accent : k.borderSubtle,
-              width: isSelected ? 1.6 : 1.0,
-            ),
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            border: isSelected
+                ? Border.all(color: k.accent, width: 1.5)
+                : null,
           ),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Math.tex(
-              expandStudyMacros(eq),
-              textStyle: textTheme.bodyLarge?.copyWith(color: k.inkPrimary),
-              onErrorFallback: (_) => Text(eq, style: textTheme.bodyMedium),
+          child: FittedBox(
+            fit: BoxFit.contain,
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              key: _latexMeasureKey,
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              child: Math.tex(
+                expandStudyMacros(eq),
+                textStyle: textTheme.bodyLarge?.copyWith(
+                  color: k.inkPrimary,
+                  fontSize: 18,
+                ),
+                onErrorFallback: (_) => Text(
+                  eq,
+                  style: textTheme.bodyMedium?.copyWith(color: k.inkPrimary),
+                ),
+              ),
             ),
           ),
         );
@@ -2237,6 +2317,9 @@ class _CanvasObjectOverlayState extends State<_CanvasObjectOverlay> {
             children: [
               Positioned.fill(
                 child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap:
+                      (isLatex && widget.allowSingleTapEdit) ? widget.onEdit : null,
                   onDoubleTap: widget.onEdit,
                   onPanUpdate: (details) {
                     setState(() => _dragDelta += details.delta);
@@ -2278,7 +2361,13 @@ class _CanvasObjectOverlayState extends State<_CanvasObjectOverlay> {
                     onPanEnd: (_) {
                       if (_resizeDelta.distance > 1.0) {
                         widget.onUpdate(
-                          object.copyWith(width: width, height: height),
+                          object.copyWith(
+                            width: width,
+                            height: height,
+                            data: isLatex
+                                ? {...object.data, 'manual_size': true}
+                                : object.data,
+                          ),
                         );
                       }
                       setState(() => _resizeDelta = Offset.zero);

@@ -1854,15 +1854,31 @@ class _CollaNotebookCoverCard extends StatelessWidget {
           Container(
             decoration: BoxDecoration(
               color: k.surfaceRaised,
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(8),
+                bottomLeft: Radius.circular(8),
+                topRight: Radius.circular(20),
+                bottomRight: Radius.circular(20),
+              ),
               border: Border.all(
                 color: selected ? k.accent : k.borderSubtle,
-                width: selected ? 2.4 : 1.0,
+                width: selected ? 2.2 : 1.0,
               ),
-              boxShadow: k.elevationCard,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.06),
+                  blurRadius: 14,
+                  offset: const Offset(0, 6),
+                ),
+              ],
             ),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(17),
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(7),
+                bottomLeft: Radius.circular(7),
+                topRight: Radius.circular(19),
+                bottomRight: Radius.circular(19),
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

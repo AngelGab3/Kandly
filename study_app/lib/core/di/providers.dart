@@ -99,11 +99,13 @@ NotebookRepository notebookRepository(Ref ref) {
 
   final db = ref.watch(appDatabaseProvider);
   final cacheStore = ref.watch(graphicCacheStoreProvider);
+  final tokenStore = ref.watch(tokenStoreProvider);
   return NotebookRepository(
     db: db,
     client: httpClient,
     readConfig: () => ref.read(backendConfigStateProvider),
     cacheStore: cacheStore,
+    tokenStore: tokenStore,
   );
 }
 
