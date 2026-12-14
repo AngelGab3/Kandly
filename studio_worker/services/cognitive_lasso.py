@@ -28,6 +28,10 @@ from studio_worker.domain.notebook_models import (
     LassoGraphicResponse,
     PageAnchorMarkerDto,
 )
+from studio_worker.services.local_engine import (
+    distill_flashcards_locally,
+    structure_notes_locally,
+)
 
 
 def lasso_audit_proof(
@@ -160,10 +164,35 @@ def lasso_distill_cards(
     hint_text = f" Recognized LaTeX: {latex_hint}" if latex_hint.strip() else ""
     user_prompt = f"Extract the core concept and author anchored FSRS card(s) from this handwritten lasso selection.{hint_text}"
 
-    with tempfile.NamedTemporaryFile(suffix=".png", delete=True) as tmp:
-        tmp.write(img_bytes)
-        tmp.flush()
-        raw = router.inspect_image_json("pedagogical_architect", Path(tmp.name), system_prompt, user_prompt)
+    raw: dict[str, Any] = {}
+    if router.has_ready_model("pedagogical_architect"):
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=True) as tmp:
+                tmp.write(img_bytes)
+                tmp.flush()
+                raw = router.inspect_image_json(
+                    "pedagogical_architect", Path(tmp.name), system_prompt, user_prompt
+                )
+        except Exception:
+            raw = {}
+
+    if not raw:
+        nb_doc = vault.get_studio_notebook(notebook_id)
+        nb_title = str(nb_doc["title"]) if nb_doc is not None else "Apunte"
+        snippet = latex_hint.strip()
+        if not snippet and nb_doc is not None:
+            for p in nb_doc.get("pages") or []:
+                if str(p.get("id")) == page_id:
+                    snippet = str(p.get("ocr_markdown") or p.get("structured_doc_markdown") or "").strip()
+                    break
+        raw = distill_flashcards_locally(
+            title=nb_title,
+            subject_area=subject_area,
+            corpus=snippet or nb_title,
+            language=language,
+            max_cards=2,
+            notebook_id=notebook_id,
+        )
 
     concept_title = str(raw.get("concept_title") or "Concepto Anclado").strip()
     summary_latex = str(raw.get("summary_latex") or latex_hint or concept_title).strip()
@@ -385,7 +414,12 @@ def generate_structured_document(
 
     if not markdown_out:
         if combined_seed:
-            markdown_out = f"# {doc['title']}\n\n{combined_seed}"
+            markdown_out = structure_notes_locally(
+                str(doc["title"]),
+                combined_seed,
+                language=language,
+                mode=mode,
+            )
         else:
             stroke_total = sum(len(p.get("strokes") or []) for p in target_pages)
             markdown_out = (
@@ -489,26 +523,19 @@ def generate_flashcards_now(
                 raw_cards = []
 
         if not raw_cards:
-            raw_cards = [
-                {
-                    "title": f"Síntesis estructural · {doc['title']}",
-                    "archetype": "oral_synthesis",
-                    "prompt_latex": f"Explica las ideas centrales, definiciones y relaciones principales desarrolladas en {doc['title']}.",
-                    "formal_synthesis_latex": summary_latex,
-                    "glossary_terms": [str(doc["title"])],
-                    "atomic_rubric": {
-                        "propositions": [
-                            {
-                                "id": "p1",
-                                "statement": f"Enuncia correctamente los conceptos clave de {doc['title']}.",
-                                "required": True,
-                                "weight": 1.0,
-                            }
-                        ],
-                        "common_misconception": "",
-                    },
-                }
-            ]
+            existing_concepts = vault.list_concepts_for_notebook(None)
+            local_res = distill_flashcards_locally(
+                title=str(doc["title"]),
+                subject_area=str(doc["subject_area"]),
+                corpus=corpus,
+                language=language,
+                max_cards=max_cards_per_notebook,
+                notebook_id=str(doc["id"]),
+                existing_concepts=existing_concepts,
+            )
+            concept_title = str(local_res.get("concept_title") or doc["title"]).strip()
+            summary_latex = str(local_res.get("summary_latex") or summary_latex).strip()
+            raw_cards = list(local_res.get("cards") or [])[:max_cards_per_notebook]
 
         concept_id = vault.insert_concept(
             notebook_id=str(doc["id"]),
@@ -524,7 +551,25 @@ def generate_flashcards_now(
             archetype = str(rc.get("archetype", "oral_synthesis"))
             if archetype not in ("oral_synthesis", "hypothesis_breaker", "visual_prediction", "semantic_bridge"):
                 archetype = "oral_synthesis"
+            cid = str(uuid.uuid4())
+            front_svg_path: str | None = rc.get("front_svg_path")
+            back_svg_path: str | None = rc.get("back_svg_path")
+            graphic_engine: str | None = rc.get("graphic_engine")
+            front_svg_content = str(rc.get("front_svg_content") or "")
+            back_svg_content = str(rc.get("back_svg_content") or "")
+            if front_svg_content and back_svg_content:
+                card_gfx_dir = vault.vault_dir / "graphics" / "cards" / cid
+                card_gfx_dir.mkdir(parents=True, exist_ok=True)
+                fp = card_gfx_dir / "front.svg"
+                bp = card_gfx_dir / "back.svg"
+                fp.write_text(front_svg_content, encoding="utf-8")
+                bp.write_text(back_svg_content, encoding="utf-8")
+                front_svg_path = str(fp)
+                back_svg_path = str(bp)
+                graphic_engine = graphic_engine or "local_svg"
+
             card_payload: dict[str, Any] = {
+                "id": cid,
                 "concept_id": concept_id,
                 "archetype": archetype,
                 "language": language,
@@ -534,11 +579,14 @@ def generate_flashcards_now(
                 "atomic_rubric": rc.get("atomic_rubric")
                 or {"propositions": [], "common_misconception": ""},
                 "glossary_terms": [str(g) for g in (rc.get("glossary_terms") or [])],
+                "front_svg_path": front_svg_path,
+                "back_svg_path": back_svg_path,
+                "graphic_engine": graphic_engine,
                 "status": "active",
                 "anchor_page_id": first_page_id,
             }
-            cid = vault.insert_card(card_payload, create_initial_fsrs_state())
-            vault.write_card_markdown({**card_payload, "id": cid})
+            vault.insert_card(card_payload, create_initial_fsrs_state())
+            vault.write_card_markdown(card_payload)
             created_ids.append(cid)
 
     return GenerateFlashcardsNowResponse(

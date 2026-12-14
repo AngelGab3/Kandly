@@ -450,6 +450,8 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
             p,
             theme: theme,
             pdfBackgroundBytes: _pdfPageCache[p.id],
+            scale: 2.5,
+            highContrastOcr: true,
           ),
         );
       }

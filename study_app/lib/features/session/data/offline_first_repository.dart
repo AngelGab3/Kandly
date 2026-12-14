@@ -12,6 +12,7 @@ import '../../../core/storage/app_database.dart';
 import '../../../core/storage/graphic_cache_store.dart';
 import '../../../core/storage/legacy_cache_migrator.dart';
 import '../../../core/storage/token_store.dart';
+import '../../notebooks/domain/local_manuscript_engine.dart';
 import '../domain/backend_repository.dart';
 import '../domain/study_models.dart';
 import 'local_mirror_repository.dart';
@@ -231,6 +232,16 @@ class OfflineFirstBackendRepository implements BackendRepository {
 
   @override
   Future<Uint8List?> fetchGraphicBytes(String urlOrStoragePath) async {
+    if (urlOrStoragePath.startsWith('data:image/')) {
+      final commaIdx = urlOrStoragePath.indexOf(',');
+      if (commaIdx > 0 && urlOrStoragePath.substring(0, commaIdx).contains('base64')) {
+        try {
+          return base64Decode(urlOrStoragePath.substring(commaIdx + 1));
+        } catch (_) {
+          return null;
+        }
+      }
+    }
     final cacheKey = urlOrStoragePath.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
     try {
       Uint8List? bytes;
@@ -260,7 +271,11 @@ class OfflineFirstBackendRepository implements BackendRepository {
     final noAi = await readLocalOnlyNoAiPref();
     if (noAi) {
       final ocr = await AppleVisionOcrService().recognizePngBytes(pngBytes);
-      final recognized = ocr?.text.trim() ?? '';
+      final rawRecognized = ocr?.text.trim() ?? '';
+      final recognized = LocalManuscriptEngine.normalizeOcrText(
+        rawRecognized,
+        forLatexBlock: true,
+      );
       return PencilRecognitionResult(
         latex: recognized,
         displayLatex: recognized.isNotEmpty ? '\$\$$recognized\$\$' : '',

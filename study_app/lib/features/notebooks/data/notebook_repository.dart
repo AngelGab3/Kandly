@@ -15,6 +15,7 @@ import '../../../core/storage/token_store.dart';
 import '../../../core/sync/smart_sync_engine.dart';
 import '../../session/data/local_mirror_repository.dart';
 import '../../session/domain/study_models.dart';
+import '../domain/local_flashcard_engine.dart';
 import '../domain/local_manuscript_engine.dart';
 import '../domain/notebook_models.dart';
 import 'local_cnote_parser.dart';
@@ -2121,33 +2122,15 @@ class NotebookRepository {
   }) async {
     final noAi = await readLocalOnlyNoAiPref();
     if (noAi) {
-      final localNb = await _db.loadLocalNotebookDocument(notebookId);
-      final title = localNb?.title ?? 'Apunte';
-      final card = StudyCard(
-        id: generateStudioUuid(),
-        title: latexHint.isNotEmpty ? latexHint : 'Fragmento · $title',
-        archetype: 'oral_synthesis',
-        language: language,
-        subjectArea: subjectArea,
-        notebookTitle: title,
-        promptLatex: latexHint.isNotEmpty
-            ? latexHint
-            : 'Explica el fragmento seleccionado en $title (pág. ${pageIndex + 1}).',
-        formalSynthesisLatex: latexHint,
-        status: 'active',
-        due: DateTime.now().toUtc().toIso8601String(),
-        stability: 1.0,
-        difficulty: 5.0,
+      return _distillLassoLocally(
         notebookId: notebookId,
         pageId: pageId,
         pageIndex: pageIndex,
-        anchorBbox: bbox.toJson().map((k, v) => MapEntry(k, (v as num).toDouble())),
-      );
-      await _db.upsertSingleCard(card);
-      return LassoDistillResult(
-        conceptId: card.id,
-        conceptTitle: card.title,
-        cardIds: [card.id],
+        bbox: bbox,
+        pngBytes: pngBytes,
+        subjectArea: subjectArea,
+        latexHint: latexHint,
+        language: language,
       );
     }
     final transport = await detectTransport();
@@ -2232,8 +2215,68 @@ class NotebookRepository {
       );
     }
 
-    throw StateError(
-      'Configura tu clave gratuita de Gemini en Ajustes o conecta tu Mac/Supabase para destilar tarjetas FSRS.',
+    return _distillLassoLocally(
+      notebookId: notebookId,
+      pageId: pageId,
+      pageIndex: pageIndex,
+      bbox: bbox,
+      pngBytes: pngBytes,
+      subjectArea: subjectArea,
+      latexHint: latexHint,
+      language: language,
+    );
+  }
+
+  Future<LassoDistillResult> _distillLassoLocally({
+    required String notebookId,
+    required String pageId,
+    required int pageIndex,
+    required AnchorBBox bbox,
+    required Uint8List pngBytes,
+    required String subjectArea,
+    required String latexHint,
+    required String language,
+  }) async {
+    final localNb = await _db.loadLocalNotebookDocument(notebookId);
+    final nb =
+        localNb ??
+        StudioNotebook(
+          id: notebookId,
+          title: 'Apunte',
+          subjectArea: subjectArea,
+          language: language,
+        );
+    var snippet = latexHint.trim();
+    if (snippet.isEmpty && pngBytes.isNotEmpty) {
+      final ocr = await _visionOcr.recognizePngBytes(
+        pngBytes,
+        languages: language == 'en'
+            ? const ['en-US', 'es-ES']
+            : const ['es-ES', 'en-US'],
+      );
+      if (ocr != null && ocr.isNotEmpty) {
+        snippet = LocalManuscriptEngine.normalizeOcrText(
+          ocr.text,
+          forLatexBlock: false,
+        );
+      }
+    }
+    final cards = LocalFlashcardEngine.generateFromLasso(
+      notebook: nb,
+      pageId: pageId,
+      pageIndex: pageIndex,
+      anchorBbox: bbox.toJson().map((k, v) => MapEntry(k, (v as num).toDouble())),
+      snippet: snippet,
+      maxCards: 2,
+      idGenerator: generateStudioUuid,
+    );
+    for (final card in cards) {
+      await _db.upsertSingleCard(card);
+    }
+    return LassoDistillResult(
+      conceptId: cards.firstOrNull?.id ?? generateStudioUuid(),
+      conceptTitle: cards.firstOrNull?.title ?? nb.title,
+      cardIds: cards.map((c) => c.id).toList(),
     );
   }
 
@@ -2319,8 +2362,8 @@ class NotebookRepository {
         ? notebook.pages
         : notebook.pages.where((p) => p.id == pageId).toList();
     final langs = notebook.language == 'en'
-        ? const ['en-US', 'es-ES']
-        : const ['es-ES', 'en-US'];
+        ? const ['en-US']
+        : const ['es-ES', 'es-MX'];
 
     final pageOcrResults = <VisionOcrResult?>[];
     for (var i = 0; i < targetPages.length; i++) {
@@ -2565,7 +2608,52 @@ class NotebookRepository {
           .where((t) => t.isNotEmpty)
           .toList();
 
-      final corpus = NotebookExporter.toMarkdown(full);
+      var effectiveCorpus = NotebookExporter.toMarkdown(full);
+      final needsLocalEnrichment =
+          full.structuredDocMarkdown.trim().isEmpty &&
+          !effectiveCorpus.contains('<svg') &&
+          !effectiveCorpus.contains(r'$$') &&
+          full.pages.any(
+            (p) =>
+                p.strokes.isNotEmpty ||
+                p.objects.isNotEmpty ||
+                p.ocrMarkdown.trim().isNotEmpty,
+          );
+      if (needsLocalEnrichment) {
+        final localChunks = <String>[];
+        for (final p in full.pages) {
+          if (p.structuredDocMarkdown.trim().isNotEmpty) {
+            localChunks.add(p.structuredDocMarkdown.trim());
+            continue;
+          }
+          VisionOcrResult? ocr;
+          if (p.ocrMarkdown.trim().isNotEmpty) {
+            final lines = p.ocrMarkdown
+                .split('\n')
+                .map((l) => l.trim())
+                .where((l) => l.isNotEmpty)
+                .toList();
+            ocr = VisionOcrResult(
+              text: p.ocrMarkdown,
+              lines: lines,
+              confidence: 0.9,
+            );
+          }
+          final analysis = LocalManuscriptEngine.analyzePageLocally(
+            notebook: full,
+            page: p,
+            ocrResult: ocr,
+          );
+          final body = analysis.markdown.replaceFirst('# ${full.title}\n\n', '');
+          if (body.trim().isNotEmpty) {
+            localChunks.add(body.trim());
+          }
+        }
+        if (localChunks.isNotEmpty) {
+          effectiveCorpus = '# ${full.title}\n\n${localChunks.join('\n\n---\n\n')}';
+        }
+      }
+
       List<StudyCard> cards = const [];
       final aiBundle = await _resolveAiBundle();
       if (!noAi && aiBundle.hasAnyConfiguredKey) {
@@ -2573,7 +2661,7 @@ class NotebookRepository {
           cards = await _multiAi.generateFlashcardsFromContent(
             bundle: aiBundle,
             notebook: full,
-            corpus: corpus,
+            corpus: effectiveCorpus,
             existingTitles: existingTitles,
             maxCards: maxCardsPerNotebook,
             language: full.language,
@@ -2581,40 +2669,16 @@ class NotebookRepository {
         } catch (_) {}
       }
       if (cards.isEmpty) {
-        // Offline fallback card so user immediately gets a reviewable card (unless already created)
-        cards = [
-          StudyCard(
-            id: generateStudioUuid(),
-            title: 'Síntesis · ${full.title}',
-            archetype: 'oral_synthesis',
-            language: full.language,
-            subjectArea: full.subjectArea,
-            notebookTitle: full.title,
-            promptLatex:
-                'Explica las definiciones, ecuaciones y resultados principales de ${full.title}.',
-            formalSynthesisLatex: corpus.length > 500
-                ? '${corpus.substring(0, 500)}…'
-                : corpus,
-            atomicRubric: AtomicRubric(
-              propositions: [
-                RubricProposition(
-                  id: 'p1',
-                  statement:
-                      'Articula con precisión los conceptos centrales de ${full.title}.',
-                  required: true,
-                  weight: 1.0,
-                ),
-              ],
-            ),
-            status: 'active',
-            due: nowIso,
-            stability: 1.0,
-            difficulty: 5.0,
-            notebookId: full.id,
-            pageId: full.pages.firstOrNull?.id,
-            pageIndex: 0,
-          ),
-        ];
+        cards = LocalFlashcardEngine.generateFromNotebook(
+          notebook: full,
+          corpus: effectiveCorpus,
+          existingCards: allExistingCards,
+          pageId: full.pages.firstOrNull?.id,
+          pageIndex: full.pages.firstOrNull?.pageIndex ?? 0,
+          maxCards: maxCardsPerNotebook,
+          idGenerator: generateStudioUuid,
+          nowIso: nowIso,
+        );
       }
       for (final c in cards) {
         if (isDuplicateStudyCard(c, existingForNb)) {

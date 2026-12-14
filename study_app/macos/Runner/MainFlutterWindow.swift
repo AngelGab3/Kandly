@@ -378,11 +378,20 @@ private final class KandlyStudioMacBridge: NSObject, ASWebAuthenticationPresenta
       request.recognitionLevel = .accurate
       request.usesLanguageCorrection = true
       if #available(macOS 13.0, *) {
-        request.automaticallyDetectsLanguage = true
+        request.revision = VNRecognizeTextRequestRevision3
+        request.automaticallyDetectsLanguage = languages.isEmpty
       }
       if !languages.isEmpty {
         request.recognitionLanguages = languages
       }
+      request.customWords = [
+        "Regresión", "regresión", "lineal", "linealmente",
+        "independiente", "dependiente", "Decimos", "variable",
+        "ecuación", "función", "derivada", "integral", "pendiente",
+        "teorema", "demostración", "hipótesis", "definición",
+        "matriz", "vector", "límite", "continua", "converge",
+        "diverge", "f(x)", "y = mx + b", "Δx", "Δy"
+      ]
       let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
       do {
         try handler.perform([request])

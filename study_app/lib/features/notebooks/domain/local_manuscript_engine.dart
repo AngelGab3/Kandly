@@ -81,10 +81,10 @@ class LocalManuscriptEngine {
     final inflated = [
       for (final s in active)
         Rect.fromLTRB(
-          s.bounds.left - 24.0,
-          s.bounds.top - 16.0,
-          s.bounds.right + 24.0,
-          s.bounds.bottom + 16.0,
+          s.bounds.left - 16.0,
+          s.bounds.top - 10.0,
+          s.bounds.right + 16.0,
+          s.bounds.bottom + 10.0,
         ),
     ];
 
@@ -135,49 +135,90 @@ class LocalManuscriptEngine {
       }
     }
 
-    if (strokes.length == 1 && _isClosedLoop(strokes.first) && box.width >= 100 && box.height >= 45) {
-      // Single large closed frame around area could be either diagram/box
+    if (strokes.length == 1 &&
+        _isLargeGeometricLoop(strokes.first) &&
+        box.width >= 90 &&
+        box.height >= 45) {
+      // Single large closed frame around area is a geometric box/diagram.
       return StrokeClusterKind.diagram;
     }
 
-    var longGeometricCount = 0;
-    var hasHorizontalLong = false;
-    var hasVerticalLong = false;
-    var closedLoops = 0;
+    var hasHorizontalAxis = false;
+    var hasVerticalAxis = false;
+    var longStraightCount = 0;
+    var largeLoopCount = 0;
+    var polyCornerCount = 0;
+    var totalArc = 0.0;
+    var geoArc = 0.0;
 
     for (final s in strokes) {
-      final span = (s.bounds.width * s.bounds.width + s.bounds.height * s.bounds.height);
       final chord = s.points.length >= 2
           ? (s.points.last.offset - s.points.first.offset).distance
           : 0.0;
       final arc = _arcLength(s.points);
       final linearity = arc > 1e-3 ? chord / arc : 0.0;
+      totalArc += arc;
 
-      if (chord >= 68.0 && linearity >= 0.84) {
-        longGeometricCount++;
-        if (s.bounds.width >= 60.0 && s.bounds.height <= 26.0) {
-          hasHorizontalLong = true;
-        }
-        if (s.bounds.height >= 60.0 && s.bounds.width <= 26.0) {
-          hasVerticalLong = true;
-        }
+      final isLongLine = _isGeometricLineStroke(s);
+      final isLargeLoop = _isLargeGeometricLoop(s);
+      final isPoly = _isGeometricPolyline(s);
+
+      if (s.bounds.width >= 70.0 && s.bounds.height <= 28.0 && linearity >= 0.85) {
+        hasHorizontalAxis = true;
       }
-      if (_isClosedLoop(s) && s.bounds.longestSide >= 36.0) {
-        closedLoops++;
+      if (s.bounds.height >= 70.0 && s.bounds.width <= 28.0 && linearity >= 0.85) {
+        hasVerticalAxis = true;
       }
-      if (span >= 95.0 * 95.0 && s.points.length >= 6 && linearity >= 0.65 && !_looksLikeCursive(s)) {
-        longGeometricCount++;
+      if (isLongLine) longStraightCount++;
+      if (isLargeLoop) largeLoopCount++;
+      if (isPoly) polyCornerCount++;
+      if (isLongLine || isLargeLoop || isPoly) {
+        geoArc += arc;
       }
     }
 
-    if ((hasHorizontalLong && hasVerticalLong) ||
-        longGeometricCount >= 2 ||
-        (closedLoops >= 1 && (longGeometricCount >= 1 || box.longestSide >= 90.0)) ||
-        (box.width >= 120.0 && box.height >= 90.0 && longGeometricCount >= 1)) {
+    if ((hasHorizontalAxis && hasVerticalAxis) ||
+        (longStraightCount >= 2 && totalArc > 0 && geoArc / totalArc >= 0.32) ||
+        (largeLoopCount >= 1 &&
+            (longStraightCount >= 1 ||
+                polyCornerCount >= 1 ||
+                strokes.length <= 6)) ||
+        (polyCornerCount >= 1 && longStraightCount >= 1)) {
       return StrokeClusterKind.diagram;
     }
 
     return StrokeClusterKind.handwriting;
+  }
+
+  static bool _isGeometricLineStroke(InkStroke s) {
+    if (s.points.length < 2) return false;
+    final chord = (s.points.last.offset - s.points.first.offset).distance;
+    final arc = _arcLength(s.points);
+    final linearity = arc > 1e-3 ? chord / arc : 0.0;
+    return chord >= 65.0 && linearity >= 0.85;
+  }
+
+  static bool _isLargeGeometricLoop(InkStroke s) =>
+      _isClosedLoop(s) &&
+      s.bounds.longestSide >= 46.0 &&
+      s.bounds.shortestSide >= 30.0;
+
+  static bool _isGeometricPolyline(InkStroke s) {
+    if (s.points.length < 3 ||
+        s.bounds.longestSide < 42.0 ||
+        _looksLikeCursive(s)) {
+      return false;
+    }
+    final pts = [for (final p in s.points) p.offset];
+    final simplified = _rdpSimplify(pts, 4.0);
+    if (simplified.length < 3 || simplified.length > 6) return false;
+    var totalLen = 0.0;
+    for (var i = 1; i < simplified.length; i++) {
+      final segLen = (simplified[i] - simplified[i - 1]).distance;
+      if (segLen < 18.0) return false;
+      totalLen += segLen;
+    }
+    return totalLen >= 55.0;
   }
 
   static bool _looksLikeCursive(InkStroke s) {
@@ -212,6 +253,61 @@ class LocalManuscriptEngine {
     return total;
   }
 
+  static bool _mostlyInsideAnyRect(Rect strokeRect, List<Rect> rects) {
+    if (rects.isEmpty) return false;
+    final area = math.max(1.0, strokeRect.width * strokeRect.height);
+    for (final r in rects) {
+      if (!r.overlaps(strokeRect)) continue;
+      final inter = strokeRect.intersect(r);
+      final interArea = math.max(0.0, inter.width) * math.max(0.0, inter.height);
+      if (interArea / area >= 0.45 || r.contains(strokeRect.center)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static List<InkStroke> _extractDiagramGeometricStrokes(
+    List<InkStroke> strokes, {
+    Set<InkStroke> smallArrowParts = const {},
+    List<Rect> labelExclusionRects = const [],
+  }) {
+    final out = <InkStroke>[];
+    for (final s in strokes) {
+      if (smallArrowParts.contains(s) || s.points.isEmpty) continue;
+      final chord = s.points.length >= 2
+          ? (s.points.last.offset - s.points.first.offset).distance
+          : 0.0;
+      final arc = _arcLength(s.points);
+      final linearity = arc > 1e-3 ? chord / arc : 0.0;
+
+      if (_isLargeGeometricLoop(s) ||
+          _isGeometricLineStroke(s) ||
+          _isGeometricPolyline(s)) {
+        out.add(s);
+        continue;
+      }
+      if (_mostlyInsideAnyRect(s.bounds, labelExclusionRects)) {
+        continue;
+      }
+      if (chord >= 26.0 && linearity >= 0.84) {
+        out.add(s);
+        continue;
+      }
+      if (arc >= 75.0 &&
+          !_looksLikeCursive(s) &&
+          s.bounds.longestSide >= 48.0) {
+        out.add(s);
+      }
+    }
+    if (out.isNotEmpty) return out;
+    final nonArrow = [
+      for (final s in strokes)
+        if (!smallArrowParts.contains(s) && s.points.isNotEmpty) s,
+    ];
+    return nonArrow.isNotEmpty ? nonArrow : strokes;
+  }
+
   /// Vectorizes a detected geometric [diagram] cluster + nearby OCR text blocks
   /// into a crisp SVG with collision-free labels.
   static String vectorizeDiagramClusterToSvg({
@@ -225,7 +321,65 @@ class LocalManuscriptEngine {
     const svgH = 260.0;
     const pad = 26.0;
 
-    final box = diagram.bounds;
+    final smallArrowParts = <InkStroke>{};
+
+    // Identify small V-shaped ticks near endpoints of long strokes as arrowheads.
+    final longStrokes = <InkStroke>[];
+    final shortStrokes = <InkStroke>[];
+    for (final s in diagram.strokes) {
+      final chord = s.points.length >= 2
+          ? (s.points.last.offset - s.points.first.offset).distance
+          : 0.0;
+      if (chord >= 55.0) {
+        longStrokes.add(s);
+      } else {
+        shortStrokes.add(s);
+      }
+    }
+
+    final arrowAtStart = <String>{};
+    final arrowAtEnd = <String>{};
+    for (final ls in longStrokes) {
+      final startPt = ls.points.first.offset;
+      final endPt = ls.points.last.offset;
+      for (final ss in shortStrokes) {
+        if (ss.bounds.longestSide <= 28.0) {
+          final mid = ss.bounds.center;
+          final nearStart = (mid - startPt).distance <= 22.0;
+          final nearEnd = (mid - endPt).distance <= 22.0;
+          if (nearStart) {
+            arrowAtStart.add(ls.id);
+            smallArrowParts.add(ss);
+          }
+          if (nearEnd) {
+            arrowAtEnd.add(ls.id);
+            smallArrowParts.add(ss);
+          }
+        }
+      }
+    }
+
+    final labelExclusionRects = [
+      for (final b in nearbyLabels)
+        Rect.fromLTWH(
+          b.x * pageSize.width,
+          b.y * pageSize.height,
+          b.width * pageSize.width,
+          b.height * pageSize.height,
+        ).inflate(6.0),
+    ];
+
+    final geoStrokes = _extractDiagramGeometricStrokes(
+      diagram.strokes,
+      smallArrowParts: smallArrowParts,
+      labelExclusionRects: labelExclusionRects,
+    );
+
+    var box = geoStrokes.isNotEmpty ? geoStrokes.first.bounds : diagram.bounds;
+    for (var i = 1; i < geoStrokes.length; i++) {
+      box = box.expandToInclude(geoStrokes[i].bounds);
+    }
+
     final safeW = math.max(1.0, box.width);
     final safeH = math.max(1.0, box.height);
     final scale = math.min(
@@ -242,39 +396,9 @@ class LocalManuscriptEngine {
 
     final primitiveSvg = StringBuffer();
     final collisionSegs = <_SvgSeg>[];
-    final smallArrowParts = <InkStroke>{};
 
-    // Identify small V-shaped ticks near endpoints of long strokes as arrowheads
-    final longStrokes = <InkStroke>[];
-    final shortStrokes = <InkStroke>[];
-    for (final s in diagram.strokes) {
-      final chord = s.points.length >= 2
-          ? (s.points.last.offset - s.points.first.offset).distance
-          : 0.0;
-      if (chord >= 55.0) {
-        longStrokes.add(s);
-      } else {
-        shortStrokes.add(s);
-      }
-    }
-
-    final arrowTargets = <String>{};
-    for (final ls in longStrokes) {
-      final endPt = ls.points.last.offset;
-      final startPt = ls.points.first.offset;
-      for (final ss in shortStrokes) {
-        if (ss.bounds.longestSide <= 28.0) {
-          final mid = ss.bounds.center;
-          if ((mid - endPt).distance <= 22.0 || (mid - startPt).distance <= 22.0) {
-            arrowTargets.add(ls.id);
-            smallArrowParts.add(ss);
-          }
-        }
-      }
-    }
-
-    for (final s in diagram.strokes) {
-      if (smallArrowParts.contains(s) || s.points.isEmpty) continue;
+    for (final s in geoStrokes) {
+      if (s.points.isEmpty) continue;
       final svgPts = [for (final p in s.points) toSvg(p.offset)];
       final closed = _isClosedLoop(s);
 
@@ -301,8 +425,8 @@ class LocalManuscriptEngine {
             _addRectSegs(collisionSegs, b);
             continue;
           }
-          final simplified = _rdpSimplify(svgPts, 5.0);
-          if (simplified.length <= 6) {
+          final simplifiedLoop = _rdpSimplify(svgPts, 5.0);
+          if (simplifiedLoop.length <= 6) {
             primitiveSvg.writeln(
               '  <rect x="${b.left.toStringAsFixed(1)}" y="${b.top.toStringAsFixed(1)}" '
               'width="${b.width.toStringAsFixed(1)}" height="${b.height.toStringAsFixed(1)}" '
@@ -321,26 +445,57 @@ class LocalManuscriptEngine {
         if ((p2 - p1).distance < 6.0) continue;
         // Snap near-horizontal or near-vertical axes cleanly
         var sx1 = p1.dx, sy1 = p1.dy, sx2 = p2.dx, sy2 = p2.dy;
-        final angleDeg = (math.atan2(sy2 - sy1, sx2 - sx1) * 180.0 / math.pi).abs();
-        if (angleDeg < 6.0 || (180.0 - angleDeg).abs() < 6.0) {
+        final angleDeg =
+            (math.atan2(sy2 - sy1, sx2 - sx1) * 180.0 / math.pi).abs();
+        if (angleDeg < 7.0 || (180.0 - angleDeg).abs() < 7.0) {
           final midY = (sy1 + sy2) * 0.5;
           sy1 = midY;
           sy2 = midY;
-        } else if ((angleDeg - 90.0).abs() < 6.0) {
+        } else if ((angleDeg - 90.0).abs() < 7.0) {
           final midX = (sx1 + sx2) * 0.5;
           sx1 = midX;
           sx2 = midX;
         }
-        final hasArrow = arrowTargets.contains(s.id);
         final isAxis = (sy1 == sy2 || sx1 == sx2) && (p2 - p1).distance >= 60.0;
         final color = isAxis ? strokeHex : accentHex;
-        final markerAttr = hasArrow ? ' marker-end="url(#kandly-arrow)"' : '';
+        final markerStart = arrowAtStart.contains(s.id)
+            ? ' marker-start="url(#kandly-arrow)"'
+            : '';
+        final markerEnd = arrowAtEnd.contains(s.id)
+            ? ' marker-end="url(#kandly-arrow)"'
+            : '';
         primitiveSvg.writeln(
           '  <line x1="${sx1.toStringAsFixed(1)}" y1="${sy1.toStringAsFixed(1)}" '
           'x2="${sx2.toStringAsFixed(1)}" y2="${sy2.toStringAsFixed(1)}" '
-          'stroke="$color" stroke-width="${isAxis ? 2.2 : 2.0}" stroke-linecap="round"$markerAttr />',
+          'stroke="$color" stroke-width="${isAxis ? 2.2 : 2.0}" stroke-linecap="round"$markerStart$markerEnd />',
         );
         collisionSegs.add(_SvgSeg(Offset(sx1, sy1), Offset(sx2, sy2)));
+      } else if (_isGeometricPolyline(s) &&
+          simplified.length >= 3 &&
+          simplified.length <= 6) {
+        // Snap near-horizontal/vertical polyline edges cleanly while keeping sharp corners
+        final snapped = List<Offset>.from(simplified);
+        for (var i = 0; i < snapped.length - 1; i++) {
+          final a = snapped[i];
+          final b = snapped[i + 1];
+          final angleDeg =
+              (math.atan2(b.dy - a.dy, b.dx - a.dx) * 180.0 / math.pi).abs();
+          if (angleDeg < 9.0 || (180.0 - angleDeg).abs() < 9.0) {
+            snapped[i + 1] = Offset(b.dx, a.dy);
+          } else if ((angleDeg - 90.0).abs() < 9.0) {
+            snapped[i + 1] = Offset(a.dx, b.dy);
+          }
+        }
+        final pointsAttr = snapped
+            .map((p) => '${p.dx.toStringAsFixed(1)},${p.dy.toStringAsFixed(1)}')
+            .join(' ');
+        primitiveSvg.writeln(
+          '  <polyline points="$pointsAttr" fill="none" stroke="$accentHex" '
+          'stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" />',
+        );
+        for (var i = 0; i < snapped.length - 1; i++) {
+          collisionSegs.add(_SvgSeg(snapped[i], snapped[i + 1]));
+        }
       } else {
         // Smooth quadratic spline path
         final pathBuf = StringBuffer(
@@ -374,14 +529,16 @@ class LocalManuscriptEngine {
     final placed = <_PlacedLabel>[];
     final labelsSvg = StringBuffer();
     for (final blk in nearbyLabels) {
+      final normalizedLabel = normalizeOcrText(blk.text, forLatexBlock: false);
+      if (normalizedLabel.isEmpty) continue;
       final pageCenter = Offset(
         blk.centerX * pageSize.width,
         blk.centerY * pageSize.height,
       );
       final svgAnchor = toSvg(pageCenter);
-      final cleanText = _escapeXml(blk.text);
+      final cleanText = _escapeXml(normalizedLabel);
       final placedLabel = _placeLabelWithoutCollision(
-        text: blk.text,
+        text: normalizedLabel,
         desired: svgAnchor,
         segs: collisionSegs,
         existingLabels: placed,
@@ -511,16 +668,35 @@ class LocalManuscriptEngine {
     final blocks = ocrResult?.blocks ?? const <VisionOcrBlock>[];
     final pageSize = Size(page.width, page.height);
 
-    // Match OCR blocks belonging to diagram bounding boxes
+    // Match OCR blocks belonging to geometric diagram bounding boxes
     final diagramBlockSet = <VisionOcrBlock>{};
     final diagramSvgs = <Rect, String>{};
 
     for (final diag in diagrams) {
-      final padded = diag.bounds.inflate(28.0);
+      final geoStrokes = _extractDiagramGeometricStrokes(diag.strokes);
+      var geoBox = geoStrokes.isNotEmpty
+          ? geoStrokes.first.bounds
+          : diag.bounds;
+      for (var i = 1; i < geoStrokes.length; i++) {
+        geoBox = geoBox.expandToInclude(geoStrokes[i].bounds);
+      }
+
+      final padded = geoBox.inflate(32.0);
       final matched = <VisionOcrBlock>[];
       for (final b in blocks) {
-        final center = Offset(b.centerX * page.width, b.centerY * page.height);
-        if (padded.contains(center)) {
+        final blkRect = Rect.fromLTWH(
+          b.x * page.width,
+          b.y * page.height,
+          b.width * page.width,
+          b.height * page.height,
+        );
+        if (!blkRect.overlaps(padded)) continue;
+        final inter = blkRect.intersect(padded);
+        final blkArea = math.max(1.0, blkRect.width * blkRect.height);
+        final overlapRatio =
+            (math.max(0.0, inter.width) * math.max(0.0, inter.height)) /
+                blkArea;
+        if (b.text.length <= 26 || overlapRatio >= 0.45) {
           matched.add(b);
           diagramBlockSet.add(b);
         }
@@ -532,7 +708,7 @@ class LocalManuscriptEngine {
         strokeHex: strokeHex,
         accentHex: accentHex,
       );
-      diagramSvgs[diag.bounds] = svg;
+      diagramSvgs[geoBox] = svg;
     }
 
     // Build sorted page elements in top-to-bottom reading order
@@ -571,18 +747,69 @@ class LocalManuscriptEngine {
       }
     }
 
-    // 2. Non-diagram OCR blocks with hierarchy heuristics
-    final remainingBlocks = blocks
+    // 2. Non-diagram OCR blocks with XY-Cut reading order, arrow hierarchy, callouts & paragraph merging
+    final rawRemaining = blocks
         .where((b) => !diagramBlockSet.contains(b))
-        .toList()
-      ..sort((a, b) => a.y.compareTo(b.y));
+        .toList();
+    final remainingBlocks = orderBlocksByXYCut(rawRemaining);
 
-    final avgHeight = remainingBlocks.isEmpty
+    final sortedHeights = [for (final b in remainingBlocks) b.height]..sort();
+    final medianHeight = sortedHeights.isEmpty
         ? 0.03
-        : remainingBlocks.map((b) => b.height).reduce((a, b) => a + b) /
-            remainingBlocks.length;
+        : sortedHeights[sortedHeights.length ~/ 2];
 
-    for (final blk in remainingBlocks) {
+    final arrowHierarchy = extractArrowHierarchy(
+      strokes: page.strokes,
+      blocks: remainingBlocks,
+      pageSize: pageSize,
+      diagramBlockSet: diagramBlockSet,
+    );
+    final consumedByArrowTree = arrowHierarchy.consumedBlocks;
+    for (final tree in arrowHierarchy.trees) {
+      items.add((
+        y: tree.topY,
+        md: tree.markdown,
+        hint: 'Jerarquía de flechas (y=${tree.topY.round()}):\n${tree.markdown}',
+      ));
+    }
+
+    double? baseBulletX;
+    for (final b in remainingBlocks) {
+      if (consumedByArrowTree.contains(b)) continue;
+      final t = normalizeOcrText(b.text, forLatexBlock: false);
+      if (RegExp(r'^[-•*]\s+').hasMatch(t)) {
+        baseBulletX = baseBulletX == null ? b.x : math.min(baseBulletX, b.x);
+      }
+    }
+
+    VisionOcrBlock? activeParaPrev;
+    double? activeParaStartY;
+    final activeParaParts = <String>[];
+
+    void flushParagraph() {
+      final startY = activeParaStartY;
+      if (activeParaParts.isEmpty || startY == null) return;
+      final joined = activeParaParts.join(' ');
+      final formatted = formatAcademicCallout(joined) ?? joined;
+      items.add((
+        y: startY,
+        md: formatted,
+        hint: 'Párrafo OCR (y=${startY.round()}): $joined',
+      ));
+      activeParaPrev = null;
+      activeParaStartY = null;
+      activeParaParts.clear();
+    }
+
+    for (var i = 0; i < remainingBlocks.length; i++) {
+      final blk = remainingBlocks[i];
+      if (consumedByArrowTree.contains(blk)) {
+        flushParagraph();
+        continue;
+      }
+      final norm = normalizeOcrText(blk.text, forLatexBlock: false);
+      if (norm.isEmpty) continue;
+
       final blkRect = Rect.fromLTWH(
         blk.x * page.width,
         blk.y * page.height,
@@ -596,37 +823,82 @@ class LocalManuscriptEngine {
             u.bounds.left <= blkRect.right &&
             u.bounds.right >= blkRect.left,
       );
+      final isEq = _looksLikeStandaloneEquation(norm);
+      final isBullet = RegExp(r'^[-•*]\s+').hasMatch(norm);
+      final wordCount = norm
+          .split(RegExp(r'\s+'))
+          .where((w) => w.isNotEmpty)
+          .length;
+      final endsSentence = RegExp(r'[.:;?!]$').hasMatch(norm);
+      final gapBelow = i + 1 < remainingBlocks.length
+          ? remainingBlocks[i + 1].y - (blk.y + blk.height)
+          : 0.0;
+      final isFirstShortTitle =
+          i == 0 &&
+          norm.length <= 52 &&
+          wordCount >= 2 &&
+          wordCount <= 7 &&
+          !endsSentence &&
+          !isEq &&
+          !isBullet &&
+          (gapBelow >= blk.height * 0.55 ||
+              blk.height >= medianHeight * 1.08);
       final isHeading =
           isUnderlined ||
-          (blk.height >= math.max(0.036, avgHeight * 1.38) &&
-              blk.text.length <= 64);
-      final isBullet = RegExp(r'^[-•*]\s+').hasMatch(blk.text);
+          (blk.height >= math.max(0.036, medianHeight * 1.32) &&
+              norm.length <= 64 &&
+              !isEq) ||
+          isFirstShortTitle;
 
-      String mdLine;
-      if (isHeading) {
-        mdLine = '## ${blk.text}';
-      } else if (isBullet) {
-        mdLine = '- ${blk.text.replaceFirst(RegExp(r"^[-•*]\s+"), "")}';
-      } else if (_looksLikeStandaloneEquation(blk.text)) {
-        mdLine = '\$\$\n${blk.text}\n\$\$';
+      if (isHeading || isBullet || isEq) {
+        flushParagraph();
+        final String mdLine;
+        if (isHeading) {
+          mdLine = '## $norm';
+        } else if (isBullet) {
+          final indentLevel = baseBulletX == null
+              ? 0
+              : ((blk.x - baseBulletX) / 0.045).floor().clamp(0, 4);
+          final pad = '  ' * indentLevel;
+          mdLine = '$pad- ${norm.replaceFirst(RegExp(r"^[-•*]\s+"), "")}';
+        } else {
+          final latexEq = normalizeOcrText(norm, forLatexBlock: true);
+          mdLine = '\$\$\n$latexEq\n\$\$';
+        }
+        items.add((
+          y: blkRect.top,
+          md: mdLine,
+          hint:
+              'Bloque OCR (y=${blkRect.top.round()}${isHeading ? ", título" : ""}): $norm',
+        ));
       } else {
-        mdLine = blk.text;
+        final canMergeWithPrev =
+            activeParaPrev != null &&
+            (blk.x - activeParaPrev!.x).abs() <= 0.12 &&
+            (blk.y - (activeParaPrev!.y + activeParaPrev!.height)) <=
+                math.max(medianHeight * 1.65, 0.055);
+        if (!canMergeWithPrev) {
+          flushParagraph();
+          activeParaStartY = blkRect.top;
+        }
+        activeParaParts.add(norm);
+        activeParaPrev = blk;
       }
-
-      items.add((
-        y: blkRect.top,
-        md: mdLine,
-        hint: 'Bloque OCR (y=${blkRect.top.round()}${isHeading ? ", título" : ""}): ${blk.text}',
-      ));
     }
+    flushParagraph();
 
-    //Fallback when no blocks map was passed (e.g. plain Vision text only)
-    if (remainingBlocks.isEmpty && (ocrResult?.lines.isNotEmpty ?? false)) {
+    // Fallback ONLY when Vision returned no spatial blocks at all (e.g. plain lines only)
+    if (blocks.isEmpty && (ocrResult?.lines.isNotEmpty ?? false)) {
       var cursorY = 40.0;
-      for (final line in ocrResult!.lines) {
+      for (final rawLine in ocrResult!.lines) {
+        final line = normalizeOcrText(rawLine, forLatexBlock: false);
+        if (line.isEmpty) continue;
+        final isEq = _looksLikeStandaloneEquation(line);
         items.add((
           y: cursorY,
-          md: _looksLikeStandaloneEquation(line) ? '\$\$\n$line\n\$\$' : line,
+          md: isEq
+              ? '\$\$\n${normalizeOcrText(line, forLatexBlock: true)}\n\$\$'
+              : line,
           hint: 'Línea OCR: $line',
         ));
         cursorY += 32.0;
@@ -636,7 +908,9 @@ class LocalManuscriptEngine {
     // 3. Vectorized geometric diagrams
     for (final entry in diagramSvgs.entries) {
       items.add((
-        y: entry.key.top,
+        y: entry.key.left > page.width * 0.38
+            ? entry.key.center.dy
+            : entry.key.top,
         md: entry.value,
         hint: 'Diagrama geométrico detectado en y=${entry.key.top.round()}..${entry.key.bottom.round()} (${diagrams.length} figura(s))',
       ));
@@ -662,12 +936,419 @@ class LocalManuscriptEngine {
     );
   }
 
+  /// Normalizes common Apple Vision handwriting OCR quirks (Spanish tokens & math).
+  static String normalizeOcrText(String raw, {bool forLatexBlock = false}) {
+    var s = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (s.isEmpty) return '';
+
+    // Multiplication sign mistaken for variable "x" before Spanish connectors.
+    s = s.replaceFirst(
+      RegExp(r'^[×✕]\s*(?=(?:si|Si|es|Es|en|En|y|Y|o|O)\b)'),
+      'x ',
+    );
+
+    if (s.contains('=')) {
+      // Plus sign mistaken for "t" inside algebraic expressions (e.g. y = mxtb -> y = mx + b)
+      s = s.replaceAllMapped(
+        RegExp(r'=\s*([a-zA-Z]?)\s*([xXzZnN])\s*t\s*([a-zA-Z0-9]+)\b'),
+        (m) => '= ${m.group(1)}${m.group(2)} + ${m.group(3)}',
+      );
+      s = s.replaceAllMapped(
+        RegExp(r'=\s*([a-zA-Z])t([a-zA-Z0-9])\b'),
+        (m) => '= ${m.group(1)} + ${m.group(2)}',
+      );
+      s = s.replaceAllMapped(
+        RegExp(r'=\s*([a-zA-Z])\s+t\s+([a-zA-Z0-9]+)\b'),
+        (m) => '= ${m.group(1)} + ${m.group(2)}',
+      );
+
+      final wc = s.split(RegExp(r'\s+')).length;
+      if (wc <= 8 && s.length <= 56) {
+        s = s
+            .replaceAll(RegExp(r'\s*=\s*'), ' = ')
+            .replaceAll(RegExp(r'\s*\+\s*'), ' + ')
+            .replaceAll(RegExp(r'\s+'), ' ')
+            .trim();
+      }
+    }
+
+    if (forLatexBlock) {
+      s = s.replaceAllMapped(
+        RegExp(r'(Δ|d)\s*([a-zA-Z])\s*/\s*(Δ|d)\s*([a-zA-Z])\b'),
+        (m) {
+          final numPrefix = m.group(1) == 'Δ' ? r'\Delta ' : 'd';
+          final denPrefix = m.group(3) == 'Δ' ? r'\Delta ' : 'd';
+          return '\\frac{$numPrefix${m.group(2)}}{$denPrefix${m.group(4)}}';
+        },
+      );
+      s = s.replaceAllMapped(
+        RegExp(r'∂\s*([a-zA-Zα-ωΑ-Ω]*)\s*/\s*∂\s*([a-zA-Zα-ωΑ-Ω]+)\b'),
+        (m) {
+          final numVar = m.group(1) ?? '';
+          final denVar = m.group(2)!;
+          return numVar.isEmpty
+              ? '\\frac{\\partial}{\\partial $denVar}'
+              : '\\frac{\\partial $numVar}{\\partial $denVar}';
+        },
+      );
+      s = s.replaceAllMapped(
+        RegExp(r'\(([^()]+)\)\s*/\s*\(([^()]+)\)'),
+        (m) => '\\frac{${m.group(1)}}{${m.group(2)}}',
+      );
+      s = s.replaceAllMapped(
+        RegExp(r'√\(([^()]+)\)'),
+        (m) => '\\sqrt{${m.group(1)}}',
+      );
+      s = s.replaceAllMapped(
+        RegExp(r'√([a-zA-Z0-9]+)'),
+        (m) => '\\sqrt{${m.group(1)}}',
+      );
+      // Dirac bra-ket shorthand: |psi> -> \ket{psi}, <phi| -> \bra{phi}
+      s = s.replaceAllMapped(
+        RegExp(r'\|([a-zA-Zα-ωΑ-Ω0-9_\\]+)>'),
+        (m) => '\\ket{${m.group(1)}}',
+      );
+      s = s.replaceAllMapped(
+        RegExp(r'<([a-zA-Zα-ωΑ-Ω0-9_\\]+)\|'),
+        (m) => '\\bra{${m.group(1)}}',
+      );
+
+      const latexReplacements = <String, String>{
+        'α': r'\alpha',
+        'β': r'\beta',
+        'γ': r'\gamma',
+        'δ': r'\delta',
+        'ε': r'\varepsilon',
+        'ζ': r'\zeta',
+        'η': r'\eta',
+        'θ': r'\theta',
+        'κ': r'\kappa',
+        'λ': r'\lambda',
+        'μ': r'\mu',
+        'ν': r'\nu',
+        'ξ': r'\xi',
+        'π': r'\pi',
+        'ρ': r'\rho',
+        'σ': r'\sigma',
+        'τ': r'\tau',
+        'φ': r'\phi',
+        'χ': r'\chi',
+        'ψ': r'\psi',
+        'ω': r'\omega',
+        'Γ': r'\Gamma',
+        'Δ': r'\Delta',
+        'Θ': r'\Theta',
+        'Λ': r'\Lambda',
+        'Ξ': r'\Xi',
+        'Π': r'\Pi',
+        'Σ': r'\Sigma',
+        'Φ': r'\Phi',
+        'Ψ': r'\Psi',
+        'Ω': r'\Omega',
+        '≤': r' \leq ',
+        '≥': r' \geq ',
+        '≠': r' \neq ',
+        '≈': r' \approx ',
+        '±': r' \pm ',
+        '×': r' \times ',
+        '·': r' \cdot ',
+        '∞': r'\infty',
+        '→': r' \to ',
+        '⇒': r' \Rightarrow ',
+        '⇔': r' \Leftrightarrow ',
+        '∈': r' \in ',
+        '∉': r' \notin ',
+        '⊂': r' \subset ',
+        '⊆': r' \subseteq ',
+        '∀': r'\forall ',
+        '∃': r'\exists ',
+        '∂': r'\partial ',
+        '∇': r'\nabla ',
+        '∫': r'\int ',
+        '∑': r'\sum ',
+      };
+      for (final entry in latexReplacements.entries) {
+        s = s.replaceAll(entry.key, entry.value);
+      }
+      s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+    }
+    return s;
+  }
+
   static bool _looksLikeStandaloneEquation(String text) {
     final t = text.trim();
-    if (t.length > 52 || t.contains('?')) return false;
-    final hasOp = t.contains('=') || t.contains('∫') || t.contains('∑') || t.contains('^');
+    if (t.length > 64 || t.contains('?')) return false;
+    final hasOp =
+        t.contains('=') ||
+        t.contains('∫') ||
+        t.contains('∑') ||
+        t.contains('^') ||
+        t.contains('≤') ||
+        t.contains('≥') ||
+        t.contains('≠') ||
+        t.contains('≈') ||
+        t.contains('⇒') ||
+        t.contains('⇔') ||
+        t.contains('∇') ||
+        t.contains('∂') ||
+        t.contains(r'\frac') ||
+        t.contains(r'\int') ||
+        t.contains(r'\sum') ||
+        t.contains(r'\ket') ||
+        t.contains(r'\bra');
     final wordCount = t.split(RegExp(r'\s+')).length;
-    return hasOp && wordCount <= 7;
+    return hasOp && wordCount <= 8;
+  }
+
+  /// Orders OCR blocks in true reading order using recursive XY-Cut projection
+  /// so multi-column pages read column-by-column instead of interleaving across gutters.
+  static List<VisionOcrBlock> orderBlocksByXYCut(List<VisionOcrBlock> blocks) {
+    if (blocks.length <= 1) return List<VisionOcrBlock>.from(blocks);
+
+    List<VisionOcrBlock> recurse(List<VisionOcrBlock> group, int depth) {
+      if (group.length <= 1 || depth > 12) return group;
+
+      // 1. Check for a clean vertical gutter (X-cut) between multi-block columns
+      final byX = List<VisionOcrBlock>.from(group)
+        ..sort((a, b) => a.x.compareTo(b.x));
+      var bestXGap = 0.0;
+      var bestXSplit = -1;
+      var runningMaxRight = byX.first.x + byX.first.width;
+      for (var i = 0; i < byX.length - 1; i++) {
+        runningMaxRight = math.max(
+          runningMaxRight,
+          byX[i].x + byX[i].width,
+        );
+        final gap = byX[i + 1].x - runningMaxRight;
+        if (gap >= 0.06 && gap > bestXGap) {
+          final leftCount = i + 1;
+          final rightCount = byX.length - leftCount;
+          if (leftCount >= 2 && rightCount >= 2) {
+            bestXGap = gap;
+            bestXSplit = leftCount;
+          }
+        }
+      }
+      if (bestXSplit != -1) {
+        final left = byX.sublist(0, bestXSplit);
+        final right = byX.sublist(bestXSplit);
+        final leftMinY = left.map((b) => b.y).reduce(math.min);
+        final leftMaxY = left.map((b) => b.y + b.height).reduce(math.max);
+        final rightMinY = right.map((b) => b.y).reduce(math.min);
+        final rightMaxY = right.map((b) => b.y + b.height).reduce(math.max);
+        final yOverlap =
+            math.min(leftMaxY, rightMaxY) - math.max(leftMinY, rightMinY);
+        if (yOverlap > 0.02) {
+          return [...recurse(left, depth + 1), ...recurse(right, depth + 1)];
+        }
+      }
+
+      // 2. Otherwise split on cleanest horizontal band gap (Y-cut)
+      final byY = List<VisionOcrBlock>.from(group)
+        ..sort((a, b) => a.y.compareTo(b.y));
+      var bestYGap = 0.0;
+      var bestYSplit = -1;
+      var runningMaxBottom = byY.first.y + byY.first.height;
+      for (var i = 0; i < byY.length - 1; i++) {
+        runningMaxBottom = math.max(
+          runningMaxBottom,
+          byY[i].y + byY[i].height,
+        );
+        final gap = byY[i + 1].y - runningMaxBottom;
+        if (gap >= 0.035 && gap > bestYGap) {
+          bestYGap = gap;
+          bestYSplit = i + 1;
+        }
+      }
+      if (bestYSplit != -1) {
+        return [
+          ...recurse(byY.sublist(0, bestYSplit), depth + 1),
+          ...recurse(byY.sublist(bestYSplit), depth + 1),
+        ];
+      }
+
+      byY.sort((a, b) {
+        final dy = a.y - b.y;
+        if (dy.abs() > 0.015) return dy < 0 ? -1 : 1;
+        return a.x.compareTo(b.x);
+      });
+      return byY;
+    }
+
+    return recurse(List<VisionOcrBlock>.from(blocks), 0);
+  }
+
+  /// Extracts directed parent -> children hierarchies from straight arrow strokes linking OCR blocks.
+  static ({
+    List<({double topY, String markdown})> trees,
+    Set<VisionOcrBlock> consumedBlocks,
+  }) extractArrowHierarchy({
+    required List<InkStroke> strokes,
+    required List<VisionOcrBlock> blocks,
+    required Size pageSize,
+    Set<VisionOcrBlock> diagramBlockSet = const {},
+  }) {
+    final candidates = blocks.where((b) => !diagramBlockSet.contains(b)).toList();
+    if (strokes.isEmpty || candidates.length < 2) {
+      return (trees: const [], consumedBlocks: <VisionOcrBlock>{});
+    }
+
+    final rects = <VisionOcrBlock, Rect>{
+      for (final b in candidates)
+        b: Rect.fromLTWH(
+          b.x * pageSize.width,
+          b.y * pageSize.height,
+          b.width * pageSize.width,
+          b.height * pageSize.height,
+        ),
+    };
+
+    VisionOcrBlock? nearestBlock(Offset pt) {
+      VisionOcrBlock? best;
+      var bestDist = 32.0;
+      for (final b in candidates) {
+        final r = rects[b]!.inflate(18.0);
+        final clampedX = pt.dx.clamp(r.left, r.right);
+        final clampedY = pt.dy.clamp(r.top, r.bottom);
+        final d = (pt - Offset(clampedX, clampedY)).distance;
+        if (d < bestDist) {
+          bestDist = d;
+          best = b;
+        }
+      }
+      return best;
+    }
+
+    final childrenMap = <VisionOcrBlock, List<VisionOcrBlock>>{};
+    final inDegree = <VisionOcrBlock, int>{};
+    final nodesInEdges = <VisionOcrBlock>{};
+
+    for (final s in strokes) {
+      if (s.points.length < 2 || s.isHighlighter || _looksLikeCursive(s)) {
+        continue;
+      }
+      final p0 = s.points.first.offset;
+      final p1 = s.points.last.offset;
+      final chord = (p1 - p0).distance;
+      final arc = _arcLength(s.points);
+      final linearity = arc > 1e-3 ? chord / arc : 0.0;
+      if (chord < 45.0 || linearity < 0.85) continue;
+
+      final src = nearestBlock(p0);
+      final dst = nearestBlock(p1);
+      if (src == null || dst == null || identical(src, dst)) continue;
+
+      // Ensure directional flow aligns top-to-bottom or left-to-right
+      final parent = (rects[src]!.top <= rects[dst]!.top + 24.0 ||
+              rects[src]!.left <= rects[dst]!.left)
+          ? src
+          : dst;
+      final child = identical(parent, src) ? dst : src;
+      final list = childrenMap.putIfAbsent(parent, () => []);
+      if (!list.contains(child)) {
+        list.add(child);
+        inDegree[child] = (inDegree[child] ?? 0) + 1;
+        inDegree.putIfAbsent(parent, () => 0);
+        nodesInEdges..add(parent)..add(child);
+      }
+    }
+
+    if (nodesInEdges.isEmpty) {
+      return (trees: const [], consumedBlocks: <VisionOcrBlock>{});
+    }
+
+    final roots = nodesInEdges
+        .where((n) => (inDegree[n] ?? 0) == 0)
+        .toList()
+      ..sort((a, b) => a.y.compareTo(b.y));
+    if (roots.isEmpty) {
+      final fallbackRoot = nodesInEdges.reduce((a, b) => a.y <= b.y ? a : b);
+      roots.add(fallbackRoot);
+    }
+
+    final trees = <({double topY, String markdown})>[];
+    final visitedGlobal = <VisionOcrBlock>{};
+
+    for (final root in roots) {
+      if (visitedGlobal.contains(root)) continue;
+      final buf = StringBuffer();
+      var minTop = rects[root]!.top;
+
+      void dfs(VisionOcrBlock node, int depth) {
+        if (visitedGlobal.contains(node) || depth > 5) return;
+        visitedGlobal.add(node);
+        minTop = math.min(minTop, rects[node]!.top);
+        final text = normalizeOcrText(node.text, forLatexBlock: false);
+        if (text.isNotEmpty) {
+          buf.writeln('${'  ' * depth}- $text');
+        }
+        final kids = List<VisionOcrBlock>.from(childrenMap[node] ?? const [])
+          ..sort((a, b) => a.y.compareTo(b.y));
+        for (final k in kids) {
+          dfs(k, depth + 1);
+        }
+      }
+
+      dfs(root, 0);
+      final md = buf.toString().trimRight();
+      if (md.isNotEmpty) {
+        trees.add((topY: minTop, markdown: md));
+      }
+    }
+
+    return (trees: trees, consumedBlocks: visitedGlobal);
+  }
+
+  /// Promotes paragraphs with explicit STEM prefixes (e.g. `Definición:`, `Teorema (Stokes):`)
+  /// into editorial callout blockquotes. Returns null for ordinary prose.
+  static String? formatAcademicCallout(String paragraph) {
+    final trimmed = paragraph.trim();
+    if (trimmed.isEmpty || trimmed.startsWith('>')) return null;
+
+    final match = RegExp(
+      r'^(Definici[oó]n|Definition|Def\.|Teorema|Theorem|Thm\.|Lema|Lemma|Proposici[oó]n|Proposition|Corolario|Corollary|Demostraci[oó]n|Prueba|Proof|Ejemplo|Example|Ej\.|Axioma|Axiom|Propiedad|Property|Observaci[oó]n|Remark|Nota)(?:\s+(\([^)]+\)|[0-9]+(?:\.[0-9]+)*))?\s*[:—-]\s+(.+)$',
+      caseSensitive: false,
+    ).firstMatch(trimmed);
+    if (match == null) return null;
+
+    final rawKind = match.group(1)!.toLowerCase();
+    final qualifier = (match.group(2) ?? '').trim();
+    final body = match.group(3)!.trim();
+    if (body.isEmpty) return null;
+
+    String canonical;
+    if (rawKind.startsWith('def')) {
+      canonical = rawKind == 'definition' ? 'Definition' : 'Definición';
+    } else if (rawKind.startsWith('teo') || rawKind.startsWith('theo') || rawKind.startsWith('thm')) {
+      canonical = rawKind.startsWith('t') && rawKind.contains('h') ? 'Theorem' : 'Teorema';
+    } else if (rawKind.startsWith('lem')) {
+      canonical = rawKind == 'lemma' ? 'Lemma' : 'Lema';
+    } else if (rawKind.startsWith('prop') && !rawKind.startsWith('propied')) {
+      canonical = rawKind == 'proposition' ? 'Proposition' : 'Proposición';
+    } else if (rawKind.startsWith('cor')) {
+      canonical = rawKind == 'corollary' ? 'Corollary' : 'Corolario';
+    } else if (rawKind.startsWith('demo') || rawKind.startsWith('prue')) {
+      canonical = 'Demostración';
+    } else if (rawKind == 'proof') {
+      canonical = 'Proof';
+    } else if (rawKind.startsWith('ej')) {
+      canonical = 'Ejemplo';
+    } else if (rawKind == 'example') {
+      canonical = 'Example';
+    } else if (rawKind.startsWith('ax')) {
+      canonical = rawKind == 'axiom' ? 'Axiom' : 'Axioma';
+    } else if (rawKind.startsWith('propied') || rawKind == 'property') {
+      canonical = rawKind == 'property' ? 'Property' : 'Propiedad';
+    } else if (rawKind.startsWith('obs')) {
+      canonical = 'Observación';
+    } else if (rawKind == 'remark') {
+      canonical = 'Remark';
+    } else {
+      canonical = 'Nota';
+    }
+
+    final header = qualifier.isNotEmpty ? '$canonical $qualifier' : canonical;
+    return '> **$header:** $body';
   }
 
   static _PlacedLabel _placeLabelWithoutCollision({

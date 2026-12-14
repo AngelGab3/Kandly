@@ -119,6 +119,7 @@ Future<Uint8List> rasterizeNotebookPageToPng(
   Uint8List? pdfBackgroundBytes,
   Rect? region,
   double scale = 2.0,
+  bool highContrastOcr = false,
 }) async {
   ui.Image? decodedPdf;
   if (pdfBackgroundBytes != null && pdfBackgroundBytes.isNotEmpty) {
@@ -141,11 +142,19 @@ Future<Uint8List> rasterizeNotebookPageToPng(
     final outW = math.max(32, (clamped.width * scale).round());
     final outH = math.max(32, (clamped.height * scale).round());
 
+    final effectiveTheme =
+        (highContrastOcr && decodedPdf == null && theme.isDark)
+            ? KandlyTheme.light
+            : theme;
+
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
     canvas.drawRect(
       Rect.fromLTWH(0, 0, outW.toDouble(), outH.toDouble()),
-      Paint()..color = theme.surfaceRaised,
+      Paint()
+        ..color = (highContrastOcr && decodedPdf == null)
+            ? const Color(0xFFFFFFFF)
+            : effectiveTheme.surfaceRaised,
     );
     canvas.scale(scale, scale);
     canvas.translate(-clamped.left, -clamped.top);
@@ -168,10 +177,10 @@ Future<Uint8List> rasterizeNotebookPageToPng(
         .where((s) => s.bounds.overlaps(clamped))
         .toList();
     for (final s in strokes.where((st) => st.isHighlighter)) {
-      _paintInkStroke(canvas, s, theme: theme);
+      _paintInkStroke(canvas, s, theme: effectiveTheme);
     }
     for (final s in strokes.where((st) => !st.isHighlighter)) {
-      _paintInkStroke(canvas, s, theme: theme);
+      _paintInkStroke(canvas, s, theme: effectiveTheme);
     }
 
     // Also paint text/LaTeX/socratic objects onto the OCR snapshot so nothing is lost
@@ -187,7 +196,7 @@ Future<Uint8List> rasterizeNotebookPageToPng(
       final tp = TextPainter(
         text: TextSpan(
           text: label,
-          style: TextStyle(color: theme.inkPrimary, fontSize: 14),
+          style: TextStyle(color: effectiveTheme.inkPrimary, fontSize: 14),
         ),
         textDirection: TextDirection.ltr,
       )..layout(maxWidth: math.max(80.0, ob.width));

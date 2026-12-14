@@ -481,5 +481,201 @@ void main() {
       final newY = double.parse(yMatch.group(1)!);
       expect((newX - 190.0).abs() + (newY - 150.0).abs(), greaterThan(8.0));
     });
+
+    test('LocalManuscriptEngine keeps multi-line handwriting out of diagrams, prevents duplicate fallback, merges paragraphs, normalizes equations, and keeps clean polylines', () {
+      // Simulate left-column handwritten paragraph with small closed loops ('o', 'd', 'p')
+      InkStroke smallLoopStroke(String id, Offset center, double radius) {
+        return InkStroke(
+          id: id,
+          tool: InkToolKind.technicalPen,
+          colorArgb: 0xFF1A1816,
+          baseWidth: 2.0,
+          points: [
+            for (var i = 0; i <= 10; i++)
+              InkPoint(
+                x: center.dx + radius * (i == 0 || i == 10 ? 1 : (i == 5 ? -1 : (i < 5 ? 0.5 : -0.5))),
+                y: center.dy + radius * (i < 5 ? -0.8 : 0.8) * (i % 2 == 0 ? 0.4 : 1.0),
+              ),
+          ],
+        );
+      }
+
+      final leftParagraphStrokes = <InkStroke>[
+        _lineStroke('t1', const Offset(70, 70), const Offset(105, 72)),
+        _lineStroke('w1', const Offset(70, 122), const Offset(112, 124)),
+        smallLoopStroke('o1', const Offset(118, 124), 7.5),
+        _lineStroke('w2', const Offset(70, 162), const Offset(116, 165)),
+        smallLoopStroke('d1', const Offset(122, 164), 8.0),
+        _lineStroke('w3', const Offset(70, 202), const Offset(114, 205)),
+        _lineStroke('w4', const Offset(70, 244), const Offset(108, 246)),
+        _lineStroke('w5', const Offset(70, 286), const Offset(110, 288)),
+        _lineStroke('eq1', const Offset(70, 352), const Offset(112, 354)),
+      ];
+
+      // Right-column Cartesian diagram + slope triangle polyline + tiny label stroke inside OCR label rect
+      final yAxis = _lineStroke('ax_y', const Offset(450, 120), const Offset(450, 320));
+      final xAxis = _lineStroke('ax_x', const Offset(450, 320), const Offset(680, 320));
+      final diag = _lineStroke('diag', const Offset(460, 310), const Offset(660, 140));
+      final arrowTip = _lineStroke('arr_x', const Offset(672, 312), const Offset(680, 320), steps: 3);
+      final slopeTri = InkStroke(
+        id: 'tri_slope',
+        tool: InkToolKind.technicalPen,
+        colorArgb: 0xFF1A1816,
+        baseWidth: 2.0,
+        points: const [
+          InkPoint(x: 540, y: 242),
+          InkPoint(x: 590, y: 242),
+          InkPoint(x: 590, y: 200),
+        ],
+      );
+      // Small strokes falling right inside the OCR label rect (x ~ 660..735, y ~ 130..155)
+      final labelGlyph1 = _lineStroke('lbl_y1', const Offset(666, 134), const Offset(674, 148), steps: 4);
+      final labelGlyph2 = _lineStroke('lbl_y2', const Offset(684, 136), const Offset(698, 146), steps: 4);
+
+      final page = NotebookPage(
+        id: 'p-reg',
+        notebookId: 'nb-reg',
+        pageIndex: 0,
+        strokes: [
+          ...leftParagraphStrokes,
+          yAxis,
+          xAxis,
+          diag,
+          arrowTip,
+          slopeTri,
+          labelGlyph1,
+          labelGlyph2,
+        ],
+      );
+
+      final ocr = VisionOcrResult(
+        text: 'Regresión lineal Simple\nSea x una variable\nindependiente.\nDecimos que y\ndepende linealmente de\n× si\ny = mxtb\ny = mxtb',
+        lines: const [
+          'Regresión lineal Simple',
+          'Sea x una variable',
+          'independiente.',
+          'Decimos que y',
+          'depende linealmente de',
+          '× si',
+          'y = mxtb',
+          'y = mxtb',
+        ],
+        confidence: 0.88,
+        blocks: [
+          const VisionOcrBlock(
+            text: 'Regresión lineal Simple',
+            x: 0.08,
+            y: 0.06,
+            width: 0.30,
+            height: 0.028,
+            confidence: 0.90,
+          ),
+          const VisionOcrBlock(
+            text: 'Sea x una variable',
+            x: 0.08,
+            y: 0.11,
+            width: 0.25,
+            height: 0.025,
+            confidence: 0.89,
+          ),
+          const VisionOcrBlock(
+            text: 'independiente.',
+            x: 0.08,
+            y: 0.15,
+            width: 0.20,
+            height: 0.025,
+            confidence: 0.87,
+          ),
+          const VisionOcrBlock(
+            text: 'Decimos que y',
+            x: 0.08,
+            y: 0.19,
+            width: 0.20,
+            height: 0.025,
+            confidence: 0.88,
+          ),
+          const VisionOcrBlock(
+            text: 'depende linealmente de',
+            x: 0.08,
+            y: 0.23,
+            width: 0.27,
+            height: 0.025,
+            confidence: 0.88,
+          ),
+          const VisionOcrBlock(
+            text: '× si',
+            x: 0.08,
+            y: 0.27,
+            width: 0.07,
+            height: 0.024,
+            confidence: 0.86,
+          ),
+          const VisionOcrBlock(
+            text: 'y = mxtb',
+            x: 0.08,
+            y: 0.33,
+            width: 0.14,
+            height: 0.025,
+            confidence: 0.85,
+          ),
+          // Label inside diagram on right side (x ~ 660 / 816 = 0.809, y ~ 132 / 1056 = 0.125)
+          const VisionOcrBlock(
+            text: 'y = mxtb',
+            x: 0.808,
+            y: 0.125,
+            width: 0.09,
+            height: 0.024,
+            confidence: 0.84,
+          ),
+        ],
+      );
+
+      final analysis = LocalManuscriptEngine.analyzePageLocally(
+        notebook: const StudioNotebook(
+          id: 'nb-reg',
+          title: 'Nueva Nota 2026-12-14',
+          subjectArea: '',
+          pages: [],
+        ),
+        page: page,
+        ocrResult: ocr,
+      );
+
+      // Only the geometric plot on the right is a diagram (NOT the left-hand paragraph)
+      expect(analysis.diagramClusters.length, 1);
+
+      // Heading promoted cleanly and NOT duplicated
+      expect(analysis.markdown, contains('## Regresión lineal Simple'));
+      expect(
+        RegExp('Regresión lineal Simple').allMatches(analysis.markdown).length,
+        1,
+      );
+
+      // Consecutive prose lines merged cleanly into one paragraph and '× si' normalized,
+      // and ordered BEFORE the right-column SVG diagram
+      const expectedPara =
+          'Sea x una variable independiente. Decimos que y depende linealmente de x si';
+      expect(analysis.markdown, contains(expectedPara));
+      expect(
+        analysis.markdown.indexOf(expectedPara),
+        lessThan(analysis.markdown.indexOf('<svg')),
+      );
+
+      // Equation and diagram label both normalize `mxtb` -> `mx + b`
+      expect(analysis.markdown, contains('\$\$\ny = mx + b\n\$\$'));
+      expect(analysis.markdown, isNot(contains('mxtb')));
+
+      // Clean polyline preserved for slope triangle inside SVG
+      expect(analysis.markdown, contains('<polyline points='));
+
+      // Direct normalization helper check for stacked fraction hint
+      expect(
+        LocalManuscriptEngine.normalizeOcrText(
+          'm = Δy/Δx',
+          forLatexBlock: true,
+        ),
+        r'm = \frac{\Delta y}{\Delta x}',
+      );
+    });
   });
 }
