@@ -218,7 +218,7 @@ void main() {
 
       // Starts at Hoy with plain Spanish CTA
       expect(find.text('1 concepto para hoy · ~3 min'), findsOneWidget);
-      await tester.tap(find.text('Empezar repaso'));
+      await tester.tap(find.text('Empezar sesión completa'));
       await tester.pumpAndSettle();
 
       // Step 1: Question

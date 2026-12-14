@@ -69,7 +69,15 @@ double computeEffectiveStrokeWidth({
 }) {
   switch (tool) {
     case InkToolKind.technicalPen:
+    case InkToolKind.dottedPen:
+    case InkToolKind.dashedPen:
       return baseWidth.clamp(0.7, 24.0);
+    case InkToolKind.outlinePen:
+      return (baseWidth * 1.45).clamp(1.8, 32.0);
+    case InkToolKind.pencil:
+      final tiltBoost = 1.0 + (tiltRadians.abs().clamp(0.0, 1.1) * 0.45);
+      final pFactor = pressure.clamp(0.35, 1.65);
+      return (baseWidth * 0.95 * pFactor * tiltBoost).clamp(0.6, 26.0);
     case InkToolKind.highlighter:
       return (baseWidth * 3.8).clamp(8.0, 48.0);
     case InkToolKind.autoShape:

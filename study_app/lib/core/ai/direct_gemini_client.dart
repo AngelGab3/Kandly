@@ -213,6 +213,7 @@ class DirectGeminiClient {
     required StudioNotebook notebook,
     required String corpus,
     List<Uint8List> pagePngs = const [],
+    List<String> existingTitles = const [],
     String? anchorPageId,
     int? anchorPageIndex,
     Map<String, double>? anchorBbox,
@@ -221,11 +222,15 @@ class DirectGeminiClient {
     String language = 'es',
   }) async {
     final langLabel = language == 'en' ? 'academic English' : 'academic Spanish';
+    final existingHint = existingTitles.isEmpty
+        ? ''
+        : '\n\nAlready-covered flashcard concepts (DO NOT duplicate or paraphrase these; generate ONLY genuinely new concepts not listed here):\n- ${existingTitles.take(40).join('\n- ')}';
     final parts = <Map<String, dynamic>>[
       {
         'text':
             'Distill up to $maxCards high-rigor active-recall flashcards in $langLabel for '
-            '"${notebook.title}" (${notebook.subjectArea}).\n\nStudy notes:\n$corpus',
+            '"${notebook.title}"${notebook.subjectArea.isNotEmpty ? ' (${notebook.subjectArea})' : ''}.'
+            '$existingHint\n\nStudy notes:\n$corpus',
       },
       for (final png in pagePngs.take(4))
         {

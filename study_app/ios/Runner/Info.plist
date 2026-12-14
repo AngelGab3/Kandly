@@ -31,6 +31,14 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Kandly usa la cámara para escanear el código QR de tu Mac y conectar tus apuntes automáticamente.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Kandly busca tu Mac en la red Wi-Fi local para sincronizar tus cuadernos sin configurar direcciones IP.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_kandly._tcp</string>
+	</array>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Kandly utiliza el micrófono para grabar tus respuestas de voz y evaluarlas en tus sesiones de estudio.</string>
 	<key>UIApplicationSceneManifest</key>

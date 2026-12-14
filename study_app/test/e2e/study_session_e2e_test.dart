@@ -210,7 +210,7 @@ void main() {
 
       await tester.tap(find.text('Hoy'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Empezar repaso'));
+      await tester.tap(find.text('Empezar sesión completa'));
       await tester.pumpAndSettle();
 
       // Step 1 -> Step 2

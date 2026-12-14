@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import socket
+import subprocess
+import sys
 import zipfile
 from dataclasses import asdict
 from pathlib import Path
@@ -31,6 +35,11 @@ from studio_worker.adapters.llm_router import ModelRouter
 from studio_worker.adapters.obsidian_pdf_materializer import materialize_notebook
 from studio_worker.adapters.state_store import StateStore
 from studio_worker.adapters.supabase_client import SupabaseSyncClient
+from studio_worker.adapters.terminal_qr import (
+    build_kandly_connect_uri,
+    get_lan_ipv4,
+    render_qr_terminal,
+)
 from studio_worker.adapters.vault_git import VaultTimeMachine
 from studio_worker.adapters.vault_sqlite import VaultRepository
 from studio_worker.config import load_app_config
@@ -355,11 +364,61 @@ def sync_supabase(
 
 @app.command("serve-local")
 def serve_local(
-    host: Annotated[str, typer.Option("--host")] = "127.0.0.1",
+    host: Annotated[str, typer.Option("--host")] = "0.0.0.0",
     port: Annotated[int, typer.Option("--port")] = 8765,
+    qr: Annotated[bool, typer.Option("--qr/--no-qr")] = True,
+    bonjour: Annotated[bool, typer.Option("--bonjour/--no-bonjour")] = True,
 ) -> None:
-    """Run local mirror FastAPI HTTP server for study_app."""
-    run_local_server(host=host, port=port)
+    """Run local mirror FastAPI HTTP server for study_app with QR & Bonjour."""
+    lan_ip = get_lan_ipv4(None if host in ("0.0.0.0", "127.0.0.1", "::") else host)
+    display_host = "127.0.0.1" if host in ("127.0.0.1", "localhost") else lan_ip
+    connect_uri = build_kandly_connect_uri(display_host, port)
+
+    dns_sd_proc: subprocess.Popen[bytes] | None = None
+    if bonjour and sys.platform == "darwin" and shutil.which("dns-sd"):
+        service_name = f"Kandly ({socket.gethostname().split('.')[0]})"
+        try:
+            dns_sd_proc = subprocess.Popen(
+                [
+                    "dns-sd",
+                    "-R",
+                    service_name,
+                    "_kandly._tcp",
+                    "local",
+                    str(port),
+                    f"url=http://{display_host}:{port}",
+                    "path=/",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            dns_sd_proc = None
+
+    if qr:
+        print("\n" + "=" * 54)
+        print("  Kandly Local Sync — Conecta tu iPad en el mismo Wi-Fi")
+        print(f"  URL local : http://{display_host}:{port}")
+        if dns_sd_proc is not None:
+            print("  Bonjour   : activo (_kandly._tcp)")
+        print("  Escanea este QR desde Kandly -> Ajustes:")
+        print("=" * 54)
+        try:
+            print(render_qr_terminal(connect_uri))
+        except Exception as exc:  # pragma: no cover - fallback only
+            print(f"  (No se pudo dibujar QR: {exc})")
+        print(f"  Enlace QR : {connect_uri}")
+        print("=" * 54 + "\n", flush=True)
+
+    try:
+        run_local_server(host=host, port=port)
+    finally:
+        if dns_sd_proc is not None and dns_sd_proc.poll() is None:
+            dns_sd_proc.terminate()
+            try:
+                dns_sd_proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                dns_sd_proc.kill()
 
 
 @app.command("export-openapi")

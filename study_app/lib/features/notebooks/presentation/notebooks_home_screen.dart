@@ -17,6 +17,7 @@ import '../../../core/widgets/kandly_adaptive_scaffold.dart';
 import '../../../core/widgets/kandly_glass_bar.dart';
 import '../../../core/widgets/kandly_grouped_list.dart';
 import '../../../core/widgets/subject_dot.dart';
+import '../../../core/widgets/user_tag_dialog.dart';
 import '../data/notebook_exporter.dart';
 import '../data/notebook_repository.dart';
 import '../domain/notebook_models.dart';
@@ -58,14 +59,6 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
 
   List<NotebookSearchHit> _searchHits = const [];
   bool _searching = false;
-
-  static const _subjects = <String>[
-    'all',
-    'physics',
-    'mathematics',
-    'computer_science',
-    'interdisciplinary',
-  ];
 
   @override
   void initState() {
@@ -156,10 +149,10 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
       final doc = await ref.read(notebookRepositoryProvider).createNotebook(
         title: label,
         subjectArea: f?.subjectArea ??
-            (_selectedSubject == 'all' ? 'interdisciplinary' : _selectedSubject),
+            (_selectedSubject == 'all' ? '' : _selectedSubject),
         folderId: f?.id,
         folderName: f?.name ?? '',
-        coverColor: f?.coverColor ?? '#2563EB',
+        coverColor: f?.coverColor ?? '#E07A5F',
         defaultTemplate: PaperTemplate.dotGrid,
       );
       if (mounted) {
@@ -205,15 +198,19 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
     final k = context.kandly;
     final nameCtrl = TextEditingController(text: editing?.name ?? '');
     var subject = editing?.subjectArea ??
-        (_selectedSubject == 'all' ? 'mathematics' : _selectedSubject);
-    var color = editing?.coverColor ?? '#3B82C4';
+        (_selectedSubject == 'all' ? '' : _selectedSubject);
+    var color = editing?.coverColor ?? '#6B9AC4';
     var includeFc = editing?.includeInFlashcards ?? true;
+    final userTags = ref.read(userTagsProvider);
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
           backgroundColor: k.surfaceRaised,
+          shape: ContinuousRectangleBorder(
+            borderRadius: BorderRadius.circular(28),
+          ),
           title: Text(editing == null ? 'Nueva carpeta' : 'Editar carpeta'),
           content: SingleChildScrollView(
             child: Column(
@@ -225,7 +222,7 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
                   autofocus: true,
                   decoration: const InputDecoration(
                     labelText: 'Nombre de la carpeta',
-                    hintText: 'Ej. Análisis Matemático II',
+                    hintText: 'Ej. Semestre 2026, Idiomas, Proyectos…',
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -256,17 +253,31 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
                   ],
                 ),
                 const SizedBox(height: 14),
-                Text('Materia', style: Theme.of(ctx).textTheme.labelMedium),
+                Text('Etiqueta (opcional)', style: Theme.of(ctx).textTheme.labelMedium),
                 const SizedBox(height: 6),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    for (final s in _subjects.where((e) => e != 'all'))
+                    ChoiceChip(
+                      label: const Text('Sin etiqueta'),
+                      selected: subject.trim().isEmpty,
+                      onSelected: (_) => setDlg(() => subject = ''),
+                    ),
+                    for (final tag in userTags)
                       ChoiceChip(
-                        label: Text(humanSubjectLabel(s)),
-                        selected: subject == s,
-                        onSelected: (_) => setDlg(() => subject = s),
+                        avatar: Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: parseUserTagColor(tag.colorHex),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        label: Text(tag.name),
+                        selected: subject == tag.id ||
+                            subject.toLowerCase() == tag.name.toLowerCase(),
+                        onSelected: (_) => setDlg(() => subject = tag.id),
                       ),
                   ],
                 ),
@@ -275,7 +286,7 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Incluir en Flashcards'),
                   subtitle: const Text(
-                    'Generar tarjetas FSRS desde los cuadernos de esta carpeta.',
+                    'Generar tarjetas desde los cuadernos de esta carpeta.',
                   ),
                   value: includeFc,
                   onChanged: (v) => setDlg(() => includeFc = v),
@@ -361,6 +372,180 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _renameNotebook(StudioNotebook nb) async {
+    final k = context.kandly;
+    final ctrl = TextEditingController(text: nb.title);
+    final nextTitle = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: k.surfaceRaised,
+        shape: ContinuousRectangleBorder(
+          borderRadius: BorderRadius.circular(28),
+        ),
+        title: const Text('Cambiar nombre del cuaderno'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Título del cuaderno',
+          ),
+          onSubmitted: (_) => Navigator.of(ctx).pop(ctrl.text.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (nextTitle == null || nextTitle.isEmpty || nextTitle == nb.title) return;
+    await ref
+        .read(notebookRepositoryProvider)
+        .updateNotebookMetadata(nb.copyWith(title: nextTitle));
+    await _load();
+  }
+
+  Future<void> _toggleNotebookFlashcards(StudioNotebook nb) async {
+    final nextVal = !nb.includeInFlashcards;
+    await ref
+        .read(notebookRepositoryProvider)
+        .updateNotebookMetadata(nb.copyWith(includeInFlashcards: nextVal));
+    await _load();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            nextVal
+                ? '"${nb.title}" incluido en generación de flashcards.'
+                : '"${nb.title}" excluido de generación de flashcards.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _showNotebookFlashcardsSheet(StudioNotebook nb) async {
+    final k = context.kandly;
+    final textTheme = Theme.of(context).textTheme;
+    final db = ref.read(appDatabaseProvider);
+    final allCards = await db.loadAllCards();
+    final associated = allCards.where((c) => c.notebookId == nb.id).toList();
+    if (!mounted) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: k.surfaceRaised,
+      isScrollControlled: true,
+      shape: const ContinuousRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.7,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(CupertinoIcons.bolt_fill, size: 18, color: k.accentInk),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Flashcards de "${nb.title}" (${associated.length})',
+                        style: textTheme.titleMedium,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (associated.isNotEmpty)
+                      TextButton(
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          context.go('/library?notebookId=${nb.id}');
+                        },
+                        child: const Text('Ver en Biblioteca'),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (associated.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 20),
+                    child: Column(
+                      children: [
+                        Text(
+                          'Este cuaderno aún no tiene flashcards asociadas.',
+                          style: textTheme.bodyMedium?.copyWith(
+                            color: k.inkSecondary,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 12),
+                        FilledButton.icon(
+                          onPressed: () {
+                            Navigator.of(ctx).pop();
+                            _generateFlashcardsNow(notebookIds: [nb.id]);
+                          },
+                          icon: const Icon(CupertinoIcons.sparkles, size: 15),
+                          label: const Text('Generar flashcards ahora'),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: associated.length,
+                      separatorBuilder: (_, _) =>
+                          Divider(height: 1, color: k.borderSubtle),
+                      itemBuilder: (_, idx) {
+                        final card = associated[idx];
+                        return ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 4,
+                          ),
+                          title: Text(
+                            card.title,
+                            style: textTheme.titleSmall,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            '${humanArchetypeLabel(card.archetype)} · ${card.reps} repaso(s) · ${formatDueShort(card.due)}',
+                            style: textTheme.bodySmall,
+                          ),
+                          trailing: FilledButton.tonal(
+                            onPressed: () {
+                              Navigator.of(ctx).pop();
+                              context.go('/session', extra: card.id);
+                            },
+                            child: const Text('Repasar'),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _moveNotebookToFolder(StudioNotebook nb) async {
@@ -510,7 +695,7 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
     try {
       final f = _activeFolder;
       final subj = f?.subjectArea ??
-          (_selectedSubject == 'all' ? 'mathematics' : _selectedSubject);
+          (_selectedSubject == 'all' ? '' : _selectedSubject);
       final doc = await ref.read(notebookRepositoryProvider).importPdf(
         bytes: picked.bytes,
         filename: picked.name,
@@ -549,18 +734,51 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
     final textTheme = Theme.of(context).textTheme;
     final activeFolder = _activeFolder;
 
+    final userTags = ref.watch(userTagsProvider);
+    final filterOptions = <({String key, String label, Color? color})>[
+      (key: 'all', label: 'Todas', color: null),
+      for (final tag in userTags)
+        (
+          key: tag.id,
+          label: tag.name,
+          color: parseUserTagColor(tag.colorHex),
+        ),
+    ];
+    for (final nb in _notebooks) {
+      final raw = nb.subjectArea.trim();
+      final resolved = resolveUserTagDisplay(raw, userTags, theme: k);
+      if (resolved.label.isNotEmpty &&
+          !filterOptions.any(
+            (o) =>
+                o.key == raw ||
+                o.label.toLowerCase() == resolved.label.toLowerCase(),
+          )) {
+        filterOptions.add((
+          key: raw,
+          label: resolved.label,
+          color: resolved.color,
+        ));
+      }
+    }
+
+    bool matchesSelectedTag(String rawArea) {
+      if (_selectedSubject == 'all') return true;
+      if (rawArea == _selectedSubject) return true;
+      final selTag =
+          userTags.where((t) => t.id == _selectedSubject).firstOrNull;
+      return selTag != null &&
+          rawArea.trim().toLowerCase() == selTag.name.toLowerCase();
+    }
+
     final visibleFolders = activeFolder == null
-        ? _folders.where((f) {
-            if (_selectedSubject == 'all') return true;
-            return f.subjectArea == _selectedSubject;
-          }).toList()
+        ? _folders.where((f) => matchesSelectedTag(f.subjectArea)).toList()
         : const <NotebookFolder>[];
 
     final visibleNotebooks = _notebooks.where((n) {
       if (activeFolder != null) {
         return n.folderId == activeFolder.id;
       }
-      if (_selectedSubject != 'all' && n.subjectArea != _selectedSubject) {
+      if (!matchesSelectedTag(n.subjectArea)) {
         return false;
       }
       // Show root notebooks (unassigned or whose folder was deleted) in root grid
@@ -572,21 +790,12 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
       return true;
     }).toList();
 
-    final googleSession = ref.watch(googleAuthProvider);
-    final syncState = ref.watch(smartSyncProvider);
-    final transportLabel = googleSession.isSignedIn
-        ? switch (syncState.phase) {
-            SmartSyncPhase.syncing => 'Google Drive · Sincronizando…',
-            SmartSyncPhase.scheduled => 'Google Drive · Pendiente',
-            SmartSyncPhase.error => 'Google Drive · Sin conexión',
-            _ => 'Google Drive',
-          }
-        : switch (_transport) {
-            StudioTransport.localMacLan => 'Mac LAN',
-            StudioTransport.supabaseCloud => 'Nube 24/7',
-            StudioTransport.directGemini => 'IA Directa',
-            StudioTransport.offline => 'Local 100% offline',
-          };
+    final transportLabel = switch (_transport) {
+      StudioTransport.localMacLan => 'Mac conectado (LAN)',
+      StudioTransport.supabaseCloud => 'Nube 24/7',
+      StudioTransport.directGemini => 'IA Directa',
+      StudioTransport.offline => 'Local 100% offline',
+    };
 
     final selectedTotal =
         _selectedFolderIds.length + _selectedNotebookIds.length;
@@ -917,7 +1126,7 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
                                     color: k.inkMuted,
                                   ),
                                   hintText:
-                                      'Buscar teoremas, ecuaciones o apuntes manuscritos…',
+                                      'Buscar en tus apuntes manuscritos…',
                                   suffixIcon: _searchCtrl.text.isNotEmpty
                                       ? IconButton(
                                           onPressed: () {
@@ -984,38 +1193,60 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
                                   scrollDirection: Axis.horizontal,
                                   child: Row(
                                     children: [
-                                      for (final subj in _subjects)
+                                      for (final opt in filterOptions)
                                         Padding(
                                           padding: const EdgeInsets.only(
                                             right: 8,
                                           ),
                                           child: ChoiceChip(
-                                            selected: _selectedSubject == subj,
+                                            selected:
+                                                _selectedSubject == opt.key,
                                             label: Row(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
-                                                if (subj != 'all') ...[
-                                                  SubjectDot(
-                                                    subjectArea: subj,
-                                                    showLabel: false,
+                                                if (opt.color != null) ...[
+                                                  Container(
+                                                    width: 8,
+                                                    height: 8,
+                                                    decoration: BoxDecoration(
+                                                      color: opt.color,
+                                                      shape: BoxShape.circle,
+                                                    ),
                                                   ),
                                                   const SizedBox(width: 6),
                                                 ],
-                                                Text(
-                                                  subj == 'all'
-                                                      ? 'Todas'
-                                                      : humanSubjectLabel(subj),
-                                                ),
+                                                Text(opt.label),
                                               ],
                                             ),
                                             onSelected: (_) {
                                               HapticFeedback.selectionClick();
                                               setState(
-                                                () => _selectedSubject = subj,
+                                                () =>
+                                                    _selectedSubject = opt.key,
                                               );
                                             },
                                           ),
                                         ),
+                                      ActionChip(
+                                        avatar: const Icon(
+                                          CupertinoIcons.add,
+                                          size: 14,
+                                        ),
+                                        label: const Text('Etiqueta'),
+                                        onPressed: () async {
+                                          final created =
+                                              await showCreateUserTagDialog(
+                                            context,
+                                            ref,
+                                          );
+                                          if (created != null && mounted) {
+                                            setState(
+                                              () => _selectedSubject =
+                                                  created.id,
+                                            );
+                                          }
+                                        },
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -1211,6 +1442,11 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
                                                 _generateFlashcardsNow(
                                                   notebookIds: [nb.id],
                                                 ),
+                                            onRename: () => _renameNotebook(nb),
+                                            onViewFlashcards: () =>
+                                                _showNotebookFlashcardsSheet(nb),
+                                            onToggleIncludeFlashcards: () =>
+                                                _toggleNotebookFlashcards(nb),
                                             onMoveFolder: () =>
                                                 _moveNotebookToFolder(nb),
                                             onExport: () =>
@@ -1582,6 +1818,9 @@ class _CollaNotebookCoverCard extends StatelessWidget {
     required this.editMode,
     required this.selected,
     required this.onTap,
+    required this.onRename,
+    required this.onViewFlashcards,
+    required this.onToggleIncludeFlashcards,
     required this.onGenerateFlashcards,
     required this.onMoveFolder,
     required this.onExport,
@@ -1594,6 +1833,9 @@ class _CollaNotebookCoverCard extends StatelessWidget {
   final bool editMode;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback onRename;
+  final VoidCallback onViewFlashcards;
+  final VoidCallback onToggleIncludeFlashcards;
   final VoidCallback onGenerateFlashcards;
   final VoidCallback onMoveFolder;
   final VoidCallback onExport;
@@ -1647,7 +1889,9 @@ class _CollaNotebookCoverCard extends StatelessWidget {
                                     subjectArea: notebook.subjectArea,
                                     showLabel: false,
                                   ),
-                                  const SizedBox(width: 5),
+                                  if (humanSubjectLabel(notebook.subjectArea)
+                                      .isNotEmpty)
+                                    const SizedBox(width: 5),
                                   Expanded(
                                     child: Text(
                                       '$dateLabel · ${notebook.pageCount} pág.',
@@ -1658,6 +1902,15 @@ class _CollaNotebookCoverCard extends StatelessWidget {
                                       ),
                                     ),
                                   ),
+                                  if (!notebook.includeInFlashcards)
+                                    Tooltip(
+                                      message: 'Excluido de flashcards',
+                                      child: Icon(
+                                        CupertinoIcons.bolt_slash_fill,
+                                        size: 12,
+                                        color: k.inkMuted,
+                                      ),
+                                    ),
                                 ],
                               ),
                               const SizedBox(height: 3),
@@ -1681,6 +1934,12 @@ class _CollaNotebookCoverCard extends StatelessWidget {
                             ),
                             onSelected: (action) {
                               switch (action) {
+                                case 'rename':
+                                  onRename();
+                                case 'view_fc':
+                                  onViewFlashcards();
+                                case 'toggle_fc':
+                                  onToggleIncludeFlashcards();
                                 case 'flashcards':
                                   onGenerateFlashcards();
                                 case 'move':
@@ -1691,20 +1950,36 @@ class _CollaNotebookCoverCard extends StatelessWidget {
                                   onDelete();
                               }
                             },
-                            itemBuilder: (_) => const [
+                            itemBuilder: (_) => [
+                              const PopupMenuItem(
+                                value: 'rename',
+                                child: Text('Cambiar nombre'),
+                              ),
+                              const PopupMenuItem(
+                                value: 'view_fc',
+                                child: Text('Ver flashcards asociadas'),
+                              ),
                               PopupMenuItem(
+                                value: 'toggle_fc',
+                                child: Text(
+                                  notebook.includeInFlashcards
+                                      ? 'Excluir de flashcards'
+                                      : 'Incluir en flashcards',
+                                ),
+                              ),
+                              const PopupMenuItem(
                                 value: 'flashcards',
                                 child: Text('Generar flashcards ahora'),
                               ),
-                              PopupMenuItem(
+                              const PopupMenuItem(
                                 value: 'move',
                                 child: Text('Mover a carpeta…'),
                               ),
-                              PopupMenuItem(
+                              const PopupMenuItem(
                                 value: 'export',
                                 child: Text('Exportar (.knote.json)'),
                               ),
-                              PopupMenuItem(
+                              const PopupMenuItem(
                                 value: 'delete',
                                 child: Text('Eliminar cuaderno'),
                               ),

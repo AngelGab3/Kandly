@@ -81,6 +81,72 @@ class NotebookSyncState {
 }
 
 /// Offline-first repository for Kandly Studio Notebooks with Hybrid LAN Fast-Path -> Supabase fallback.
+String _normalizeCardFingerprint(String raw) {
+  var s = raw.toLowerCase();
+  const accents = <String, String>{
+    'á': 'a',
+    'à': 'a',
+    'ä': 'a',
+    'é': 'e',
+    'è': 'e',
+    'ë': 'e',
+    'í': 'i',
+    'ì': 'i',
+    'ï': 'i',
+    'ó': 'o',
+    'ò': 'o',
+    'ö': 'o',
+    'ú': 'u',
+    'ù': 'u',
+    'ü': 'u',
+    'ñ': 'n',
+  };
+  accents.forEach((k, v) => s = s.replaceAll(k, v));
+  s = s.replaceAll(RegExp(r'\\[a-zA-Z]+'), ' ');
+  s = s.replaceAll(RegExp(r'[^a-z0-9\s]'), ' ');
+  return s.replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+Set<String> _fingerprintTokens(String normalized) {
+  return normalized
+      .split(' ')
+      .where((w) => w.length >= 2)
+      .toSet();
+}
+
+double _jaccardSimilarity(Set<String> a, Set<String> b) {
+  if (a.isEmpty || b.isEmpty) return 0.0;
+  final inter = a.intersection(b).length;
+  final union = a.union(b).length;
+  return union == 0 ? 0.0 : inter / union;
+}
+
+/// Returns true if [candidate] duplicates an existing flashcard by normalized title,
+/// prompt, or high token Jaccard similarity (>= 0.72).
+bool isDuplicateStudyCard(StudyCard candidate, List<StudyCard> existing) {
+  final candTitle = _normalizeCardFingerprint(candidate.title);
+  final candPrompt = _normalizeCardFingerprint(candidate.promptLatex);
+  final candTitleToks = _fingerprintTokens(candTitle);
+  final candPromptToks = _fingerprintTokens(candPrompt);
+
+  for (final ex in existing) {
+    final exTitle = _normalizeCardFingerprint(ex.title);
+    final exPrompt = _normalizeCardFingerprint(ex.promptLatex);
+    if (candTitle.isNotEmpty && candTitle == exTitle) return true;
+    if (candPrompt.isNotEmpty && candPrompt == exPrompt) return true;
+    if (candTitleToks.length >= 2 &&
+        _jaccardSimilarity(candTitleToks, _fingerprintTokens(exTitle)) >= 0.72) {
+      return true;
+    }
+    if (candPromptToks.length >= 4 &&
+        _jaccardSimilarity(candPromptToks, _fingerprintTokens(exPrompt)) >=
+            0.78) {
+      return true;
+    }
+  }
+  return false;
+}
+
 class NotebookRepository {
   NotebookRepository({
     required AppDatabase db,
@@ -2338,7 +2404,9 @@ class NotebookRepository {
     }
 
     final createdIds = <String>[];
+    var skippedDuplicates = 0;
     final nowIso = DateTime.now().toUtc().toIso8601String();
+    final allExistingCards = await _db.loadAllCards();
 
     for (final summary in targets) {
       final loaded = await _db.loadLocalNotebookDocument(summary.id) ?? summary;
@@ -2348,6 +2416,14 @@ class NotebookRepository {
               pages: loaded.pages.where((p) => p.id == pageId).toList(),
             )
           : loaded;
+      final existingForNb = allExistingCards
+          .where((c) => c.notebookId == full.id)
+          .toList();
+      final existingTitles = existingForNb
+          .map((c) => c.title.trim())
+          .where((t) => t.isNotEmpty)
+          .toList();
+
       final corpus = NotebookExporter.toMarkdown(full);
       List<StudyCard> cards = const [];
       if (cfg.hasGeminiByok) {
@@ -2357,13 +2433,14 @@ class NotebookRepository {
             model: cfg.geminiModel,
             notebook: full,
             corpus: corpus,
+            existingTitles: existingTitles,
             maxCards: maxCardsPerNotebook,
             language: full.language,
           );
         } catch (_) {}
       }
       if (cards.isEmpty) {
-        // Offline fallback card so user immediately gets a reviewable card
+        // Offline fallback card so user immediately gets a reviewable card (unless already created)
         cards = [
           StudyCard(
             id: generateStudioUuid(),
@@ -2399,17 +2476,28 @@ class NotebookRepository {
         ];
       }
       for (final c in cards) {
+        if (isDuplicateStudyCard(c, existingForNb)) {
+          skippedDuplicates++;
+          continue;
+        }
         await _db.upsertSingleCard(c);
+        existingForNb.add(c);
+        allExistingCards.add(c);
         createdIds.add(c.id);
       }
     }
+
+    final msg = createdIds.isEmpty && skippedDuplicates > 0
+        ? 'Todas las flashcards ya estaban creadas ($skippedDuplicates duplicada(s) omitidas).'
+        : skippedDuplicates > 0
+            ? 'Generadas ${createdIds.length} flashcard(s) ($skippedDuplicates duplicada(s) omitidas).'
+            : 'Generadas ${createdIds.length} flashcard(s) desde ${targets.length} cuaderno(s).';
 
     return GenerateFlashcardsResult(
       processedNotebooks: targets.length,
       createdCards: createdIds.length,
       cardIds: createdIds,
-      message:
-          'Generadas ${createdIds.length} flashcard(s) desde ${targets.length} cuaderno(s).',
+      message: msg,
     );
   }
 

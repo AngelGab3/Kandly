@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../../core/platform/writing_sound_engine.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/utils/latex_macros.dart';
 import '../domain/geometry_engine.dart';
@@ -310,7 +311,6 @@ class PageCanvasViewState extends State<PageCanvasView> {
   int _committedCacheKey = 0;
   ui.Image? _pdfBgImage;
   Uint8List? _lastPdfBytes;
-  int _lastWritingClickMs = 0;
 
   // Active 120 Hz stroke & interactive Auto-Shape control-point state
   int? _draggingControlPointIndex;
@@ -439,6 +439,9 @@ class PageCanvasViewState extends State<PageCanvasView> {
   void dispose() {
     _holdToSnapTimer?.cancel();
     _laserFadeTimer?.cancel();
+    if (widget.writingSoundEnabled) {
+      WritingSoundEngine.stop();
+    }
     _overlayCtrl.dispose();
     _committedPicture?.dispose();
     _selectedStrokesPicture?.dispose();
@@ -731,16 +734,18 @@ class PageCanvasViewState extends State<PageCanvasView> {
       return;
     }
 
-    // Ink tools (fountainPen, technicalPen, brush, highlighter) — zero setState 120 Hz path
+    // Ink tools — zero setState 120 Hz path
     final snappedPos = widget.ruler.snapPointIfNearEdge(pos);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     _lastPointMs = nowMs;
     _lastStylusPos = snappedPos;
-    if (widget.writingSoundEnabled) {
-      _lastWritingClickMs = nowMs;
-      SystemSound.play(SystemSoundType.click);
-    }
     final pressure = _extractPressure(e);
+    if (widget.writingSoundEnabled) {
+      WritingSoundEngine.updateStroke(
+        velocityPxPerMs: 0.4,
+        pressure: pressure,
+      );
+    }
     final tilt = e.tilt;
     final toolKind = _inkToolKindForMode(widget.toolMode);
     final opacity = toolKind == InkToolKind.highlighter
@@ -847,16 +852,19 @@ class PageCanvasViewState extends State<PageCanvasView> {
     _lastPointMs = nowMs;
     _lastStylusPos = snappedPos;
 
-    if (widget.writingSoundEnabled &&
-        nowMs - _lastWritingClickMs > 95 &&
-        dist > 6.0) {
-      _lastWritingClickMs = nowMs;
-      HapticFeedback.selectionClick();
+    final rawP = _extractPressure(e);
+    if (widget.writingSoundEnabled) {
+      WritingSoundEngine.updateStroke(
+        velocityPxPerMs: velocity,
+        pressure: rawP,
+      );
     }
 
     // Velocity-modulated pressure smoothing for fountain pen feel
-    final rawP = _extractPressure(e);
-    final effP = meta.tool == InkToolKind.technicalPen
+    final effP = (meta.tool == InkToolKind.technicalPen ||
+            meta.tool == InkToolKind.dottedPen ||
+            meta.tool == InkToolKind.dashedPen ||
+            meta.tool == InkToolKind.outlinePen)
         ? 1.0
         : (rawP * (1.08 - velocity * 0.08).clamp(0.75, 1.12)).clamp(0.35, 1.85);
 
@@ -975,6 +983,9 @@ class PageCanvasViewState extends State<PageCanvasView> {
     }
     _overlayCtrl.notify();
 
+    if (widget.writingSoundEnabled) {
+      WritingSoundEngine.stop();
+    }
     if (snapped == null && active != null && active.points.isNotEmpty) {
       widget.onStrokeCommitted(active);
     }
@@ -995,6 +1006,9 @@ class PageCanvasViewState extends State<PageCanvasView> {
     _draggingSelection = false;
     _overlayCtrl.setSelectionDragAccum(Offset.zero);
     _holdToSnapTimer?.cancel();
+    if (widget.writingSoundEnabled) {
+      WritingSoundEngine.stop();
+    }
     _overlayCtrl.lassoPoly.clear();
     _overlayCtrl.lassoRectStart = null;
     _overlayCtrl.lassoRectEnd = null;
@@ -1118,6 +1132,10 @@ class PageCanvasViewState extends State<PageCanvasView> {
     return switch (m) {
       CanvasToolMode.technicalPen => InkToolKind.technicalPen,
       CanvasToolMode.brush => InkToolKind.brush,
+      CanvasToolMode.pencil => InkToolKind.pencil,
+      CanvasToolMode.dottedPen => InkToolKind.dottedPen,
+      CanvasToolMode.dashedPen => InkToolKind.dashedPen,
+      CanvasToolMode.outlinePen => InkToolKind.outlinePen,
       CanvasToolMode.highlighter => InkToolKind.highlighter,
       _ => InkToolKind.fountainPen,
     };
@@ -1235,6 +1253,10 @@ class PageCanvasViewState extends State<PageCanvasView> {
         widget.toolMode == CanvasToolMode.fountainPen ||
         widget.toolMode == CanvasToolMode.technicalPen ||
         widget.toolMode == CanvasToolMode.brush ||
+        widget.toolMode == CanvasToolMode.pencil ||
+        widget.toolMode == CanvasToolMode.dottedPen ||
+        widget.toolMode == CanvasToolMode.dashedPen ||
+        widget.toolMode == CanvasToolMode.outlinePen ||
         widget.toolMode == CanvasToolMode.highlighter ||
         widget.toolMode == CanvasToolMode.eraserVector ||
         widget.toolMode == CanvasToolMode.eraserPartial ||
@@ -1509,6 +1531,116 @@ void _paintInkStroke(
       tiltRadians: pts.first.tilt,
     );
     canvas.drawLine(pts.first.offset, pts.last.offset, paint);
+    return;
+  }
+
+  // Dotted, Dashed, and Outline Pens use path metrics / layered strokes
+  if (stroke.tool == InkToolKind.dottedPen ||
+      stroke.tool == InkToolKind.dashedPen ||
+      stroke.tool == InkToolKind.outlinePen) {
+    final path = Path()..moveTo(pts.first.x, pts.first.y);
+    for (var i = 0; i < pts.length - 1; i++) {
+      final p0 = i == 0 ? pts[0] : pts[i - 1];
+      final p1 = pts[i];
+      final p2 = pts[i + 1];
+      final p3 = i + 2 < pts.length ? pts[i + 2] : pts[pts.length - 1];
+
+      final c1x = p1.x + (p2.x - p0.x) / 6.0;
+      final c1y = p1.y + (p2.y - p0.y) / 6.0;
+      final c2x = p2.x - (p3.x - p1.x) / 6.0;
+      final c2y = p2.y - (p3.y - p1.y) / 6.0;
+      path.cubicTo(c1x, c1y, c2x, c2y, p2.x, p2.y);
+    }
+
+    if (stroke.tool == InkToolKind.outlinePen) {
+      final outerW = (stroke.baseWidth * 2.2).clamp(3.0, 34.0);
+      final innerW = (outerW * 0.54).clamp(1.2, 20.0);
+      canvas.drawPath(path, paint..strokeWidth = outerW);
+      final innerPaint = Paint()
+        ..color = theme.surfaceRaised
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = innerW;
+      canvas.drawPath(path, innerPaint);
+      return;
+    }
+
+    if (stroke.tool == InkToolKind.dottedPen) {
+      final radius = (stroke.baseWidth * 0.58).clamp(0.8, 12.0);
+      final spacing = math.max(stroke.baseWidth * 2.5, 6.5);
+      final dotPaint = Paint()
+        ..color = paint.color
+        ..style = PaintingStyle.fill;
+      for (final metric in path.computeMetrics()) {
+        for (double d = 0.0; d <= metric.length; d += spacing) {
+          final tangent = metric.getTangentForOffset(d);
+          if (tangent != null) {
+            canvas.drawCircle(tangent.position, radius, dotPaint);
+          }
+        }
+      }
+      return;
+    }
+
+    // Dashed pen
+    final dashLen = math.max(stroke.baseWidth * 3.2, 8.5);
+    final gapLen = math.max(stroke.baseWidth * 2.4, 6.5);
+    paint.strokeWidth = stroke.baseWidth.clamp(0.8, 24.0);
+    for (final metric in path.computeMetrics()) {
+      var d = 0.0;
+      while (d < metric.length) {
+        final end = math.min(d + dashLen, metric.length);
+        canvas.drawPath(metric.extractPath(d, end), paint);
+        d += dashLen + gapLen;
+      }
+    }
+    return;
+  }
+
+  // Pencil graphite texture: soft translucent core + subtle organic grain specks
+  if (stroke.tool == InkToolKind.pencil) {
+    final pencilAlpha = (stroke.opacity * 0.78).clamp(0.18, 0.85);
+    final corePaint = Paint()
+      ..color = baseColor.withValues(alpha: pencilAlpha)
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+    final grainPaint = Paint()
+      ..color = baseColor.withValues(alpha: (pencilAlpha * 0.42).clamp(0.08, 0.42))
+      ..style = PaintingStyle.fill;
+
+    for (var i = 0; i < pts.length - 1; i++) {
+      final p0 = i == 0 ? pts[0] : pts[i - 1];
+      final p1 = pts[i];
+      final p2 = pts[i + 1];
+      final p3 = i + 2 < pts.length ? pts[i + 2] : pts[pts.length - 1];
+
+      final c1x = p1.x + (p2.x - p0.x) / 6.0;
+      final c1y = p1.y + (p2.y - p0.y) / 6.0;
+      final c2x = p2.x - (p3.x - p1.x) / 6.0;
+      final c2y = p2.y - (p3.y - p1.y) / 6.0;
+
+      final w = computeEffectiveStrokeWidth(
+        tool: stroke.tool,
+        baseWidth: stroke.baseWidth,
+        pressure: (p1.pressure + p2.pressure) * 0.5,
+        tiltRadians: (p1.tilt + p2.tilt) * 0.5,
+      );
+      final segPath = Path()
+        ..moveTo(p1.x, p1.y)
+        ..cubicTo(c1x, c1y, c2x, c2y, p2.x, p2.y);
+      canvas.drawPath(segPath, corePaint..strokeWidth = w);
+
+      // Deterministic micro-stipple along segment for paper tooth
+      final jitterX = (((i * 73 + pts.length * 19) % 11) - 5) * 0.22 * w;
+      final jitterY = (((i * 41 + pts.length * 31) % 11) - 5) * 0.22 * w;
+      canvas.drawCircle(
+        Offset((p1.x + p2.x) * 0.5 + jitterX, (p1.y + p2.y) * 0.5 + jitterY),
+        (w * 0.28).clamp(0.45, 2.2),
+        grainPaint,
+      );
+    }
     return;
   }
 

@@ -616,7 +616,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Mecánica Analítica'), findsOneWidget);
-      expect(find.text('Pág. 1 de 1 · Tamaño Carta'), findsOneWidget);
+      expect(find.text('Pág. 1 de 1'), findsOneWidget);
+      expect(find.byTooltip('Debe quedar al menos 1 hoja'), findsOneWidget);
       expect(find.byTooltip('Pluma estilográfica (presión)'), findsOneWidget);
       expect(find.byTooltip('Lazo'), findsOneWidget);
       expect(find.byTooltip('Historial de versiones (Time Machine)'), findsOneWidget);

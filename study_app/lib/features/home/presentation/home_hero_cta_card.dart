@@ -10,7 +10,8 @@ import '../../../core/widgets/subject_dot.dart';
 import '../../session/domain/study_models.dart';
 import '../../session/presentation/math_markdown_text.dart';
 
-/// Single protagonist card on Hoy: due count + time estimate, next concept, and primary CTA.
+/// Cozy protagonist card on Hoy: due count + time estimate, "Empezar sesión completa" CTA,
+/// or a warm mascot empty state when everything is reviewed.
 class HomeHeroCtaCard extends StatelessWidget {
   const HomeHeroCtaCard({
     super.key,
@@ -31,57 +32,86 @@ class HomeHeroCtaCard extends StatelessWidget {
     if (nextCard == null || dueCount == 0) {
       return KandlySurfaceCard(
         elevated: true,
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        padding: const EdgeInsets.all(24),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Row(
-              children: [
-                Icon(
-                  CupertinoIcons.checkmark_circle_fill,
-                  size: 18,
-                  color: k.success,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  'Sin pendientes para hoy',
-                  style: textTheme.bodyMedium?.copyWith(
-                    color: k.success,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
+            Container(
+              width: 68,
+              height: 68,
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: k.accentSoft,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: k.accent.withValues(alpha: 0.2)),
+              ),
+              child: Image.asset(
+                'assets/branding/kandly_logo.png',
+                fit: BoxFit.contain,
+              ),
             ),
-            const SizedBox(height: 12),
-            Text('Estás al día', style: textTheme.headlineLarge),
-            const SizedBox(height: 8),
-            Text(
-              backlogCount > 0
-                  ? 'Tienes $backlogCount conceptos en reserva para los próximos días. Puedes explorar tu biblioteca cuando quieras.'
-                  : 'Todos tus conceptos están repasados. Puedes explorar definiciones y gráficos en tu biblioteca.',
-              style: textTheme.bodyMedium,
-            ),
-            const SizedBox(height: 20),
-            Wrap(
-              spacing: 12,
-              runSpacing: 10,
-              children: [
-                FilledButton.icon(
-                  onPressed: () {
-                    HapticFeedback.lightImpact();
-                    context.go('/library');
-                  },
-                  icon: const Icon(
-                    CupertinoIcons.square_stack_3d_up,
-                    size: 18,
+            const SizedBox(width: 18),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        CupertinoIcons.checkmark_circle_fill,
+                        size: 16,
+                        color: k.success,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Sin pendientes para hoy',
+                        style: textTheme.labelLarge?.copyWith(
+                          color: k.success,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
                   ),
-                  label: const Text('Explorar biblioteca'),
-                ),
-                OutlinedButton(
-                  onPressed: () => context.go('/session'),
-                  child: const Text('Abrir sesión'),
-                ),
-              ],
+                  const SizedBox(height: 6),
+                  Text('¡Todo al día!', style: textTheme.headlineMedium),
+                  const SizedBox(height: 4),
+                  Text(
+                    backlogCount > 0
+                        ? 'Tienes $backlogCount tarjeta(s) programadas para los próximos días. Tómate un respiro o abre un cuaderno.'
+                        : 'Tómate un respiro, abre un cuaderno o explora tu biblioteca cuando quieras.',
+                    style: textTheme.bodySmall?.copyWith(
+                      color: k.inkSecondary,
+                      height: 1.45,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: () {
+                          HapticFeedback.lightImpact();
+                          context.go('/notebooks');
+                        },
+                        icon: const Icon(
+                          CupertinoIcons.book_fill,
+                          size: 16,
+                        ),
+                        label: const Text('Ir a Cuadernos'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => context.go('/library'),
+                        icon: const Icon(
+                          CupertinoIcons.square_stack_3d_up,
+                          size: 15,
+                        ),
+                        label: const Text('Biblioteca'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -93,56 +123,72 @@ class HomeHeroCtaCard extends StatelessWidget {
 
     return KandlySurfaceCard(
       elevated: true,
-      padding: const EdgeInsets.all(28),
+      padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 12,
-            runSpacing: 6,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                estimate,
-                style: textTheme.bodyMedium?.copyWith(
-                  color: k.accentInk,
-                  fontWeight: FontWeight.w600,
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 6,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: k.accentSoft,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    estimate,
+                    style: textTheme.labelMedium?.copyWith(
+                      color: k.accentInk,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
-              ),
-              SubjectDot(subjectArea: card.subjectArea),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Text(card.title, style: textTheme.headlineLarge),
-          const SizedBox(height: 10),
-          MathMarkdownText(
-            card.promptLatex,
-            textStyle: textTheme.bodyMedium?.copyWith(
-              color: k.inkSecondary,
-              height: 1.52,
+                SubjectDot(subjectArea: card.subjectArea),
+              ],
             ),
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 14),
+          Text(
+            dueCount == 1
+                ? '1 tarjeta lista para repasar'
+                : '$dueCount tarjetas listas en tu sesión de hoy',
+            style: textTheme.headlineMedium,
+          ),
+          const SizedBox(height: 6),
+          MathMarkdownText(
+            'Siguiente: **${card.title}**',
+            textStyle: textTheme.bodyMedium?.copyWith(
+              color: k.inkSecondary,
+              height: 1.45,
+            ),
+          ),
+          const SizedBox(height: 18),
           Wrap(
-            spacing: 16,
+            spacing: 12,
             runSpacing: 10,
-            alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               FilledButton.icon(
                 onPressed: () {
                   HapticFeedback.lightImpact();
-                  context.go('/session', extra: card.id);
+                  context.go('/session');
                 },
                 icon: const Icon(CupertinoIcons.play_fill, size: 16),
-                label: const Text('Empezar repaso'),
+                label: const Text('Empezar sesión completa'),
               ),
-              if (dueCount > 1)
-                Text(
-                  'Siguiente de $dueCount conceptos listos',
-                  style: textTheme.bodySmall,
-                ),
+              OutlinedButton(
+                onPressed: () => context.go('/library'),
+                child: const Text('Explorar biblioteca'),
+              ),
             ],
           ),
         ],

@@ -15,6 +15,7 @@ import '../../../core/platform/file_picker_helper.dart';
 import '../../../core/sync/smart_sync_engine.dart';
 import '../../../core/theme/appearance_prefs.dart';
 import '../../../core/theme/kandly_theme.dart';
+import '../../../core/widgets/kandly_anchored_popover.dart';
 import '../../../core/widgets/kandly_glass_bar.dart';
 import '../../../core/widgets/subject_dot.dart';
 import '../../pomodoro/pomodoro_controller.dart';
@@ -28,6 +29,7 @@ import '../domain/notebook_models.dart';
 import 'cognitive_lasso_menu.dart';
 import 'page_canvas_view.dart';
 import 'page_thumbnails_sheet.dart';
+import 'split_latex_editor_dialog.dart';
 import 'structured_document_view.dart';
 import 'time_machine_sheet.dart';
 import 'tool_popovers.dart';
@@ -98,6 +100,7 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
   final GlobalKey _pomodoroBtnKey = GlobalKey();
   final GlobalKey _docBtnKey = GlobalKey();
   final GlobalKey _flashcardsBtnKey = GlobalKey();
+  final GlobalKey _pageMenuBtnKey = GlobalKey();
   final GlobalKey _canvasStackKey = GlobalKey();
 
   Timer? _visionOcrDebounce;
@@ -1011,20 +1014,45 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
       return;
     }
 
+    if (type == CanvasObjectType.latex) {
+      final submitted = await showSplitLatexEditorDialog(
+        context,
+        contextHint: nb.title,
+      );
+      if (submitted == null || submitted.isEmpty || !mounted) return;
+      final obj = CanvasObject(
+        id: generateStudioUuid(),
+        pageId: page.id,
+        objectType: CanvasObjectType.latex,
+        x: pos.dx.clamp(16.0, page.width - 300),
+        y: pos.dy.clamp(16.0, page.height - 90),
+        width: 300,
+        height: 64,
+        data: {'latex': submitted},
+      );
+      await _commitPageCommand(
+        page,
+        PageCommands.upsertObject(
+          notebookId: nb.id,
+          pageId: page.id,
+          nextObject: obj,
+        ),
+      );
+      setState(() => _toolMode = _lastPenTool);
+      return;
+    }
+
     final ctrl = TextEditingController();
-    final isLatex = type == CanvasObjectType.latex;
     final submitted = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(isLatex ? 'Insertar ecuación LaTeX' : 'Caja de texto'),
+        title: const Text('Caja de texto'),
         content: TextField(
           controller: ctrl,
           autofocus: true,
-          maxLines: isLatex ? 2 : 4,
-          decoration: InputDecoration(
-            hintText: isLatex
-                ? r'\int_{\partial \Omega} \omega = \int_\Omega d\omega'
-                : 'Definición: … / Teorema: …',
+          maxLines: 4,
+          decoration: const InputDecoration(
+            hintText: 'Escribe tu nota o comentario…',
           ),
         ),
         actions: [
@@ -1048,9 +1076,9 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
       objectType: type,
       x: pos.dx.clamp(16.0, page.width - 280),
       y: pos.dy.clamp(16.0, page.height - 90),
-      width: isLatex ? 300 : 280,
-      height: isLatex ? 64 : 84,
-      data: isLatex ? {'latex': submitted} : {'text': submitted},
+      width: 280,
+      height: 84,
+      data: {'text': submitted},
     );
     await _commitPageCommand(
       page,
@@ -1152,29 +1180,39 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
     final isLatex = obj.objectType == CanvasObjectType.latex;
     final initial =
         (isLatex ? obj.data['latex'] : obj.data['text'])?.toString() ?? '';
-    final ctrl = TextEditingController(text: initial);
-    final updated = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(isLatex ? 'Editar ecuación LaTeX' : 'Editar texto'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          maxLines: isLatex ? 3 : 5,
+    String? updated;
+    if (isLatex) {
+      updated = await showSplitLatexEditorDialog(
+        context,
+        initialLatex: initial,
+        contextHint: nb.title,
+        isEditing: true,
+      );
+    } else {
+      final ctrl = TextEditingController(text: initial);
+      updated = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Editar texto'),
+          content: TextField(
+            controller: ctrl,
+            autofocus: true,
+            maxLines: 5,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+              child: const Text('Guardar'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-            child: const Text('Guardar'),
-          ),
-        ],
-      ),
-    );
-    ctrl.dispose();
+      );
+      ctrl.dispose();
+    }
     if (updated == null || updated.isEmpty || updated == initial || !mounted) {
       return;
     }
@@ -2276,13 +2314,149 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
     );
   }
 
+  static bool _isPenTool(CanvasToolMode mode) =>
+      mode == CanvasToolMode.fountainPen ||
+      mode == CanvasToolMode.technicalPen ||
+      mode == CanvasToolMode.brush ||
+      mode == CanvasToolMode.pencil ||
+      mode == CanvasToolMode.dottedPen ||
+      mode == CanvasToolMode.dashedPen ||
+      mode == CanvasToolMode.outlinePen;
+
+  Future<void> _confirmAndDeleteCurrentPage(StudioNotebook nb) async {
+    if (nb.pages.length <= 1) return;
+    final page = nb.pages[_activePageIndex.clamp(0, nb.pages.length - 1)];
+    if (page.strokes.isNotEmpty || page.objects.isNotEmpty) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: context.kandly.surfaceRaised,
+          title: Text('Eliminar página ${page.pageIndex + 1}'),
+          content: const Text(
+            'Esta página tiene trazos u objetos guardados. ¿Deseas eliminarla?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: context.kandly.danger,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Eliminar'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    await _deletePage(page.pageIndex);
+  }
+
+  void _openPageOptionsPopover(StudioNotebook nb) {
+    final active = _activePage;
+    if (active == null) return;
+    final canDelete = nb.pages.length > 1;
+    showKandlyAnchoredPopover<void>(
+      context: context,
+      anchorKey: _pageMenuBtnKey,
+      direction: PopoverDirection.below,
+      maxWidth: 276,
+      maxHeight: 380,
+      builder: (ctx) {
+        final k = ctx.kandly;
+        final tt = Theme.of(ctx).textTheme;
+        return Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Página ${active.pageIndex + 1} de ${nb.pages.length}',
+                style: tt.titleSmall?.copyWith(color: k.inkPrimary),
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                leading: Icon(CupertinoIcons.add_circled, size: 18, color: k.accentInk),
+                title: const Text('Añadir hoja después'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _insertBlankPage(_activePageIndex);
+                },
+              ),
+              ListTile(
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                leading: Icon(CupertinoIcons.doc_on_doc, size: 18, color: k.inkSecondary),
+                title: const Text('Duplicar esta hoja'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _duplicatePage(_activePageIndex);
+                },
+              ),
+              ListTile(
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                leading: Icon(
+                  CupertinoIcons.trash,
+                  size: 18,
+                  color: canDelete ? k.danger : k.inkMuted,
+                ),
+                title: Text(
+                  'Eliminar esta hoja',
+                  style: TextStyle(
+                    color: canDelete ? k.danger : k.inkMuted,
+                  ),
+                ),
+                subtitle: canDelete
+                    ? null
+                    : const Text(
+                        'Debe quedar al menos 1 hoja',
+                        style: TextStyle(fontSize: 11),
+                      ),
+                enabled: canDelete,
+                onTap: canDelete
+                    ? () {
+                        Navigator.of(ctx).pop();
+                        _confirmAndDeleteCurrentPage(nb);
+                      }
+                    : null,
+              ),
+              Divider(height: 12, color: k.borderSubtle),
+              Text('Plantilla', style: tt.labelSmall),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final tpl in PaperTemplate.values)
+                    ChoiceChip(
+                      label: Text(tpl.label, style: const TextStyle(fontSize: 11.5)),
+                      selected: active.template == tpl,
+                      onSelected: (_) {
+                        Navigator.of(ctx).pop();
+                        _updatePageMeta(_activePageIndex, template: tpl);
+                      },
+                    ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   void _selectTool(CanvasToolMode mode) {
     HapticFeedback.selectionClick();
     setState(() {
       _toolMode = mode;
-      if (mode == CanvasToolMode.fountainPen ||
-          mode == CanvasToolMode.technicalPen ||
-          mode == CanvasToolMode.brush) {
+      if (_isPenTool(mode)) {
         _lastPenTool = mode;
       } else if (mode == CanvasToolMode.eraserVector ||
           mode == CanvasToolMode.eraserPartial) {
@@ -2313,11 +2487,7 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
     final editorialDocMode = ref.watch(editorialDocModeProvider);
     final pomoState = ref.watch(pomodoroProvider);
     final isPanMode = _toolMode == CanvasToolMode.pan;
-    final isPenActive =
-        !_showStructuredDoc &&
-        (_toolMode == CanvasToolMode.fountainPen ||
-            _toolMode == CanvasToolMode.technicalPen ||
-            _toolMode == CanvasToolMode.brush);
+    final isPenActive = !_showStructuredDoc && _isPenTool(_toolMode);
     final isHighlighterActive =
         !_showStructuredDoc && _toolMode == CanvasToolMode.highlighter;
     final isEraserActive =
@@ -2620,6 +2790,19 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                               visualDensity: VisualDensity.compact,
                             ),
                             IconButton(
+                              tooltip: nb.pages.length > 1
+                                  ? 'Eliminar hoja actual'
+                                  : 'Debe quedar al menos 1 hoja',
+                              onPressed: nb.pages.length > 1
+                                  ? () => _confirmAndDeleteCurrentPage(nb)
+                                  : null,
+                              icon: const Icon(
+                                CupertinoIcons.minus_circle,
+                                size: 20,
+                              ),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            IconButton(
                               tooltip: 'Exportar cuaderno',
                               onPressed: _showExportSheet,
                               icon: const Icon(CupertinoIcons.share, size: 19),
@@ -2652,13 +2835,36 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                   ),
                                 ),
                               ),
-                              Text(
-                                'Pág. ${_activePageIndex + 1} de ${nb.pages.length} · Tamaño Carta',
-                                style: textTheme.labelSmall?.copyWith(
-                                  color: k.inkSecondary,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
+                              InkWell(
+                                key: _pageMenuBtnKey,
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: () => _openPageOptionsPopover(nb),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        'Pág. ${_activePageIndex + 1} de ${nb.pages.length}',
+                                        style: textTheme.labelSmall?.copyWith(
+                                          color: k.inkSecondary,
+                                          fontWeight: FontWeight.w600,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 3),
+                                      Icon(
+                                        CupertinoIcons.chevron_down,
+                                        size: 11,
+                                        color: k.inkMuted,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                               if (_isRecordingAudio ||

@@ -1,10 +1,12 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/appearance_prefs.dart';
 import '../../../core/theme/kandly_theme.dart';
-import '../../../core/utils/discipline_labels.dart';
+import '../../../core/widgets/user_tag_dialog.dart';
 import '../domain/notebook_models.dart';
 
 class NewNotebookDraft {
@@ -34,22 +36,22 @@ class NewNotebookDraft {
 }
 
 const List<String> kEditorialCoverPalette = [
+  '#E07A5F',
+  '#F2A679',
+  '#81B29A',
+  '#6B9AC4',
+  '#9D8DF1',
+  '#E5989B',
+  '#E9C46A',
+  '#4EA8DE',
+  '#3D5A80',
+  '#B56576',
+  '#6D6875',
+  '#52796F',
+  '#D4A373',
   '#2563EB',
   '#E65C00',
-  '#1B365D',
-  '#1F6B48',
-  '#5E4FA2',
-  '#8C3B24',
-  '#0F766E',
-  '#B45309',
-  '#BE123C',
   '#334155',
-  '#4F46E5',
-  '#2A6F56',
-  '#D97706',
-  '#0284C7',
-  '#6D28D9',
-  '#1A1816',
 ];
 
 Color parseHexColor(String hex, {Color fallback = const Color(0xFFE65C00)}) {
@@ -71,7 +73,7 @@ Future<NewNotebookDraft?> showNewNotebookModal(
   BuildContext context, {
   required List<NotebookFolder> folders,
   String? initialFolderId,
-  String initialSubject = 'mathematics',
+  String initialSubject = '',
 }) {
   return showDialog<NewNotebookDraft>(
     context: context,
@@ -83,7 +85,7 @@ Future<NewNotebookDraft?> showNewNotebookModal(
   );
 }
 
-class _NewNotebookModalDialog extends StatefulWidget {
+class _NewNotebookModalDialog extends ConsumerStatefulWidget {
   const _NewNotebookModalDialog({
     required this.folders,
     required this.initialFolderId,
@@ -95,16 +97,17 @@ class _NewNotebookModalDialog extends StatefulWidget {
   final String initialSubject;
 
   @override
-  State<_NewNotebookModalDialog> createState() =>
+  ConsumerState<_NewNotebookModalDialog> createState() =>
       _NewNotebookModalDialogState();
 }
 
-class _NewNotebookModalDialogState extends State<_NewNotebookModalDialog> {
+class _NewNotebookModalDialogState
+    extends ConsumerState<_NewNotebookModalDialog> {
   late final TextEditingController _titleCtrl;
   int _activeTab = 0; // 0 = Papel, 1 = Plantillas, 2 = Portada
   late String _subject;
   String _language = 'es';
-  String _coverColor = '#2563EB';
+  String _coverColor = '#E07A5F';
   NotebookCoverStyle _coverStyle = NotebookCoverStyle.classic;
   PaperTemplate _template = PaperTemplate.dotGrid;
   PageOrientation _orientation = PageOrientation.portrait;
@@ -118,8 +121,9 @@ class _NewNotebookModalDialogState extends State<_NewNotebookModalDialog> {
     final stamp =
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
     _titleCtrl = TextEditingController(text: 'Nueva Nota $stamp');
-    _subject = widget.initialSubject == 'all'
-        ? 'mathematics'
+    _subject = (widget.initialSubject == 'all' ||
+            widget.initialSubject == 'interdisciplinary')
+        ? ''
         : widget.initialSubject;
     _folderId = widget.initialFolderId;
     if (_folderId != null) {
@@ -442,10 +446,11 @@ class _NewNotebookModalDialogState extends State<_NewNotebookModalDialog> {
   }
 
   Widget _buildPresetsAndOrgTab(KandlyTheme k, TextTheme textTheme) {
+    final userTags = ref.watch(userTagsProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Plantillas académicas rápidas', style: textTheme.labelMedium),
+        Text('Plantillas rápidas', style: textTheme.labelMedium),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -461,18 +466,16 @@ class _NewNotebookModalDialogState extends State<_NewNotebookModalDialog> {
             ),
             ActionChip(
               avatar: const Icon(CupertinoIcons.graph_square, size: 15),
-              label: const Text('Laboratorio / Ejes'),
+              label: const Text('Gráficas / Ejes'),
               onPressed: () => setState(() {
                 _template = PaperTemplate.axes;
-                _subject = 'physics';
               }),
             ),
             ActionChip(
               avatar: const Icon(CupertinoIcons.grid, size: 15),
-              label: const Text('Demostraciones'),
+              label: const Text('Cuadrícula fina'),
               onPressed: () => setState(() {
                 _template = PaperTemplate.gridFine;
-                _subject = 'mathematics';
               }),
             ),
           ],
@@ -495,29 +498,50 @@ class _NewNotebookModalDialogState extends State<_NewNotebookModalDialog> {
                 selected: _folderId == f.id,
                 onSelected: (_) => setState(() {
                   _folderId = f.id;
-                  _subject = f.subjectArea;
+                  if (f.subjectArea.isNotEmpty) {
+                    _subject = f.subjectArea;
+                  }
                 }),
               ),
           ],
         ),
         const SizedBox(height: 14),
-        Text('Materia', style: textTheme.labelMedium),
+        Text('Etiqueta (opcional)', style: textTheme.labelMedium),
         const SizedBox(height: 6),
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final s in const [
-              'mathematics',
-              'physics',
-              'computer_science',
-              'interdisciplinary',
-            ])
+            ChoiceChip(
+              label: const Text('Sin etiqueta'),
+              selected: _subject.trim().isEmpty,
+              onSelected: (_) => setState(() => _subject = ''),
+            ),
+            for (final tag in userTags)
               ChoiceChip(
-                label: Text(humanSubjectLabel(s)),
-                selected: _subject == s,
-                onSelected: (_) => setState(() => _subject = s),
+                avatar: Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: parseUserTagColor(tag.colorHex),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                label: Text(tag.name),
+                selected: _subject == tag.id ||
+                    _subject.toLowerCase() == tag.name.toLowerCase(),
+                onSelected: (_) => setState(() => _subject = tag.id),
               ),
+            ActionChip(
+              avatar: const Icon(CupertinoIcons.add, size: 14),
+              label: const Text('Nueva etiqueta'),
+              onPressed: () async {
+                final created = await showCreateUserTagDialog(context, ref);
+                if (created != null && mounted) {
+                  setState(() => _subject = created.id);
+                }
+              },
+            ),
           ],
         ),
         const SizedBox(height: 14),

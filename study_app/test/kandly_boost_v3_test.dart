@@ -953,7 +953,7 @@ void main() {
       expect(res.confidence, closeTo(0.94, 0.01));
     });
 
-    testWidgets('SettingsScreen displays Google Sign-In & Drive card, Apple Vision OCR toggle, 8 themes, and collapsed Advanced Connection section', (tester) async {
+    testWidgets('SettingsScreen displays Local Mac QR/Bonjour card, editable reminder time picker, Apple Vision OCR toggle, and collapsed manual/AI section', (tester) async {
       tester.view.physicalSize = const Size(1280, 960);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -978,11 +978,46 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Conecta tu cuenta de Google'), findsOneWidget);
-      expect(find.text('Iniciar sesión con Google'), findsOneWidget);
-      final verticalList = find.byWidgetPredicate(
-        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-      ).last;
+      // Simplified local-first Mac connection card replaces Google OAuth / Supabase forms
+      expect(find.text('Conectar con tu Mac (Local)'), findsOneWidget);
+      expect(find.text('Escanear QR de mi Mac'), findsOneWidget);
+      expect(find.text('Buscar Mac en Wi-Fi'), findsOneWidget);
+      expect(find.text('Conecta tu cuenta de Google'), findsNothing);
+      expect(find.textContaining('OAuth Client ID'), findsNothing);
+      expect(find.text('Supabase'), findsNothing);
+
+      final verticalList = find.descendant(
+        of: find.byType(ListView).first,
+        matching: find.byType(Scrollable),
+      ).first;
+
+      // Collapsed manual URL & optional AI sections
+      expect(find.text('Dirección local de Mac'), findsNothing);
+      expect(find.text('Clave API de Gemini (BYOK · Keychain seguro)'), findsNothing);
+
+      await tester.scrollUntilVisible(
+        find.text('Ingresar dirección manual'),
+        200,
+        scrollable: verticalList,
+      );
+      await tester.ensureVisible(find.text('Ingresar dirección manual'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ingresar dirección manual'));
+      await tester.pumpAndSettle();
+      expect(find.text('Dirección local de Mac'), findsOneWidget);
+      expect(find.text('Guardar y probar'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('IA bajo demanda (Opcional)'),
+        200,
+        scrollable: verticalList,
+      );
+      await tester.ensureVisible(find.text('IA bajo demanda (Opcional)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('IA bajo demanda (Opcional)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Guardar clave'), findsOneWidget);
+
       await tester.scrollUntilVisible(
         find.text('OCR manuscrito local (Apple Vision)'),
         250,
@@ -990,21 +1025,13 @@ void main() {
       );
       expect(find.text('OCR manuscrito local (Apple Vision)'), findsOneWidget);
 
-      // Scroll down to verify collapsed "Conexión avanzada (Mac LAN / Supabase)"
       await tester.scrollUntilVisible(
-        find.text('Conexión avanzada (Mac LAN / Supabase)'),
-        300,
+        find.text('Recordatorio diario'),
+        250,
         scrollable: verticalList,
       );
-      expect(find.text('Conexión avanzada (Mac LAN / Supabase)'), findsOneWidget);
-      // Advanced backend details should be collapsed by default
-      expect(find.text('URL del Worker en tu Mac'), findsNothing);
-
-      // Expanding reveals Mac LAN / Supabase controls
-      await tester.tap(find.text('Conexión avanzada (Mac LAN / Supabase)'));
-      await tester.pumpAndSettle();
-      expect(find.text('Mac LAN'), findsOneWidget);
-      expect(find.text('Supabase'), findsOneWidget);
+      expect(find.text('Recordatorio diario'), findsOneWidget);
+      expect(find.text('09:00'), findsOneWidget);
     });
   });
 }

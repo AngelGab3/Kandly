@@ -1,30 +1,18 @@
 String humanSubjectLabel(String rawArea) {
-  final s = rawArea.trim().toLowerCase();
-  if (s.contains('phys') ||
-      s.contains('fís') ||
-      s.contains('fis') ||
-      s.contains('mech') ||
-      s.contains('quant')) {
-    return 'Física';
+  final trimmed = rawArea.trim();
+  final s = trimmed.toLowerCase();
+  if (s.isEmpty ||
+      s == 'general' ||
+      s == 'interdisciplinary' ||
+      s == 'none' ||
+      s == 'untagged') {
+    return '';
   }
-  if (s.contains('math') ||
-      s.contains('mat') ||
-      s.contains('alg') ||
-      s.contains('geom') ||
-      s.contains('calc')) {
-    return 'Matemáticas';
-  }
-  if (s.contains('comp') ||
-      s.contains('cs') ||
-      s.contains('algo') ||
-      s.contains('prog') ||
-      s.contains('ml')) {
-    return 'Computación';
-  }
-  if (s.isEmpty || s == 'general' || s == 'interdisciplinary') {
-    return 'Interdisciplinario';
-  }
-  return rawArea[0].toUpperCase() + rawArea.substring(1).replaceAll('_', ' ');
+  if (s == 'physics') return 'Física';
+  if (s == 'mathematics') return 'Matemáticas';
+  if (s == 'computer_science') return 'Computación';
+  final clean = trimmed.replaceAll('_', ' ');
+  return clean[0].toUpperCase() + clean.substring(1);
 }
 
 String humanArchetypeLabel(String rawArchetype) {

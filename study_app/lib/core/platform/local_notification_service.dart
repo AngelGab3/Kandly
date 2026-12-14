@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -15,10 +16,13 @@ class ReminderPreference {
   final int minute;
 }
 
-/// Daily reminder scheduler for macOS, iOS, and iPadOS via flutter_local_notifications.
-/// On Web/PWA, background scheduled notifications without a Push server are not supported;
-/// the morning reminder is delivered via Resend email digest and macOS launchd.
+/// Daily reminder scheduler for macOS, iOS, and iPadOS.
+/// Uses native `UNCalendarNotificationTrigger` at the user's chosen `hour:minute`
+/// with graceful `flutter_local_notifications` fallback.
 class LocalNotificationService {
+  static const MethodChannel _nativeChannel = MethodChannel(
+    'com.kandly.studio/native',
+  );
   static const _kEnabledKey = 'kandly_daily_notif_enabled';
   static const _kHourKey = 'kandly_daily_notif_hour';
   static const _kMinuteKey = 'kandly_daily_notif_minute';
@@ -49,8 +53,8 @@ class LocalNotificationService {
     final prefs = await SharedPreferences.getInstance();
     return ReminderPreference(
       enabled: prefs.getBool(_kEnabledKey) ?? false,
-      hour: prefs.getInt(_kHourKey) ?? 6,
-      minute: prefs.getInt(_kMinuteKey) ?? 0,
+      hour: (prefs.getInt(_kHourKey) ?? 9).clamp(0, 23),
+      minute: (prefs.getInt(_kMinuteKey) ?? 0).clamp(0, 59),
     );
   }
 
@@ -59,32 +63,53 @@ class LocalNotificationService {
     required int hour,
     required int minute,
   }) async {
+    final safeH = hour.clamp(0, 23);
+    final safeM = minute.clamp(0, 59);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kEnabledKey, enabled);
-    await prefs.setInt(_kHourKey, hour);
-    await prefs.setInt(_kMinuteKey, minute);
+    await prefs.setInt(_kHourKey, safeH);
+    await prefs.setInt(_kMinuteKey, safeM);
 
     if (supportsNativeScheduling) {
-      await _ensureInitialized();
-      if (enabled) {
-        const details = NotificationDetails(
-          iOS: DarwinNotificationDetails(),
-          macOS: DarwinNotificationDetails(),
+      var scheduledNatively = false;
+      try {
+        final ok = await _nativeChannel.invokeMethod<bool>(
+          'scheduleDailyReminder',
+          {
+            'enabled': enabled,
+            'hour': safeH,
+            'minute': safeM,
+            'title': 'Kandly · Momento de repasar',
+            'body': 'Tus tarjetas de hoy están listas para repasar.',
+          },
         );
-        await _plugin.periodicallyShow(
-          id: _dailyNotificationId,
-          title: 'Kandly · Consolidación Neurocognitiva',
-          body: 'Tu sesión diaria FSRS de Física, Matemáticas y Computación está lista.',
-          repeatInterval: RepeatInterval.daily,
-          notificationDetails: details,
-          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        );
-      } else {
-        await _plugin.cancel(id: _dailyNotificationId);
+        scheduledNatively = ok == true;
+      } catch (_) {}
+
+      if (!scheduledNatively) {
+        try {
+          await _ensureInitialized();
+          if (enabled) {
+            const details = NotificationDetails(
+              iOS: DarwinNotificationDetails(),
+              macOS: DarwinNotificationDetails(),
+            );
+            await _plugin.periodicallyShow(
+              id: _dailyNotificationId,
+              title: 'Kandly · Momento de repasar',
+              body: 'Tus tarjetas de hoy están listas para repasar.',
+              repeatInterval: RepeatInterval.daily,
+              notificationDetails: details,
+              androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+            );
+          } else {
+            await _plugin.cancel(id: _dailyNotificationId);
+          }
+        } catch (_) {}
       }
     }
 
-    return ReminderPreference(enabled: enabled, hour: hour, minute: minute);
+    return ReminderPreference(enabled: enabled, hour: safeH, minute: safeM);
   }
 
   Future<void> showImmediateNotification({

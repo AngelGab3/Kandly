@@ -49,6 +49,10 @@ enum InkToolKind {
   fountainPen('fountain_pen', 'Estilográfica'),
   technicalPen('technical_pen', 'Técnico'),
   brush('brush', 'Pincel'),
+  pencil('pencil', 'Lápiz grafito'),
+  dottedPen('dotted_pen', 'Punteado'),
+  dashedPen('dashed_pen', 'Guionado'),
+  outlinePen('outline_pen', 'Contorno'),
   highlighter('highlighter', 'Resaltador'),
   autoShape('auto_shape', 'Auto-forma');
 
@@ -69,6 +73,10 @@ enum CanvasToolMode {
   fountainPen,
   technicalPen,
   brush,
+  pencil,
+  dottedPen,
+  dashedPen,
+  outlinePen,
   highlighter,
   eraserVector,
   eraserPartial,

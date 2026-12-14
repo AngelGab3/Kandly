@@ -12,9 +12,15 @@ import '../../../core/widgets/kandly_adaptive_scaffold.dart';
 import '../../../core/widgets/kandly_surface_card.dart';
 import '../../tutorial/tutorial_screen.dart';
 import '../../tutorial/welcome_notebook_seeder.dart';
+import 'home_due_carousel.dart';
 import 'home_hero_cta_card.dart';
 import 'home_metrics_bar.dart';
-import 'home_subjects_list.dart';
+
+String _cozyGreetingForHour(int hour) {
+  if (hour < 12) return '¡Buenos días!';
+  if (hour < 19) return '¡Buenas tardes!';
+  return '¡Buenas noches!';
+}
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -71,14 +77,14 @@ class HomeScreen extends ConsumerWidget {
           ),
           data: (metrics) {
             final dueResult = dueAsync.asData?.value;
-            final nextCard = (dueResult != null && dueResult.cards.isNotEmpty)
-                ? dueResult.cards.first
-                : null;
+            final dueCards = dueResult?.cards ?? const [];
+            final nextCard = dueCards.isNotEmpty ? dueCards.first : null;
             final isOffline = dueResult?.isOffline ?? false;
             final pendingSync = dueResult?.pendingSyncCount ?? 0;
             final precisionPct = metrics.calibrationAccuracyC3 != null
                 ? (metrics.calibrationAccuracyC3! * 100).round()
                 : null;
+            final now = DateTime.now();
 
             return LayoutBuilder(
               builder: (context, constraints) {
@@ -112,21 +118,39 @@ class HomeScreen extends ConsumerWidget {
                         children: [
                           animateBlock(
                             Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
+                              crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
+                                Container(
+                                  width: 48,
+                                  height: 48,
+                                  padding: const EdgeInsets.all(5),
+                                  decoration: BoxDecoration(
+                                    color: k.surfaceRaised,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(
+                                      color: k.accent.withValues(alpha: 0.25),
+                                    ),
+                                    boxShadow: k.elevationCard,
+                                  ),
+                                  child: Image.asset(
+                                    'assets/branding/kandly_logo.png',
+                                    fit: BoxFit.contain,
+                                  ),
+                                ),
+                                const SizedBox(width: 14),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        formatLongSpanishDate(DateTime.now()),
+                                        '${_cozyGreetingForHour(now.hour)} · ${formatLongSpanishDate(now)}',
                                         style: textTheme.bodySmall?.copyWith(
                                           color: k.inkMuted,
                                           fontWeight: FontWeight.w500,
                                         ),
                                       ),
-                                      const SizedBox(height: 4),
+                                      const SizedBox(height: 2),
                                       Text(
                                         'Hoy',
                                         style: textTheme.displayLarge,
@@ -142,7 +166,7 @@ class HomeScreen extends ConsumerWidget {
                                     backgroundColor: k.surfaceRaised,
                                     side: BorderSide(color: k.borderSubtle),
                                     shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12),
+                                      borderRadius: BorderRadius.circular(14),
                                     ),
                                   ),
                                   icon: Icon(
@@ -167,7 +191,7 @@ class HomeScreen extends ConsumerWidget {
                             ),
                             1,
                           ),
-                          const SizedBox(height: 24),
+                          const SizedBox(height: 20),
                           animateBlock(
                             HomeHeroCtaCard(
                               nextCard: nextCard,
@@ -176,8 +200,15 @@ class HomeScreen extends ConsumerWidget {
                             ),
                             2,
                           ),
+                          if (dueCards.isNotEmpty) ...[
+                            const SizedBox(height: 22),
+                            animateBlock(
+                              HomeDueCarousel(cards: dueCards),
+                              3,
+                            ),
+                          ],
                           if (!onboardingDone) ...[
-                            const SizedBox(height: 18),
+                            const SizedBox(height: 20),
                             animateBlock(
                               KandlySurfaceCard(
                                 padding: const EdgeInsets.all(16),
@@ -194,7 +225,7 @@ class HomeScreen extends ConsumerWidget {
                                         const SizedBox(width: 8),
                                         Expanded(
                                           child: Text(
-                                            '¿Nuevo en Kandly Studio v2?',
+                                            '¿Nuevo en Kandly?',
                                             style: textTheme.titleMedium,
                                           ),
                                         ),
@@ -216,7 +247,7 @@ class HomeScreen extends ConsumerWidget {
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
-                                      'Explora el recorrido rápido de 60 s o abre el Cuaderno de Bienvenida interactivo para probar Apple Pencil, Lazo Libre y Documento Editorial.',
+                                      'Explora el recorrido rápido o abre el Cuaderno de Bienvenida interactivo para probar Apple Pencil, Lazo y Documento Editorial.',
                                       style: textTheme.bodySmall,
                                     ),
                                     const SizedBox(height: 12),
@@ -270,10 +301,49 @@ class HomeScreen extends ConsumerWidget {
                               4,
                             ),
                           ],
-                          const SizedBox(height: 24),
+                          const SizedBox(height: 20),
                           animateBlock(
-                            HomeSubjectsList(
-                              breakdown: metrics.subjectBreakdown,
+                            KandlySurfaceCard(
+                              padding: const EdgeInsets.all(16),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 40,
+                                    height: 40,
+                                    decoration: BoxDecoration(
+                                      color: k.accentSoft,
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    child: Icon(
+                                      CupertinoIcons.doc_richtext,
+                                      size: 20,
+                                      color: k.accentInk,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 14),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Tus apuntes y cuadernos',
+                                          style: textTheme.titleSmall,
+                                        ),
+                                        Text(
+                                          'Crea notas con Apple Pencil, organiza carpetas y convierte a LaTeX.',
+                                          style: textTheme.bodySmall,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  TextButton(
+                                    onPressed: () => context.go('/notebooks'),
+                                    child: const Text('Abrir'),
+                                  ),
+                                ],
+                              ),
                             ),
                             5,
                           ),

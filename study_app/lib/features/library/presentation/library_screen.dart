@@ -10,10 +10,13 @@ import '../../../core/utils/discipline_labels.dart';
 import '../../../core/widgets/kandly_adaptive_scaffold.dart';
 import '../../../core/widgets/kandly_grouped_list.dart';
 import '../../../core/widgets/subject_dot.dart';
+import '../../../core/widgets/user_tag_dialog.dart';
 import 'library_card_sheet.dart';
 
 class LibraryScreen extends ConsumerStatefulWidget {
-  const LibraryScreen({super.key});
+  const LibraryScreen({super.key, this.initialNotebookId});
+
+  final String? initialNotebookId;
 
   @override
   ConsumerState<LibraryScreen> createState() => _LibraryScreenState();
@@ -22,9 +25,16 @@ class LibraryScreen extends ConsumerStatefulWidget {
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   String _query = '';
   String _subjectFilter = 'all';
+  String? _notebookFilterId;
   bool _editMode = false;
   bool _busy = false;
   final Set<String> _selectedCardIds = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _notebookFilterId = widget.initialNotebookId;
+  }
 
   Future<void> _deleteSelectedCards() async {
     if (_selectedCardIds.isEmpty) return;
@@ -103,10 +113,38 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   @override
   Widget build(BuildContext context) {
     final cardsAsync = ref.watch(libraryCardsProvider);
+    final userTags = ref.watch(userTagsProvider);
     final k = context.kandly;
     final textTheme = Theme.of(context).textTheme;
     final compact = MediaQuery.sizeOf(context).width < 680;
     final hPad = compact ? 16.0 : 40.0;
+
+    final allLoadedCards = cardsAsync.asData?.value.cards ?? const [];
+    final filterOptions = <({String key, String label, Color? color})>[
+      (key: 'all', label: 'Todas', color: null),
+      for (final tag in userTags)
+        (
+          key: tag.id,
+          label: tag.name,
+          color: parseUserTagColor(tag.colorHex),
+        ),
+    ];
+    for (final c in allLoadedCards) {
+      final raw = c.subjectArea.trim();
+      final resolved = resolveUserTagDisplay(raw, userTags, theme: k);
+      if (resolved.label.isNotEmpty &&
+          !filterOptions.any(
+            (o) =>
+                o.key == raw ||
+                o.label.toLowerCase() == resolved.label.toLowerCase(),
+          )) {
+        filterOptions.add((
+          key: raw,
+          label: resolved.label,
+          color: resolved.color,
+        ));
+      }
+    }
 
     return KandlyAdaptiveScaffold(
       activeTab: KandlyNavTab.library,
@@ -189,24 +227,39 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     scrollDirection: Axis.horizontal,
                     padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 4),
                     children: [
-                      for (final (key, label) in const [
-                        ('all', 'Todas'),
-                        ('physics', 'Física'),
-                        ('mathematics', 'Matemáticas'),
-                        ('computer_science', 'Computación'),
-                      ])
+                      if (_notebookFilterId != null &&
+                          _notebookFilterId!.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: InputChip(
+                            label: const Text('Cuaderno filtrado'),
+                            onDeleted: () =>
+                                setState(() => _notebookFilterId = null),
+                          ),
+                        ),
+                      for (final opt in filterOptions)
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: _SubjectFilterPill(
-                            subjectKey: key,
-                            label: label,
-                            selected: _subjectFilter == key,
+                            subjectKey: opt.key,
+                            label: opt.label,
+                            customColor: opt.color,
+                            selected: _subjectFilter == opt.key,
                             onTap: () {
                               HapticFeedback.selectionClick();
-                              setState(() => _subjectFilter = key);
+                              setState(() => _subjectFilter = opt.key);
                             },
                           ),
                         ),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ActionChip(
+                          avatar: const Icon(CupertinoIcons.add, size: 14),
+                          label: const Text('Etiqueta'),
+                          onPressed: () =>
+                              showCreateUserTagDialog(context, ref),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -223,9 +276,20 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     ),
                     data: (res) {
                       final filtered = res.cards.where((c) {
+                        if (_notebookFilterId != null &&
+                            _notebookFilterId!.isNotEmpty &&
+                            c.notebookId != _notebookFilterId) {
+                          return false;
+                        }
                         if (_subjectFilter != 'all' &&
                             c.subjectArea != _subjectFilter) {
-                          return false;
+                          final selTag = userTags
+                              .where((t) => t.id == _subjectFilter)
+                              .firstOrNull;
+                          final matchesByName = selTag != null &&
+                              c.subjectArea.toLowerCase() ==
+                                  selTag.name.toLowerCase();
+                          if (!matchesByName) return false;
                         }
                         if (_query.isEmpty) return true;
                         return c.title.toLowerCase().contains(_query) ||
@@ -324,8 +388,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                               padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 28),
                               child: KandlyGroupedList(
                                 children: [
-                                  for (final card in filtered)
-                                    KandlyGroupedRow(
+                                    for (final card in filtered)
+                                      () {
+                                        final tagInfo = resolveUserTagDisplay(
+                                          card.subjectArea,
+                                          userTags,
+                                          theme: k,
+                                        );
+                                        return KandlyGroupedRow(
                                       onTap: () {
                                         if (_editMode) {
                                           HapticFeedback.selectionClick();
@@ -357,9 +427,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                                               width: 8,
                                               height: 8,
                                               decoration: BoxDecoration(
-                                                color: k.subject
-                                                    .forArea(card.subjectArea)
-                                                    .dot,
+                                                color: tagInfo.color,
                                                 shape: BoxShape.circle,
                                               ),
                                             ),
@@ -375,13 +443,19 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                                           crossAxisAlignment:
                                               WrapCrossAlignment.center,
                                           children: [
-                                            Text(
-                                              humanSubjectLabel(
-                                                card.subjectArea,
+                                            if (tagInfo.label.isNotEmpty) ...[
+                                              Text(
+                                                tagInfo.label,
+                                                style: textTheme.bodySmall,
                                               ),
-                                              style: textTheme.bodySmall,
-                                            ),
-                                            Text('·', style: textTheme.bodySmall),
+                                              Text('·', style: textTheme.bodySmall),
+                                            ] else if (card.notebookTitle.isNotEmpty) ...[
+                                              Text(
+                                                card.notebookTitle,
+                                                style: textTheme.bodySmall,
+                                              ),
+                                              Text('·', style: textTheme.bodySmall),
+                                            ],
                                             Text(
                                               humanArchetypeLabel(
                                                 card.archetype,
@@ -429,7 +503,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                                                 ),
                                               ],
                                             ),
-                                    ),
+                                    );
+                                      }(),
                                 ],
                               ),
                             ),
@@ -454,12 +529,14 @@ class _SubjectFilterPill extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.customColor,
   });
 
   final String subjectKey;
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final Color? customColor;
 
   @override
   Widget build(BuildContext context) {
@@ -496,6 +573,7 @@ class _SubjectFilterPill extends StatelessWidget {
                 )
               : SubjectDot(
                   subjectArea: subjectKey,
+                  customColor: customColor,
                   textStyle: textTheme.bodyMedium?.copyWith(
                     fontSize: 14,
                     color: selected ? k.accentInk : k.inkSecondary,

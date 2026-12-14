@@ -178,7 +178,7 @@ void main() {
         filename: 'Algebra_Lineal.cnote',
       );
       expect(imported.title, 'Algebra Lineal');
-      expect(imported.subjectArea, 'mathematics');
+      expect(imported.subjectArea, isEmpty);
       expect(imported.pages.length, 1);
       expect(imported.pages.first.strokes.length, 1);
       expect(imported.pages.first.strokes.first.points.length, 2);

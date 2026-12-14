@@ -344,37 +344,7 @@ class LocalCnoteParser {
   }
 
   static String _inferSubjectArea(String title) {
-    final lower = title.toLowerCase();
-    if (lower.contains('quant') ||
-        lower.contains('fís') ||
-        lower.contains('fis') ||
-        lower.contains('phys') ||
-        lower.contains('mecán') ||
-        lower.contains('mecan') ||
-        lower.contains('ópt') ||
-        lower.contains('electro')) {
-      return 'physics';
-    }
-    if (lower.contains('alg') ||
-        lower.contains('cálc') ||
-        lower.contains('calc') ||
-        lower.contains('anál') ||
-        lower.contains('anal') ||
-        lower.contains('geom') ||
-        lower.contains('diff') ||
-        lower.contains('ecuac') ||
-        lower.contains('mat')) {
-      return 'mathematics';
-    }
-    if (lower.contains('comp') ||
-        lower.contains('algo') ||
-        lower.contains('code') ||
-        lower.contains('signal') ||
-        lower.contains('ml') ||
-        lower.contains('data')) {
-      return 'computer_science';
-    }
-    return 'interdisciplinary';
+    return '';
   }
 
   // ---------------- CollaNote Protobuf `_dkDrawing` Decoder ----------------

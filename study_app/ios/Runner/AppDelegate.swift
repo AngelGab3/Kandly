@@ -1,5 +1,6 @@
 import AuthenticationServices
 import AVFoundation
+import Darwin
 import Flutter
 import PDFKit
 import UIKit
@@ -39,6 +40,8 @@ private final class KandlyStudioIOSBridge: NSObject, UIDocumentPickerDelegate, A
   private var audioPlayer: AVAudioPlayer?
   private var pendingPickerResult: FlutterResult?
   private var activeAuthSession: ASWebAuthenticationSession?
+  private lazy var pencilSoundEngine = PencilPaperSoundEngine()
+  private var activeBonjourDiscovery: KandlyBonjourDiscovery?
 
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     let args = call.arguments as? [String: Any]
@@ -100,6 +103,27 @@ private final class KandlyStudioIOSBridge: NSObject, UIDocumentPickerDelegate, A
       audioPlayer?.stop()
       audioPlayer = nil
       result(true)
+    case "writingSoundUpdate":
+      let active = (args?["active"] as? NSNumber)?.boolValue ?? false
+      let velocity = (args?["velocity"] as? NSNumber)?.doubleValue ?? 0.0
+      let pressure = (args?["pressure"] as? NSNumber)?.doubleValue ?? 1.0
+      pencilSoundEngine.update(active: active, velocity: velocity, pressure: pressure)
+      result(true)
+    case "writingSoundStop":
+      pencilSoundEngine.stop()
+      result(true)
+    case "discoverLocalMacServers":
+      let timeoutMs = (args?["timeoutMs"] as? NSNumber)?.intValue ?? 2400
+      discoverLocalMacServers(timeoutMs: timeoutMs, result: result)
+    case "scanMacQrCode":
+      scanMacQrCode(result: result)
+    case "scheduleDailyReminder":
+      let enabled = (args?["enabled"] as? NSNumber)?.boolValue ?? false
+      let hour = (args?["hour"] as? NSNumber)?.intValue ?? 6
+      let minute = (args?["minute"] as? NSNumber)?.intValue ?? 0
+      let title = args?["title"] as? String ?? "Kandly · Momento de repasar"
+      let body = args?["body"] as? String ?? "Tus tarjetas de hoy están listas para repasar."
+      scheduleDailyReminder(enabled: enabled, hour: hour, minute: minute, title: title, body: body, result: result)
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -457,6 +481,67 @@ private final class KandlyStudioIOSBridge: NSObject, UIDocumentPickerDelegate, A
     return scenes.flatMap { $0.windows }.first ?? ASPresentationAnchor()
   }
 
+  private func discoverLocalMacServers(timeoutMs: Int, result: @escaping FlutterResult) {
+    DispatchQueue.main.async {
+      let discovery = KandlyBonjourDiscovery()
+      self.activeBonjourDiscovery = discovery
+      discovery.discover(timeoutMs: timeoutMs) { [weak self] servers in
+        self?.activeBonjourDiscovery = nil
+        result(servers)
+      }
+    }
+  }
+
+  private func scanMacQrCode(result: @escaping FlutterResult) {
+    DispatchQueue.main.async {
+      guard let presenter = self.topViewController() else {
+        result(nil)
+        return
+      }
+      let scanner = KandlyQrScannerViewController { code in
+        result(code)
+      }
+      scanner.modalPresentationStyle = .formSheet
+      presenter.present(scanner, animated: true, completion: nil)
+    }
+  }
+
+  private func scheduleDailyReminder(
+    enabled: Bool,
+    hour: Int,
+    minute: Int,
+    title: String,
+    body: String,
+    result: @escaping FlutterResult
+  ) {
+    let center = UNUserNotificationCenter.current()
+    let identifier = "kandly_daily_study_reminder"
+    if !enabled {
+      center.removePendingNotificationRequests(withIdentifiers: [identifier])
+      result(true)
+      return
+    }
+    center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+      guard granted else {
+        DispatchQueue.main.async { result(false) }
+        return
+      }
+      center.removePendingNotificationRequests(withIdentifiers: [identifier])
+      let content = UNMutableNotificationContent()
+      content.title = title
+      content.body = body
+      content.sound = .default
+      var comps = DateComponents()
+      comps.hour = max(0, min(23, hour))
+      comps.minute = max(0, min(59, minute))
+      let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: true)
+      let req = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
+      center.add(req) { err in
+        DispatchQueue.main.async { result(err == nil) }
+      }
+    }
+  }
+
   private func topViewController() -> UIViewController? {
     let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
     let keyWindow = scenes
@@ -467,5 +552,321 @@ private final class KandlyStudioIOSBridge: NSObject, UIDocumentPickerDelegate, A
       top = presented
     }
     return top
+  }
+}
+
+/// Procedural graphite-on-paper sound synthesizer using AVAudioEngine.
+/// Uses `.ambient` with `.mixWithOthers` so background audio/lecture playback is never interrupted.
+private final class PencilPaperSoundEngine {
+  private var engine: AVAudioEngine?
+  private var sourceNode: AVAudioSourceNode?
+  private let lock = NSLock()
+  private var targetGain: Float = 0.0
+  private var currentGain: Float = 0.0
+  private var lastUpdateTs: CFTimeInterval = 0
+  private var decayTimer: Timer?
+  private var rngState: UInt64 = 0x9E3779B97F4A7C15
+  private var lpState: Float = 0.0
+  private var hpPrevIn: Float = 0.0
+  private var hpPrevOut: Float = 0.0
+  private var grainPhase: Float = 0.0
+
+  func update(active: Bool, velocity: Double, pressure: Double) {
+    ensureStarted()
+    let normVel = min(max(Float(velocity) / 2.2, 0.0), 1.0)
+    let normPress = min(max(Float(pressure), 0.4), 1.6)
+    let g = active ? min(0.14, (0.018 + 0.085 * powf(normVel, 0.72)) * (0.7 + 0.25 * normPress)) : 0.0
+
+    lock.lock()
+    targetGain = g
+    lastUpdateTs = CFAbsoluteTimeGetCurrent()
+    lock.unlock()
+
+    DispatchQueue.main.async { [weak self] in
+      self?.decayTimer?.invalidate()
+      self?.decayTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: false) { [weak self] _ in
+        self?.lock.lock()
+        self?.targetGain = 0.0
+        self?.lock.unlock()
+      }
+    }
+  }
+
+  func stop() {
+    lock.lock()
+    targetGain = 0.0
+    lock.unlock()
+    DispatchQueue.main.async { [weak self] in
+      self?.decayTimer?.invalidate()
+      self?.decayTimer = nil
+    }
+  }
+
+  private func ensureStarted() {
+    if engine?.isRunning == true { return }
+    let session = AVAudioSession.sharedInstance()
+    try? session.setCategory(.ambient, options: [.mixWithOthers])
+    try? session.setActive(true)
+
+    let eng = AVAudioEngine()
+    let format = eng.outputNode.outputFormat(forBus: 0)
+    let sr = Float(max(22050.0, format.sampleRate))
+
+    let node = AVAudioSourceNode { [weak self] _, _, frameCount, audioBufferList -> OSStatus in
+      guard let self = self else { return noErr }
+      let ablPointer = UnsafeMutableAudioBufferListPointer(audioBufferList)
+      self.lock.lock()
+      let tgt = (CFAbsoluteTimeGetCurrent() - self.lastUpdateTs > 0.18) ? 0.0 : self.targetGain
+      self.lock.unlock()
+
+      for frame in 0..<Int(frameCount) {
+        self.currentGain += (tgt - self.currentGain) * 0.0045
+        if self.currentGain < 0.0001 && tgt == 0.0 {
+          for buf in ablPointer {
+            let ptr = buf.mData?.assumingMemoryBound(to: Float.self)
+            ptr?[frame] = 0.0
+          }
+          continue
+        }
+        // Xorshift64 white noise -> band-passed + paper tooth micro-grain
+        self.rngState ^= self.rngState >> 12
+        self.rngState ^= self.rngState << 25
+        self.rngState ^= self.rngState >> 27
+        let raw = Float(Int64(bitPattern: self.rngState) & 0xFFFF) / 32768.0 - 1.0
+
+        // Soft low-pass (~2.6 kHz) then high-pass (~520 Hz) for warm papery whisper
+        let alphaLp: Float = min(0.45, 2.0 * Float.pi * 2600.0 / sr)
+        self.lpState += alphaLp * (raw - self.lpState)
+        let hp = 0.92 * (self.hpPrevOut + self.lpState - self.hpPrevIn)
+        self.hpPrevIn = self.lpState
+        self.hpPrevOut = hp
+
+        self.grainPhase += 0.065
+        if self.grainPhase > 6.28318 { self.grainPhase -= 6.28318 }
+        let tooth = 0.72 + 0.28 * sinf(self.grainPhase)
+        let sample = hp * self.currentGain * tooth
+
+        for buf in ablPointer {
+          let ptr = buf.mData?.assumingMemoryBound(to: Float.self)
+          ptr?[frame] = sample
+        }
+      }
+      return noErr
+    }
+
+    eng.attach(node)
+    eng.connect(node, to: eng.mainMixerNode, format: format)
+    eng.mainMixerNode.outputVolume = 0.9
+    do {
+      try eng.start()
+      self.engine = eng
+      self.sourceNode = node
+    } catch {
+      // Ignore if audio device unavailable
+    }
+  }
+}
+
+private final class KandlyBonjourDiscovery: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
+  private let browser = NetServiceBrowser()
+  private var services: [NetService] = []
+  private var discovered: [[String: Any]] = []
+  private var completion: (([[String: Any]]) -> Void)?
+  private var finished = false
+
+  func discover(timeoutMs: Int, completion: @escaping ([[String: Any]]) -> Void) {
+    self.completion = completion
+    browser.delegate = self
+    browser.searchForServices(ofType: "_kandly._tcp.", inDomain: "local.")
+    let delay = Double(max(800, min(6000, timeoutMs))) / 1000.0
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+      self?.finish()
+    }
+  }
+
+  func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
+    services.append(service)
+    service.delegate = self
+    service.resolve(withTimeout: 2.0)
+  }
+
+  func netServiceDidResolveAddress(_ sender: NetService) {
+    guard sender.port > 0 else { return }
+    let ip = extractIPv4(from: sender.addresses) ?? sender.hostName?.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+    guard let host = ip, !host.isEmpty else { return }
+    let url = "http://\(host):\(sender.port)"
+    if !discovered.contains(where: { ($0["url"] as? String) == url }) {
+      discovered.append([
+        "name": sender.name,
+        "host": host,
+        "port": sender.port,
+        "url": url,
+      ])
+    }
+  }
+
+  private func extractIPv4(from addresses: [Data]?) -> String? {
+    guard let addresses = addresses else { return nil }
+    for data in addresses {
+      var addr = sockaddr_storage()
+      if data.count <= MemoryLayout<sockaddr_storage>.size {
+        (data as NSData).getBytes(&addr, length: data.count)
+        if addr.ss_family == sa_family_t(AF_INET) {
+          var sin = sockaddr_in()
+          (data as NSData).getBytes(&sin, length: MemoryLayout<sockaddr_in>.size)
+          var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+          var inAddr = sin.sin_addr
+          if inet_ntop(AF_INET, &inAddr, &buf, socklen_t(INET_ADDRSTRLEN)) != nil {
+            return String(cString: buf)
+          }
+        }
+      }
+    }
+    return nil
+  }
+
+  private func finish() {
+    guard !finished else { return }
+    finished = true
+    browser.stop()
+    for s in services { s.stop() }
+    services.removeAll()
+    completion?(discovered)
+    completion = nil
+  }
+}
+
+private final class KandlyQrScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+  private let onScanned: (String?) -> Void
+  private var session: AVCaptureSession?
+  private var previewLayer: AVCaptureVideoPreviewLayer?
+  private var didComplete = false
+
+  init(onScanned: @escaping (String?) -> Void) {
+    self.onScanned = onScanned
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    view.backgroundColor = .black
+
+    let status = AVCaptureDevice.authorizationStatus(for: .video)
+    if status == .notDetermined {
+      AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+        DispatchQueue.main.async {
+          if granted { self?.setupCamera() } else { self?.finishWith(nil) }
+        }
+      }
+    } else if status == .authorized {
+      setupCamera()
+    } else {
+      setupOverlay(message: "Activa el permiso de Cámara en Ajustes del iPad para escanear el QR.")
+    }
+  }
+
+  private func setupCamera() {
+    let cap = AVCaptureSession()
+    guard let device = AVCaptureDevice.default(for: .video),
+          let input = try? AVCaptureDeviceInput(device: device),
+          cap.canAddInput(input) else {
+      setupOverlay(message: "Cámara no disponible en este dispositivo.")
+      return
+    }
+    cap.addInput(input)
+    let output = AVCaptureMetadataOutput()
+    if cap.canAddOutput(output) {
+      cap.addOutput(output)
+      output.setMetadataObjectsDelegate(self, queue: .main)
+      output.metadataObjectTypes = [.qr]
+    }
+    let layer = AVCaptureVideoPreviewLayer(session: cap)
+    layer.videoGravity = .resizeAspectFill
+    layer.frame = view.bounds
+    view.layer.insertSublayer(layer, at: 0)
+    self.previewLayer = layer
+    self.session = cap
+    setupOverlay(message: "Apunta al código QR que aparece en tu Mac")
+    DispatchQueue.global(qos: .userInitiated).async {
+      cap.startRunning()
+    }
+  }
+
+  private func setupOverlay(message: String) {
+    let label = UILabel()
+    label.text = message
+    label.textColor = .white
+    label.font = UIFont.systemFont(ofSize: 15, weight: .semibold)
+    label.textAlignment = .center
+    label.numberOfLines = 2
+    label.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(label)
+
+    let reticle = UIView()
+    reticle.layer.borderColor = UIColor.systemOrange.cgColor
+    reticle.layer.borderWidth = 3
+    reticle.layer.cornerRadius = 18
+    reticle.backgroundColor = .clear
+    reticle.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(reticle)
+
+    let cancelBtn = UIButton(type: .system)
+    cancelBtn.setTitle("Cancelar", for: .normal)
+    cancelBtn.setTitleColor(.white, for: .normal)
+    cancelBtn.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .semibold)
+    cancelBtn.backgroundColor = UIColor.black.withAlphaComponent(0.6)
+    cancelBtn.layer.cornerRadius = 14
+    cancelBtn.contentEdgeInsets = UIEdgeInsets(top: 10, left: 20, bottom: 10, right: 20)
+    cancelBtn.translatesAutoresizingMaskIntoConstraints = false
+    cancelBtn.addTarget(self, action: #selector(onCancelTap), for: .touchUpInside)
+    view.addSubview(cancelBtn)
+
+    NSLayoutConstraint.activate([
+      reticle.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      reticle.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+      reticle.widthAnchor.constraint(equalToConstant: 240),
+      reticle.heightAnchor.constraint(equalToConstant: 240),
+      label.bottomAnchor.constraint(equalTo: reticle.topAnchor, constant: -20),
+      label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+      label.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
+      cancelBtn.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -24),
+      cancelBtn.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+    ])
+  }
+
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    previewLayer?.frame = view.bounds
+  }
+
+  @objc private func onCancelTap() {
+    finishWith(nil)
+  }
+
+  func metadataOutput(
+    _ output: AVCaptureMetadataOutput,
+    didOutput metadataObjects: [AVMetadataObject],
+    from connection: AVCaptureConnection
+  ) {
+    guard !didComplete,
+          let obj = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
+          let value = obj.stringValue,
+          !value.isEmpty else { return }
+    let generator = UINotificationFeedbackGenerator()
+    generator.notificationOccurred(.success)
+    finishWith(value)
+  }
+
+  private func finishWith(_ code: String?) {
+    guard !didComplete else { return }
+    didComplete = true
+    session?.stopRunning()
+    dismiss(animated: true) {
+      self.onScanned(code)
+    }
   }
 }

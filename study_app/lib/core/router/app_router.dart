@@ -56,7 +56,9 @@ GoRouter createAppRouter() {
       ),
       GoRoute(
         path: '/library',
-        builder: (context, state) => const LibraryScreen(),
+        builder: (context, state) => LibraryScreen(
+          initialNotebookId: state.uri.queryParameters['notebookId'],
+        ),
       ),
       GoRoute(
         path: '/settings',

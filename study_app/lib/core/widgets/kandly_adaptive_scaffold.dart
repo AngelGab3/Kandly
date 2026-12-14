@@ -189,13 +189,16 @@ class _Sidebar extends StatelessWidget {
                 child: Row(
                   children: [
                     Container(
-                      width: 32,
-                      height: 32,
+                      width: 36,
+                      height: 36,
                       padding: const EdgeInsets.all(3),
                       decoration: BoxDecoration(
                         color: k.surfaceRaised,
-                        borderRadius: BorderRadius.circular(9),
-                        border: Border.all(color: k.borderSubtle),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: k.accent.withValues(alpha: 0.25),
+                        ),
+                        boxShadow: k.elevationCard,
                       ),
                       child: Image.asset(
                         'assets/branding/kandly_logo.png',
@@ -204,31 +207,15 @@ class _Sidebar extends StatelessWidget {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Kandly',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.titleLarge?.copyWith(
-                              fontFamily: AppTheme.fontDisplay,
-                              fontWeight: FontWeight.w600,
-                              height: 1.1,
-                            ),
-                          ),
-                          Text(
-                            'ATELIER EDITORIAL',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.labelSmall?.copyWith(
-                              fontSize: 9.5,
-                              letterSpacing: 1.2,
-                              color: k.inkMuted,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
+                      child: Text(
+                        'Kandly',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.titleLarge?.copyWith(
+                          fontFamily: AppTheme.fontDisplay,
+                          fontWeight: FontWeight.w600,
+                          height: 1.1,
+                        ),
                       ),
                     ),
                   ],

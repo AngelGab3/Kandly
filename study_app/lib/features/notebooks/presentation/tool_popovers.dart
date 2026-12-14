@@ -158,7 +158,8 @@ class _PenPopoverBodyState extends ConsumerState<_PenPopoverBody> {
                       painter: _MiniWavePreviewPainter(
                         color: headerFg.withValues(alpha: _opacity.clamp(0.25, 1.0)),
                         strokeWidth: _width.clamp(1.2, 8.0),
-                        dashed: false,
+                        toolMode: _penTool,
+                        coreColor: _color,
                       ),
                     ),
                   ),
@@ -220,68 +221,81 @@ class _PenPopoverBodyState extends ConsumerState<_PenPopoverBody> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Brush style selector cards
-          Row(
+          // Brush style selector cards (7 styles with live wave previews)
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
             children: [
-              for (final (mode, title, icon) in const [
-                (CanvasToolMode.fountainPen, 'Estilográfica', CupertinoIcons.pencil),
-                (CanvasToolMode.technicalPen, 'Bolígrafo', CupertinoIcons.pen),
-                (CanvasToolMode.brush, 'Pincel', CupertinoIcons.paintbrush),
+              for (final (mode, title) in const [
+                (CanvasToolMode.fountainPen, 'Estilográfica'),
+                (CanvasToolMode.technicalPen, 'Bolígrafo'),
+                (CanvasToolMode.brush, 'Pincel'),
+                (CanvasToolMode.pencil, 'Lápiz'),
+                (CanvasToolMode.dottedPen, 'Punteado'),
+                (CanvasToolMode.dashedPen, 'Guionado'),
+                (CanvasToolMode.outlinePen, 'Contorno'),
               ])
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 3),
-                    child: GestureDetector(
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        setState(() => _penTool = mode);
-                        widget.onSelectPenTool(mode);
-                      },
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 130),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 8,
+                SizedBox(
+                  width: 78,
+                  child: GestureDetector(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _penTool = mode);
+                      widget.onSelectPenTool(mode);
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 130),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _penTool == mode
+                            ? k.accentSoft
+                            : k.surfaceSecondary,
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(
+                          color: _penTool == mode ? k.accent : k.borderSubtle,
+                          width: _penTool == mode ? 1.6 : 1.0,
                         ),
-                        decoration: BoxDecoration(
-                          color: _penTool == mode
-                              ? k.accentSoft
-                              : k.surfaceSecondary,
-                          borderRadius: BorderRadius.circular(11),
-                          border: Border.all(
-                            color: _penTool == mode
-                                ? k.accent
-                                : k.borderSubtle,
-                            width: _penTool == mode ? 1.6 : 1.0,
-                          ),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              icon,
-                              size: 18,
-                              color: _penTool == mode
-                                  ? k.accentInk
-                                  : k.inkSecondary,
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.labelSmall?.copyWith(
-                                fontSize: 11,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            height: 18,
+                            width: 60,
+                            child: CustomPaint(
+                              painter: _MiniWavePreviewPainter(
                                 color: _penTool == mode
                                     ? k.accentInk
                                     : k.inkPrimary,
-                                fontWeight: _penTool == mode
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
+                                strokeWidth: mode == CanvasToolMode.brush
+                                    ? 3.8
+                                    : 2.2,
+                                toolMode: mode,
+                                coreColor: _penTool == mode
+                                    ? k.accentSoft
+                                    : k.surfaceSecondary,
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.labelSmall?.copyWith(
+                              fontSize: 10.5,
+                              color: _penTool == mode
+                                  ? k.accentInk
+                                  : k.inkPrimary,
+                              fontWeight: _penTool == mode
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -1413,12 +1427,14 @@ class _MiniWavePreviewPainter extends CustomPainter {
   const _MiniWavePreviewPainter({
     required this.color,
     required this.strokeWidth,
-    required this.dashed,
+    this.toolMode = CanvasToolMode.fountainPen,
+    this.coreColor = Colors.white,
   });
 
   final Color color;
   final double strokeWidth;
-  final bool dashed;
+  final CanvasToolMode toolMode;
+  final Color coreColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1431,10 +1447,66 @@ class _MiniWavePreviewPainter extends CustomPainter {
       size.width - 4,
       size.height * 0.35,
     );
+
+    if (toolMode == CanvasToolMode.dottedPen) {
+      final dotPaint = Paint()
+        ..color = color
+        ..style = PaintingStyle.fill;
+      for (final m in path.computeMetrics()) {
+        for (double d = 0; d <= m.length; d += 6.0) {
+          final t = m.getTangentForOffset(d);
+          if (t != null) {
+            canvas.drawCircle(t.position, (strokeWidth * 0.55).clamp(1.0, 3.0), dotPaint);
+          }
+        }
+      }
+      return;
+    }
+
+    if (toolMode == CanvasToolMode.dashedPen) {
+      final p = Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidth
+        ..strokeCap = StrokeCap.round;
+      for (final m in path.computeMetrics()) {
+        var d = 0.0;
+        while (d < m.length) {
+          final end = d + 6.5 < m.length ? d + 6.5 : m.length;
+          canvas.drawPath(m.extractPath(d, end), p);
+          d += 11.0;
+        }
+      }
+      return;
+    }
+
+    if (toolMode == CanvasToolMode.outlinePen) {
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = (strokeWidth * 1.9).clamp(3.6, 8.5)
+          ..strokeCap = StrokeCap.round,
+      );
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = coreColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = (strokeWidth * 0.95).clamp(1.6, 4.5)
+          ..strokeCap = StrokeCap.round,
+      );
+      return;
+    }
+
+    final effColor = toolMode == CanvasToolMode.pencil
+        ? color.withValues(alpha: 0.72)
+        : color;
     canvas.drawPath(
       path,
       Paint()
-        ..color = color
+        ..color = effColor
         ..style = PaintingStyle.stroke
         ..strokeWidth = strokeWidth
         ..strokeCap = StrokeCap.round,
@@ -1443,5 +1515,7 @@ class _MiniWavePreviewPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _MiniWavePreviewPainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.strokeWidth != strokeWidth;
+      oldDelegate.color != color ||
+      oldDelegate.strokeWidth != strokeWidth ||
+      oldDelegate.toolMode != toolMode;
 }

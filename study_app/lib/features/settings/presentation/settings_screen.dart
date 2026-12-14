@@ -4,10 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/auth/google_auth_service.dart';
 import '../../../core/di/providers.dart';
-import '../../../core/sync/smart_sync_engine.dart';
-import '../../../core/theme/app_theme.dart';
+import '../../../core/platform/mac_local_discovery.dart';
 import '../../../core/theme/appearance_prefs.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/widgets/kandly_adaptive_scaffold.dart';
@@ -27,22 +25,18 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   late TextEditingController _localUrlCtrl;
-  late TextEditingController _sbUrlCtrl;
-  late TextEditingController _sbAnonCtrl;
-  late TextEditingController _sbEmailCtrl;
   late TextEditingController _geminiKeyCtrl;
   late TextEditingController _geminiModelCtrl;
-  late TextEditingController _googleClientIdCtrl;
-  final _sbPassCtrl = TextEditingController();
-  bool _showGoogleClientConfig = false;
-  bool _googleBusy = false;
+  final MacLocalDiscoveryService _macDiscovery = MacLocalDiscoveryService();
 
   late BackendMode _mode;
   bool? _healthOk;
   int _pendingSyncCount = 0;
   bool _notifEnabled = false;
-  int _notifHour = 6;
+  int _notifHour = 9;
   int _notifMinute = 0;
+  bool _discoveringMacs = false;
+  List<DiscoveredMacServer> _discoveredMacs = const [];
   String? _statusMsg;
 
   @override
@@ -51,15 +45,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final cfg = ref.read(backendRepositoryProvider).config;
     _mode = cfg.mode;
     _localUrlCtrl = TextEditingController(text: cfg.localBaseUrl);
-    _sbUrlCtrl = TextEditingController(text: cfg.supabaseUrl);
-    _sbAnonCtrl = TextEditingController(text: cfg.supabaseAnonKey);
-    _sbEmailCtrl = TextEditingController(text: cfg.supabaseUserEmail);
     _geminiKeyCtrl = TextEditingController(text: cfg.geminiApiKey);
     _geminiModelCtrl = TextEditingController(
       text: cfg.geminiModel.isEmpty ? 'gemini-2.5-flash' : cfg.geminiModel,
-    );
-    _googleClientIdCtrl = TextEditingController(
-      text: ref.read(googleAuthProvider.notifier).savedClientId,
     );
     Future.microtask(_loadDiagnostics);
   }
@@ -83,25 +71,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   void dispose() {
     _localUrlCtrl.dispose();
-    _sbUrlCtrl.dispose();
-    _sbAnonCtrl.dispose();
-    _sbEmailCtrl.dispose();
     _geminiKeyCtrl.dispose();
     _geminiModelCtrl.dispose();
-    _googleClientIdCtrl.dispose();
-    _sbPassCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _saveConnection() async {
+  Future<void> _saveConnection({BackendMode? overrideMode}) async {
+    final nextMode = overrideMode ?? _mode;
     final repo = ref.read(backendRepositoryProvider);
     await repo.updateConfig(
       repo.config.copyWith(
-        mode: _mode,
+        mode: nextMode,
         localBaseUrl: _localUrlCtrl.text.trim(),
-        supabaseUrl: _sbUrlCtrl.text.trim(),
-        supabaseAnonKey: _sbAnonCtrl.text.trim(),
-        supabaseUserEmail: _sbEmailCtrl.text.trim(),
         geminiApiKey: _geminiKeyCtrl.text.trim(),
         geminiModel: _geminiModelCtrl.text.trim().isEmpty
             ? 'gemini-2.5-flash'
@@ -109,75 +90,74 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
     );
     final ok = await repo.checkHealth();
+    if (ok && nextMode == BackendMode.localMac) {
+      await ref.read(notebookRepositoryProvider).flushPendingOps();
+      await repo.flushPendingQueue();
+    }
     if (!mounted) return;
     setState(() {
+      _mode = nextMode;
       _healthOk = ok;
       _statusMsg = ok
-          ? 'Conexión guardada y verificada correctamente.'
+          ? (nextMode == BackendMode.localMac
+              ? 'Conectado y sincronizado con tu Mac.'
+              : 'Configuración guardada correctamente.')
           : 'Configuración guardada (servidor o clave no accesible ahora).';
     });
     ref.invalidate(homeMetricsProvider);
+    ref.invalidate(dueCardsPreviewProvider);
   }
 
-  Future<void> _signInSupabase() async {
-    try {
-      await ref.read(backendRepositoryProvider).signInSupabase(
-            supabaseUrl: _sbUrlCtrl.text.trim(),
-            anonKey: _sbAnonCtrl.text.trim(),
-            email: _sbEmailCtrl.text.trim(),
-            password: _sbPassCtrl.text,
-          );
-      _sbPassCtrl.clear();
-      if (!mounted) return;
-      setState(() {
-        _mode = BackendMode.supabaseCloud;
-        _statusMsg = 'Sesión en Supabase iniciada correctamente.';
-      });
-      await _loadDiagnostics();
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _statusMsg = 'Error Supabase: $e');
-    }
-  }
-
-  Future<void> _connectGoogle() async {
+  Future<void> _discoverMacs() async {
     setState(() {
-      _googleBusy = true;
+      _discoveringMacs = true;
       _statusMsg = null;
     });
-    try {
-      final session = await ref
-          .read(googleAuthProvider.notifier)
-          .signIn(clientId: _googleClientIdCtrl.text.trim());
-      if (!mounted) return;
-      setState(() {
+    final found = await _macDiscovery.discoverServers();
+    if (!mounted) return;
+    setState(() {
+      _discoveringMacs = false;
+      _discoveredMacs = found;
+      if (found.isEmpty) {
         _statusMsg =
-            'Cuenta de Google conectada: ${session.email}. Sincronización inteligente lista.';
-      });
-      await ref.read(smartSyncProvider.notifier).syncNow();
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _statusMsg = '$e';
-        if (_googleClientIdCtrl.text.trim().isEmpty) {
-          _showGoogleClientConfig = true;
-        }
-      });
-    } finally {
-      if (mounted) setState(() => _googleBusy = false);
-    }
+            'No se encontraron Macs en la red Wi-Fi. Abre "Conectar_Kandly_Mac" en tu Mac o escanea el QR.';
+      }
+    });
   }
 
-  Future<void> _syncGoogleDriveNow() async {
-    final summary = await ref.read(smartSyncProvider.notifier).syncNow();
+  Future<void> _scanMacQr() async {
+    final parsedUrl = await _macDiscovery.scanMacQrCode();
     if (!mounted) return;
-    if (summary != null) {
+    if (parsedUrl == null || parsedUrl.isEmpty) {
       setState(() {
         _statusMsg =
-            'Google Drive sincronizado: ${summary.uploadedPages} subida(s), '
-            '${summary.downloadedPages} descargada(s), ${summary.skippedUnchangedPages} sin cambios.';
+            'No se leyó ningún código QR válido. Si estás en escritorio, usa "Buscar Mac en Wi-Fi" o "Ingresar dirección manual".';
       });
+      return;
     }
+    _localUrlCtrl.text = parsedUrl;
+    await _saveConnection(overrideMode: BackendMode.localMac);
+  }
+
+  Future<void> _pickReminderTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: _notifHour, minute: _notifMinute),
+    );
+    if (picked == null || !mounted) return;
+    final notifs = ref.read(localNotificationServiceProvider);
+    final updated = await notifs.configureDailyReminder(
+      enabled: _notifEnabled,
+      hour: picked.hour,
+      minute: picked.minute,
+    );
+    if (!mounted) return;
+    setState(() {
+      _notifHour = updated.hour;
+      _notifMinute = updated.minute;
+      _statusMsg =
+          'Hora del recordatorio actualizada a ${updated.hour.toString().padLeft(2, '0')}:${updated.minute.toString().padLeft(2, '0')}.';
+    });
   }
 
   @override
@@ -189,9 +169,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final defaultStylusOnly = ref.watch(defaultStylusOnlyProvider);
     final autoShapeEnabled = ref.watch(autoShapeEnabledProvider);
     final visionAutoOcr = ref.watch(appleVisionAutoOcrProvider);
-    final googleSession = ref.watch(googleAuthProvider);
-    final syncState = ref.watch(smartSyncProvider);
-    final driveSyncEnabled = ref.read(googleAuthProvider.notifier).driveSyncEnabled;
     final notifs = ref.read(localNotificationServiceProvider);
     final k = context.kandly;
     final textTheme = Theme.of(context).textTheme;
@@ -321,185 +298,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 const SizedBox(height: 24),
 
-                // Cuenta de Google y Sincronización Inteligente (Google Drive)
-                const KandlySectionHeader(
-                  title: 'Cuenta de Google y Sincronización',
-                ),
-                KandlyGroupedList(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 42,
-                                height: 42,
-                                decoration: BoxDecoration(
-                                  color: googleSession.isSignedIn
-                                      ? k.successSoft
-                                      : k.accentSoft,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: googleSession.isSignedIn
-                                        ? k.success.withValues(alpha: 0.4)
-                                        : k.accent.withValues(alpha: 0.35),
-                                  ),
-                                ),
-                                child: Icon(
-                                  googleSession.isSignedIn
-                                      ? CupertinoIcons.checkmark_shield_fill
-                                      : CupertinoIcons.person_crop_circle,
-                                  size: 22,
-                                  color: googleSession.isSignedIn
-                                      ? k.success
-                                      : k.accentInk,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      googleSession.isSignedIn
-                                          ? googleSession.displayName
-                                          : 'Conecta tu cuenta de Google',
-                                      style: textTheme.titleSmall?.copyWith(
-                                        color: k.inkPrimary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      googleSession.isSignedIn
-                                          ? '${googleSession.email} · Google Drive privado'
-                                          : 'Sincronización incremental en Google Drive (solo páginas modificadas, SHA-256).',
-                                      style: textTheme.bodySmall,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          if (!googleSession.isSignedIn) ...[
-                            Wrap(
-                              spacing: 10,
-                              runSpacing: 8,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                FilledButton.icon(
-                                  onPressed:
-                                      _googleBusy ? null : _connectGoogle,
-                                  icon: const Icon(
-                                    CupertinoIcons.cloud_upload,
-                                    size: 16,
-                                  ),
-                                  label: Text(
-                                    _googleBusy
-                                        ? 'Conectando…'
-                                        : 'Iniciar sesión con Google',
-                                  ),
-                                ),
-                                TextButton(
-                                  onPressed: () => setState(
-                                    () => _showGoogleClientConfig =
-                                        !_showGoogleClientConfig,
-                                  ),
-                                  child: Text(
-                                    _showGoogleClientConfig
-                                        ? 'Ocultar Client ID'
-                                        : 'Configurar OAuth Client ID',
-                                    style: const TextStyle(fontSize: 13),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (_showGoogleClientConfig) ...[
-                              const SizedBox(height: 12),
-                              TextField(
-                                controller: _googleClientIdCtrl,
-                                style: AppTheme.monoData(
-                                  context,
-                                  color: k.inkPrimary,
-                                ),
-                                decoration: const InputDecoration(
-                                  labelText: 'Google OAuth Client ID (iOS/macOS)',
-                                  hintText:
-                                      '1234567890-xxxx.apps.googleusercontent.com',
-                                ),
-                              ),
-                            ],
-                          ] else ...[
-                            Wrap(
-                              spacing: 10,
-                              runSpacing: 8,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                FilledButton.tonalIcon(
-                                  onPressed:
-                                      syncState.phase == SmartSyncPhase.syncing
-                                          ? null
-                                          : _syncGoogleDriveNow,
-                                  icon: const Icon(
-                                    CupertinoIcons.arrow_2_circlepath,
-                                    size: 15,
-                                  ),
-                                  label: Text(
-                                    syncState.phase == SmartSyncPhase.syncing
-                                        ? 'Sincronizando…'
-                                        : 'Sincronizar Drive ahora',
-                                  ),
-                                ),
-                                OutlinedButton(
-                                  onPressed: () async {
-                                    await ref
-                                        .read(googleAuthProvider.notifier)
-                                        .signOut();
-                                    if (mounted) {
-                                      setState(
-                                        () => _statusMsg =
-                                            'Sesión de Google cerrada.',
-                                      );
-                                    }
-                                  },
-                                  child: const Text('Cerrar sesión'),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    if (googleSession.isSignedIn)
-                      KandlyGroupedRow(
-                        leading: Icon(
-                          CupertinoIcons.bolt_horizontal_circle,
-                          size: 20,
-                          color: k.accentInk,
-                        ),
-                        title: Text(
-                          'Sincronización inteligente automática',
-                          style: textTheme.bodyLarge?.copyWith(fontSize: 15.5),
-                        ),
-                        subtitle: Text(
-                          'Agrupa trazos cada 3 s y sube únicamente páginas con hash SHA-256 distinto.',
-                          style: textTheme.bodySmall,
-                        ),
-                        trailing: KandlySwitch(
-                          value: driveSyncEnabled,
-                          onChanged: (v) async {
-                            await ref
-                                .read(googleAuthProvider.notifier)
-                                .setDriveSyncEnabled(v);
-                            if (mounted) setState(() {});
-                          },
-                          semanticLabel: 'Sincronización inteligente automática',
-                        ),
-                      ),
-                  ],
+                // Conexión Local con tu Mac (QR + Bonjour + Manual) & IA opcional
+                SettingsBackendSection(
+                  mode: _mode,
+                  localUrlCtrl: _localUrlCtrl,
+                  geminiKeyCtrl: _geminiKeyCtrl,
+                  geminiModelCtrl: _geminiModelCtrl,
+                  healthOk: _healthOk,
+                  discoveringMacs: _discoveringMacs,
+                  discoveredMacs: _discoveredMacs,
+                  onDiscoverMacs: _discoverMacs,
+                  onScanQr: _scanMacQr,
+                  onConnectDiscoveredMac: (mac) {
+                    _localUrlCtrl.text = mac.url;
+                    _saveConnection(overrideMode: BackendMode.localMac);
+                  },
+                  onDisconnectMac: () =>
+                      _saveConnection(overrideMode: BackendMode.directGemini),
+                  onSaveConnection: () =>
+                      _saveConnection(overrideMode: BackendMode.localMac),
                 ),
                 const SizedBox(height: 24),
 
@@ -577,23 +394,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 const SizedBox(height: 24),
 
-                // Conexión & Direct Gemini BYOK
-                SettingsBackendSection(
-                  mode: _mode,
-                  localUrlCtrl: _localUrlCtrl,
-                  sbUrlCtrl: _sbUrlCtrl,
-                  sbAnonCtrl: _sbAnonCtrl,
-                  sbEmailCtrl: _sbEmailCtrl,
-                  sbPassCtrl: _sbPassCtrl,
-                  geminiKeyCtrl: _geminiKeyCtrl,
-                  geminiModelCtrl: _geminiModelCtrl,
-                  healthOk: _healthOk,
-                  onModeChanged: (m) => setState(() => _mode = m),
-                  onSignInSupabase: _signInSupabase,
-                  onSaveConnection: _saveConnection,
-                ),
-                const SizedBox(height: 24),
-
                 // Sincronización y recordatorios
                 SettingsSyncReminderSection(
                   pendingSyncCount: _pendingSyncCount,
@@ -601,14 +401,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   notifHour: _notifHour,
                   notifMinute: _notifMinute,
                   supportsNativeScheduling: notifs.supportsNativeScheduling,
+                  onPickNotifTime: _pickReminderTime,
                   onFlushSync: () async {
+                    final nbFlushed = await ref
+                        .read(notebookRepositoryProvider)
+                        .flushPendingOps();
                     final count = await ref
                         .read(backendRepositoryProvider)
                         .flushPendingQueue();
                     await _loadDiagnostics();
                     if (!mounted) return;
                     setState(
-                      () => _statusMsg = 'Sincronizados $count elemento(s).',
+                      () => _statusMsg =
+                          'Sincronizados ${nbFlushed + count} elemento(s).',
                     );
                   },
                   onClearGraphics: () async {

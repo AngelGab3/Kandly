@@ -1,9 +1,114 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/notebooks/domain/notebook_models.dart';
 import '../di/providers.dart';
 import 'kandly_theme.dart';
+
+/// User-defined custom tag replacing hardcoded STEM subject labels.
+@immutable
+class UserTag {
+  const UserTag({
+    required this.id,
+    required this.name,
+    required this.colorHex,
+  });
+
+  final String id;
+  final String name;
+  final String colorHex;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'color_hex': colorHex,
+      };
+
+  factory UserTag.fromJson(Map<String, dynamic> json) => UserTag(
+        id: json['id']?.toString() ?? '',
+        name: json['name']?.toString() ?? '',
+        colorHex: json['color_hex']?.toString() ?? '#E65C00',
+      );
+}
+
+const List<String> kCozyTagPalette = <String>[
+  '#E07A5F', // Terracota suave
+  '#E69F66', // Durazno cálido
+  '#6B9E78', // Salvia dulce
+  '#5B8FB9', // Azul cielo
+  '#8E7DBE', // Lavanda suave
+  '#D4739A', // Rosa pétalo
+  '#C99E48', // Miel
+  '#5E8B96', // Verde mar
+];
+
+class UserTagsNotifier extends Notifier<List<UserTag>> {
+  static const _key = 'kandly_user_tags_v1';
+
+  @override
+  List<UserTag> build() {
+    try {
+      final prefs = ref.watch(sharedPreferencesProvider);
+      final raw = prefs.getString(_key);
+      if (raw == null || raw.trim().isEmpty) return const [];
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .whereType<Map<String, dynamic>>()
+          .map(UserTag.fromJson)
+          .where((t) => t.name.trim().isNotEmpty)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _save(List<UserTag> next) async {
+    state = next;
+    await ref
+        .read(sharedPreferencesProvider)
+        .setString(_key, jsonEncode(next.map((t) => t.toJson()).toList()));
+  }
+
+  Future<UserTag> addTag({
+    required String name,
+    required String colorHex,
+  }) async {
+    final cleanName = name.trim();
+    final existing = state.where(
+      (t) => t.name.toLowerCase() == cleanName.toLowerCase(),
+    );
+    if (existing.isNotEmpty) return existing.first;
+    final tag = UserTag(
+      id: 'tag_${DateTime.now().microsecondsSinceEpoch}',
+      name: cleanName,
+      colorHex: colorHex,
+    );
+    await _save([...state, tag]);
+    return tag;
+  }
+
+  Future<void> renameTag(String id, String name, String colorHex) async {
+    final clean = name.trim();
+    if (clean.isEmpty) return;
+    await _save([
+      for (final t in state)
+        if (t.id == id)
+          UserTag(id: t.id, name: clean, colorHex: colorHex)
+        else
+          t,
+    ]);
+  }
+
+  Future<void> deleteTag(String id) async {
+    await _save(state.where((t) => t.id != id).toList());
+  }
+}
+
+final userTagsProvider = NotifierProvider<UserTagsNotifier, List<UserTag>>(
+  UserTagsNotifier.new,
+);
 
 /// Configurable Hold-to-Snap delay for Pen Advanced Configuration.
 enum HoldToSnapDuration {

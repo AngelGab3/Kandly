@@ -16,6 +16,7 @@ class SettingsSyncReminderSection extends StatelessWidget {
     required this.onFlushSync,
     required this.onClearGraphics,
     required this.onToggleNotif,
+    this.onPickNotifTime,
   });
 
   final int pendingSyncCount;
@@ -26,6 +27,7 @@ class SettingsSyncReminderSection extends StatelessWidget {
   final VoidCallback onFlushSync;
   final VoidCallback onClearGraphics;
   final ValueChanged<bool> onToggleNotif;
+  final VoidCallback? onPickNotifTime;
 
   @override
   Widget build(BuildContext context) {
@@ -86,14 +88,59 @@ class SettingsSyncReminderSection extends StatelessWidget {
                 size: 20,
                 color: k.inkSecondary,
               ),
-              title: Text(
-                'Recordatorio diario ($timeStr)',
-                style: textTheme.bodyLarge?.copyWith(fontSize: 16),
+              title: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      'Recordatorio diario',
+                      style: textTheme.bodyLarge?.copyWith(fontSize: 16),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: onPickNotifTime,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: k.accentSoft,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: k.accent.withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            CupertinoIcons.clock,
+                            size: 13,
+                            color: k.accentInk,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            timeStr,
+                            style: textTheme.labelMedium?.copyWith(
+                              color: k.accentInk,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
               subtitle: Text(
                 supportsNativeScheduling
-                    ? 'Notificación local en este dispositivo.'
-                    : 'En PWA de Safari el aviso matutino llega por correo.',
+                    ? 'Toca la hora para cambiar cuándo recibir la notificación.'
+                    : 'Programa la hora de tu recordatorio diario.',
                 style: textTheme.bodySmall,
               ),
               trailing: KandlySwitch(
