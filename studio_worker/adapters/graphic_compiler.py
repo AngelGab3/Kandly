@@ -12,8 +12,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import pymupdf as fitz  # PyMuPDF
-
 from studio_worker.adapters.llm_router import LlmPort
 from studio_worker.config import AppConfig
 
@@ -232,6 +230,8 @@ def compile_tikz(
                 overfull_warnings=overfull,
                 error_message=f"dvisvgm failed:\n{proc_svg.stderr or proc_svg.stdout}",
             )
+
+        import pymupdf as fitz
 
         with fitz.open(svg_out) as doc:
             pix = doc[0].get_pixmap(dpi=dpi, alpha=False)

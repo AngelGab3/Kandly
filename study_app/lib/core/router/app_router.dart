@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/home/presentation/home_screen.dart';
@@ -11,8 +12,9 @@ import '../../features/session/presentation/study_session_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/tutorial/tutorial_screen.dart';
 
-GoRouter createAppRouter() {
+GoRouter createAppRouter({GlobalKey<NavigatorState>? navigatorKey}) {
   return GoRouter(
+    navigatorKey: navigatorKey,
     initialLocation: '/',
     routes: [
       GoRoute(

@@ -11,8 +11,6 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-import pymupdf as fitz  # PyMuPDF
-
 from studio_worker.adapters.collanote_reader import (
     Stroke,
     decode_dk_drawing,
@@ -179,6 +177,8 @@ def import_cnote_to_studio(
             pdf_out.write_bytes(pdf_bytes)
             pdf_rel_path = str(pdf_out.relative_to(vault.vault_dir))
             try:
+                import pymupdf as fitz
+
                 with fitz.open(stream=pdf_bytes, filetype="pdf") as pdf_doc:
                     pdf_page_count = pdf_doc.page_count
             except Exception:
@@ -250,6 +250,8 @@ def import_pdf_to_studio(
     src = Path(pdf_path).resolve()
     if not src.exists():
         raise FileNotFoundError(f"PDF not found: {src}")
+
+    import pymupdf as fitz
 
     with fitz.open(src) as doc:
         page_count = doc.page_count

@@ -27,10 +27,12 @@ from studio_worker.adapters.terminal_qr import (
     get_lan_ipv4,
     render_qr_terminal,
 )
+from studio_worker.services.pencil_bridge import get_or_create_bridge_token
 
 port = int(sys.argv[1])
 ip = get_lan_ipv4()
-uri = build_kandly_connect_uri(ip, port)
+token = get_or_create_bridge_token()
+uri = build_kandly_connect_uri(ip, port, token=token)
 print("\n" + "=" * 54)
 print("  Kandly conectado en segundo plano")
 print(f"  URL local : http://{ip}:{port}")

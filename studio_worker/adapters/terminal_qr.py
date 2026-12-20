@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import socket
-from typing import Iterable
+from collections.abc import Iterable
 
 # GF(256) lookup tables for Reed-Solomon over x^8 + x^4 + x^3 + x^2 + 1 (0x11d).
 _GF_EXP = [0] * 512
@@ -223,13 +223,13 @@ def _penalty_score(grid: list[list[bool]]) -> int:
         row = grid[r]
         for c in range(n - 10):
             seg = tuple(row[c : c + 11])
-            if seg == pat_a or seg == pat_b:
+            if seg in (pat_a, pat_b):
                 penalty += 40
     for c in range(n):
         col = [grid[r][c] for r in range(n)]
         for r in range(n - 10):
             seg = tuple(col[r : r + 11])
-            if seg == pat_a or seg == pat_b:
+            if seg in (pat_a, pat_b):
                 penalty += 40
 
     # N4: dark module ratio deviation from 50%.
@@ -274,9 +274,7 @@ def build_qr_matrix(text: str, *, ec_level: str = "M") -> list[list[bool]]:
                     continue
                 if dr in (-1, 7) or dc in (-1, 7):
                     set_func(r, c, False)
-                elif dr in (0, 6) or dc in (0, 6):
-                    set_func(r, c, True)
-                elif 2 <= dr <= 4 and 2 <= dc <= 4:
+                elif dr in (0, 6) or dc in (0, 6) or (2 <= dr <= 4 and 2 <= dc <= 4):
                     set_func(r, c, True)
                 else:
                     set_func(r, c, False)
@@ -422,7 +420,7 @@ def get_lan_ipv4(preferred_host: str | None = None) -> str:
     try:
         # UDP connect does not send packets, just queries the OS routing table.
         sock.connect(("10.255.255.255", 1))
-        candidate = sock.getsockname()[0]
+        candidate = str(sock.getsockname()[0])
         ip = ipaddress.ip_address(candidate)
         if not ip.is_loopback and not ip.is_link_local:
             return candidate
@@ -444,6 +442,9 @@ def get_lan_ipv4(preferred_host: str | None = None) -> str:
     return "127.0.0.1"
 
 
-def build_kandly_connect_uri(host: str, port: int) -> str:
+def build_kandly_connect_uri(host: str, port: int, token: str | None = None) -> str:
     """Build the QR deep-link URI understood by Kandly iPad scanner."""
-    return f"kandly://connect?url=http://{host}:{port}"
+    base = f"kandly://connect?url=http://{host}:{port}"
+    if token and token.strip():
+        return f"{base}&token={token.strip()}"
+    return base

@@ -1,0 +1,120 @@
+#!/Users/vero/Documents/My_notes/studio_worker/.venv/bin/python
+"""Request a live Apple Pencil capture from iPad Kandly -> Mac clipboard / Neovim cursor."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import websockets
+
+TOKEN_PATH = Path.home() / ".kandly" / "bridge_token"
+
+
+def _read_token() -> str:
+    if not TOKEN_PATH.is_file():
+        return ""
+    return TOKEN_PATH.read_text(encoding="utf-8").strip()
+
+
+def _pbcopy(text: str) -> None:
+    subprocess.run(["pbcopy"], input=text.encode("utf-8"), check=False)
+
+
+def _notify(message: str, title: str = "Kandly Pencil", *, enabled: bool = True) -> None:
+    if not enabled:
+        return
+    safe_msg = message.replace("\\", "\\\\").replace('"', '\\"')
+    safe_title = title.replace("\\", "\\\\").replace('"', '\\"')
+    subprocess.run(
+        ["osascript", "-e", f'display notification "{safe_msg}" with title "{safe_title}"'],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+async def _run_capture(
+    ws_url: str,
+    fmt: str,
+    hint: str,
+    timeout_s: float,
+) -> tuple[int, str, str]:
+    try:
+        async with websockets.connect(ws_url, max_size=25 * 1024 * 1024, open_timeout=4) as ws:
+            await ws.send(
+                json.dumps(
+                    {
+                        "type": "request_capture",
+                        "format": fmt,
+                        "hint": hint,
+                        "timeout_s": timeout_s,
+                    }
+                )
+            )
+            while True:
+                raw = await asyncio.wait_for(ws.recv(), timeout=timeout_s + 5.0)
+                msg = json.loads(raw)
+                mtype = msg.get("type")
+                if mtype == "capture_ack":
+                    continue
+                if mtype == "capture_result":
+                    return 0, str(msg.get("content", "")), ""
+                if mtype == "cancel_capture":
+                    return 2, "", "Captura cancelada en el iPad."
+                if mtype == "error":
+                    return 1, "", str(msg.get("detail") or "Error en el puente Kandly.")
+    except TimeoutError:
+        return 3, "", "Tiempo de espera agotado esperando al iPad."
+    except OSError as exc:
+        return 1, "", f"No se pudo conectar al worker Kandly ({exc})."
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Solicita una captura en vivo con Apple Pencil desde Kandly (iPad)."
+    )
+    parser.add_argument("--format", choices=["latex", "svg", "tikz"], default="latex")
+    parser.add_argument("--hint", default="", help="Pista temática opcional")
+    parser.add_argument("--target", choices=["clipboard", "stdout"], default="clipboard")
+    parser.add_argument("--timeout", type=float, default=120.0)
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--no-clipboard", action="store_true")
+    parser.add_argument("--no-notify", action="store_true")
+    args = parser.parse_args()
+
+    token = _read_token()
+    if not token:
+        msg = f"Token no encontrado en {TOKEN_PATH}. Inicia el daemon Kandly primero."
+        print(msg, file=sys.stderr)
+        return 1
+
+    ws_url = f"ws://{args.host}:{args.port}/ws/pencil-bridge?role=mac&token={token}"
+    code, content, err = asyncio.run(_run_capture(ws_url, args.format, args.hint, args.timeout))
+    if code != 0:
+        if args.target == "clipboard":
+            _notify(err, enabled=not args.no_notify)
+        print(err, file=sys.stderr)
+        return code
+
+    if not args.no_clipboard and content:
+        _pbcopy(content)
+
+    if args.target == "stdout":
+        sys.stdout.write(content)
+    else:
+        preview = content.replace("\n", " ")
+        if len(preview) > 70:
+            preview = preview[:67] + "…"
+        _notify(f"Copiado ({args.format}): {preview}", enabled=not args.no_notify)
+        print(content)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

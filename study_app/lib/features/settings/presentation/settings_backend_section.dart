@@ -16,6 +16,7 @@ class SettingsBackendSection extends StatefulWidget {
     super.key,
     required this.mode,
     required this.localUrlCtrl,
+    this.bridgeTokenCtrl,
     required this.geminiKeyCtrl,
     required this.selectedGeminiModel,
     required this.localOnlyNoAi,
@@ -34,6 +35,7 @@ class SettingsBackendSection extends StatefulWidget {
 
   final BackendMode mode;
   final TextEditingController localUrlCtrl;
+  final TextEditingController? bridgeTokenCtrl;
   final TextEditingController geminiKeyCtrl;
   final String selectedGeminiModel;
   final bool localOnlyNoAi;
@@ -278,6 +280,17 @@ class _SettingsBackendSectionState extends State<SettingsBackendSection> {
                         hintText: 'http://192.168.1.50:8765',
                       ),
                     ),
+                    if (widget.bridgeTokenCtrl != null) ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: widget.bridgeTokenCtrl,
+                        style: AppTheme.monoData(context, color: k.inkPrimary),
+                        decoration: const InputDecoration(
+                          labelText: 'Token puente Apple Pencil (opcional)',
+                          hintText: 'Se llena automáticamente al escanear el QR',
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 10),
                     Align(
                       alignment: Alignment.centerLeft,

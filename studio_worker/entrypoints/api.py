@@ -7,34 +7,66 @@ import mimetypes
 import os
 import tempfile
 import threading
+import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import structlog
 import uvicorn
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from studio_worker.adapters.llm_router import LlmPort, ModelRouter
+from studio_worker.adapters.local_models import (
+    DEFAULT_WHISPER_MODEL,
+    get_local_registry,
+    get_process_rss_mb,
+)
+from studio_worker.adapters.obsidian_pdf_materializer import notebook_vault_dir, safe_fs_name
+from studio_worker.adapters.terminal_qr import get_lan_ipv4
 from studio_worker.adapters.vault_sqlite import VaultRepository
 from studio_worker.config import AppConfig, load_app_config
 from studio_worker.domain.contracts import (
     CardDto,
     CardsListResponse,
+    DesktopBonjourInfo,
+    DesktopBridgeInfo,
+    DesktopFsrsInfo,
+    DesktopIpadInfo,
+    DesktopLocalModelsInfo,
+    DesktopLocalModelSlot,
+    DesktopNotebookPaths,
+    DesktopRecentNotebook,
+    DesktopSummaryResponse,
+    DesktopWorkerInfo,
     EvaluateRequest,
     HealthResponse,
     HomeMetricsResponse,
+    LocalTranscribeRequest,
+    LocalTranscribeResponse,
     OverrideRatingRequest,
     OverrideRatingResponse,
     PencilToLatexRequest,
     PencilToLatexResponse,
+    UnloadModelsRequest,
+    UnloadModelsResponse,
 )
 from studio_worker.domain.notebook_models import BatchDeleteRequest, BatchDeleteResponse
 from studio_worker.entrypoints.notebooks_router import build_notebooks_router
 from studio_worker.services.evaluator import evaluate_answer, override_card_rating
 from studio_worker.services.pencil import recognize_handwritten_math
+from studio_worker.services.pencil_bridge import (
+    BridgeCancelCapture,
+    BridgeCaptureResult,
+    BridgeRequestCapture,
+    BridgeSubmitCapture,
+    PencilBridgeHub,
+    get_or_create_bridge_token,
+    verify_bridge_token,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -43,6 +75,73 @@ mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("image/svg+xml", ".svg")
 
 MAX_REQUEST_BODY_BYTES = 25 * 1024 * 1024
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
+
+
+class DesktopRuntimeState:
+    """Thread-safe runtime telemetry for the local desktop widget and API."""
+
+    def __init__(
+        self,
+        *,
+        host: str = "127.0.0.1",
+        port: int = 8765,
+        bonjour_active: bool = False,
+        bonjour_service_name: str | None = None,
+    ) -> None:
+        self._lock = threading.Lock()
+        self.started_at_monotonic = time.monotonic()
+        self.host = host
+        self.port = port
+        self.bonjour_active = bonjour_active
+        self.bonjour_service_name = bonjour_service_name
+        self._last_lan_client_ip: str | None = None
+        self._last_lan_seen_at: str | None = None
+        self._last_lan_seen_monotonic: float | None = None
+
+    def record_client_ip(self, client_ip: str) -> None:
+        clean = (client_ip or "").strip()
+        if not clean or clean in _LOOPBACK_HOSTS:
+            return
+        with self._lock:
+            self._last_lan_client_ip = clean
+            self._last_lan_seen_at = datetime.now(UTC).isoformat()
+            self._last_lan_seen_monotonic = time.monotonic()
+
+    def snapshot_ipad(self, *, bridge_clients: int = 0) -> DesktopIpadInfo:
+        now = time.monotonic()
+        with self._lock:
+            ip = self._last_lan_client_ip
+            seen_at = self._last_lan_seen_at
+            seen_mono = self._last_lan_seen_monotonic
+        seconds_since = round(max(0.0, now - seen_mono), 1) if seen_mono is not None else None
+        bridge_connected = bridge_clients > 0
+        connected_recently = bridge_connected or (seconds_since is not None and seconds_since <= 300.0)
+        return DesktopIpadInfo(
+            connected_recently=connected_recently,
+            bridge_connected=bridge_connected,
+            last_seen_at=seen_at,
+            last_client_ip=ip,
+            seconds_since_last_seen=seconds_since,
+        )
+
+
+def is_loopback_request(request: Request) -> bool:
+    """Return True only when the direct peer and any forwarded header are loopback."""
+    client_host = (request.client.host if request.client else "").strip()
+    if client_host not in _LOOPBACK_HOSTS:
+        return False
+    forwarded = request.headers.get("x-forwarded-for", "").strip()
+    if forwarded:
+        first_hop = forwarded.split(",", 1)[0].strip()
+        if first_hop and first_hop not in _LOOPBACK_HOSTS:
+            return False
+    return True
+
+
+def _require_loopback(request: Request) -> None:
+    if not is_loopback_request(request):
+        raise HTTPException(status_code=403, detail="Endpoint restricted to localhost")
 
 
 def _serialize_card(c: dict[str, Any]) -> CardDto:
@@ -69,9 +168,13 @@ def _allowed_origins_from_env() -> list[str]:
 def create_app(
     cfg: AppConfig | None = None,
     router: LlmPort | None = None,
+    runtime_state: DesktopRuntimeState | None = None,
 ) -> FastAPI:
     resolved_cfg = cfg or load_app_config()
     resolved_router: LlmPort = router or ModelRouter()
+    runtime = runtime_state or DesktopRuntimeState()
+    bridge_token = get_or_create_bridge_token()
+    bridge_hub = PencilBridgeHub(router=resolved_router, token=bridge_token)
     vault_lock = threading.Lock()
 
     app = FastAPI(
@@ -79,6 +182,8 @@ def create_app(
         version="0.2.0",
         description="Typed FastAPI mirror of Kandly LocalVault, FSRS v6, Socratic evaluator, and PWA static host.",
     )
+    app.state.desktop_runtime = runtime
+    app.state.pencil_bridge = bridge_hub
     app.add_middleware(GZipMiddleware, minimum_size=512)
     app.add_middleware(
         CORSMiddleware,
@@ -91,6 +196,8 @@ def create_app(
 
     @app.middleware("http")
     async def enforce_body_limit(request: Request, call_next: Any) -> Response:
+        if request.client and request.client.host:
+            runtime.record_client_ip(request.client.host)
         cl_raw = request.headers.get("content-length")
         if cl_raw is not None:
             try:
@@ -113,6 +220,119 @@ def create_app(
             finally:
                 vault.close()
         return HealthResponse(ok=True, mode="local_vault", cards_count=len(cards), due_count=len(due))
+
+    @app.get("/api/desktop/summary", response_model=DesktopSummaryResponse)
+    def desktop_summary(
+        request: Request,
+        recent_limit: int = Query(default=5, ge=1, le=20),
+    ) -> DesktopSummaryResponse:
+        _require_loopback(request)
+        with vault_lock:
+            vault = _open_vault()
+            try:
+                metrics = vault.get_home_metrics()
+                all_notebooks = vault.list_studio_notebooks()[:recent_limit]
+            finally:
+                vault.close()
+
+        recent_items: list[DesktopRecentNotebook] = []
+        vault_dir = resolved_cfg.paths.vault_dir
+        for nb in all_notebooks:
+            nb_dir = notebook_vault_dir(vault_dir, nb["subject_area"], nb["title"])
+            stem = safe_fs_name(nb["title"], "Notebook")
+            pdf_p = nb_dir / f"{stem}.pdf"
+            md_p = nb_dir / f"{stem}.md"
+            tex_p = nb_dir / f"{stem}.tex"
+            recent_items.append(
+                DesktopRecentNotebook(
+                    id=str(nb["id"]),
+                    title=str(nb["title"]),
+                    subject_area=str(nb["subject_area"]),
+                    page_count=int(nb.get("page_count") or 0),
+                    updated_at=str(nb.get("updated_at") or ""),
+                    materialized=pdf_p.is_file() or md_p.is_file(),
+                    paths=DesktopNotebookPaths(
+                        dir=str(nb_dir),
+                        pdf=str(pdf_p) if pdf_p.is_file() else None,
+                        markdown=str(md_p) if md_p.is_file() else None,
+                        latex=str(tex_p) if tex_p.is_file() else None,
+                    ),
+                )
+            )
+
+        reg_status = get_local_registry().status()
+        rss_mb = float(reg_status.get("rss_mb", get_process_rss_mb()))
+        lan_ip = get_lan_ipv4(None if runtime.host in ("0.0.0.0", "127.0.0.1", "::") else runtime.host)
+        next_due = metrics.get("next_due_card")
+        bridge_hub = getattr(app.state, "pencil_bridge", None)
+        bridge_raw = bridge_hub.status() if bridge_hub is not None else {"ipad_clients": 0, "pending_captures": 0}
+        bridge_info = DesktopBridgeInfo(**bridge_raw)
+
+        return DesktopSummaryResponse(
+            worker=DesktopWorkerInfo(
+                ok=True,
+                pid=os.getpid(),
+                host=runtime.host,
+                port=runtime.port,
+                lan_ip=lan_ip,
+                lan_url=f"http://{lan_ip}:{runtime.port}",
+                rss_mb=rss_mb,
+                uptime_seconds=round(max(0.0, time.monotonic() - runtime.started_at_monotonic), 1),
+            ),
+            bonjour=DesktopBonjourInfo(
+                active=runtime.bonjour_active,
+                service_type="_kandly._tcp",
+                service_name=runtime.bonjour_service_name,
+            ),
+            ipad=runtime.snapshot_ipad(bridge_clients=bridge_info.ipad_clients),
+            bridge=bridge_info,
+            fsrs=DesktopFsrsInfo(
+                due_today=int(metrics.get("due_count") or 0),
+                active_total=int(metrics.get("active_total") or 0),
+                backlog_count=int(metrics.get("backlog_count") or 0),
+                released_today_count=int(metrics.get("released_today_count") or 0),
+                streak_days=int(metrics.get("streak_days") or 0),
+                pending_hypercorrections=int(metrics.get("pending_hypercorrections") or 0),
+                next_due_title=str(next_due["title"]) if next_due else None,
+                next_due_subject=str(next_due["subject_area"]) if (next_due and next_due.get("subject_area")) else None,
+            ),
+            recent_notebooks=recent_items,
+            local_models=DesktopLocalModelsInfo(
+                ttl_seconds=float(reg_status["ttl_seconds"]),
+                rss_mb=rss_mb,
+                loaded_slots=list(reg_status.get("loaded_slots") or []),
+                in_flight_slots=list(reg_status.get("in_flight_slots") or []),
+                embeddings=DesktopLocalModelSlot(**{
+                    k: reg_status["embeddings"][k]
+                    for k in ("loaded", "model_id", "idle_seconds", "in_flight")
+                }),
+                math_ocr=DesktopLocalModelSlot(**{
+                    k: reg_status["math_ocr"][k]
+                    for k in ("loaded", "model_id", "idle_seconds", "in_flight")
+                }),
+                whisper=DesktopLocalModelSlot(**{
+                    k: reg_status["whisper"][k]
+                    for k in ("loaded", "model_id", "idle_seconds", "in_flight")
+                }),
+            ),
+        )
+
+    @app.post("/api/local-models/unload", response_model=UnloadModelsResponse)
+    def unload_local_models(
+        request: Request,
+        body: UnloadModelsRequest | None = None,
+    ) -> UnloadModelsResponse:
+        _require_loopback(request)
+        slot = body.slot if body is not None else "all"
+        rss_before = get_process_rss_mb()
+        unloaded = get_local_registry().unload_slot(slot)
+        rss_after = get_process_rss_mb()
+        return UnloadModelsResponse(
+            ok=True,
+            unloaded_slots=unloaded,
+            rss_mb_before=rss_before,
+            rss_mb_after=rss_after,
+        )
 
     @app.get("/metrics/home", response_model=HomeMetricsResponse)
     def metrics_home() -> HomeMetricsResponse:
@@ -180,12 +400,48 @@ def create_app(
             img_bytes = base64.b64decode(body.image_base64)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Invalid base64 image: {exc}") from exc
-        res = recognize_handwritten_math(
-            img_bytes,
-            resolved_router,
-            context_hint=body.context_hint,
-        )
+        try:
+            res = recognize_handwritten_math(
+                img_bytes,
+                resolved_router,
+                context_hint=body.context_hint,
+                local_only=body.local_only,
+            )
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
         return PencilToLatexResponse(**res)
+
+    @app.post("/api/local/transcribe", response_model=LocalTranscribeResponse)
+    def local_transcribe(request: Request, body: LocalTranscribeRequest) -> LocalTranscribeResponse:
+        _require_loopback(request)
+        try:
+            audio_bytes = base64.b64decode(body.audio_base64)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid base64 audio: {exc}") from exc
+        if not audio_bytes:
+            raise HTTPException(status_code=400, detail="Empty audio payload")
+
+        mime = body.mime_type.lower()
+        suffix = (
+            ".webm"
+            if "webm" in mime
+            else (".m4a" if ("mp4" in mime or "m4a" in mime) else (".ogg" if "ogg" in mime else ".wav"))
+        )
+        reg = get_local_registry()
+        if not reg.is_spec_available(f"local/mlx-whisper/{DEFAULT_WHISPER_MODEL}"):
+            raise HTTPException(
+                status_code=503,
+                detail=f"Local MLX Whisper model '{DEFAULT_WHISPER_MODEL}' is not available offline.",
+            )
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=True) as tmp:
+            tmp.write(audio_bytes)
+            tmp.flush()
+            text = reg.transcribe_audio(
+                Path(tmp.name),
+                glossary_terms=body.glossary_terms or None,
+                model_id=DEFAULT_WHISPER_MODEL,
+            )
+        return LocalTranscribeResponse(text=text, model_id=DEFAULT_WHISPER_MODEL)
 
     @app.post("/functions/v1/evaluate-answer")
     def evaluate_endpoint(body: EvaluateRequest) -> JSONResponse:
@@ -273,6 +529,104 @@ def create_app(
                 vault.close()
         return OverrideRatingResponse(**res)
 
+    @app.post("/api/pencil-bridge/{capture_id}/submit", response_model=BridgeCaptureResult)
+    async def submit_bridge_capture_http(
+        capture_id: str,
+        request: Request,
+        body: BridgeSubmitCapture,
+    ) -> BridgeCaptureResult:
+        token_hdr = request.headers.get("x-kandly-bridge-token", "")
+        if not verify_bridge_token(token_hdr, bridge_hub.token):
+            raise HTTPException(status_code=401, detail="Invalid bridge token")
+        if body.capture_id != capture_id:
+            body = body.model_copy(update={"capture_id": capture_id})
+        try:
+            return await bridge_hub.submit_capture(body)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.websocket("/ws/pencil-bridge")
+    async def pencil_bridge_ws(
+        websocket: WebSocket,
+        role: str = Query(default="ipad"),
+        token: str = Query(default=""),
+    ) -> None:
+        if not verify_bridge_token(token, bridge_hub.token):
+            await websocket.close(code=1008)
+            return
+        if role not in ("ipad", "mac"):
+            await websocket.close(code=1003)
+            return
+        await websocket.accept()
+        if websocket.client and websocket.client.host:
+            runtime.record_client_ip(websocket.client.host)
+
+        if role == "ipad":
+            await bridge_hub.register_ipad(websocket)
+            try:
+                while True:
+                    msg = await websocket.receive_json()
+                    if not isinstance(msg, dict):
+                        continue
+                    mtype = msg.get("type")
+                    if mtype == "ping":
+                        await websocket.send_json({"type": "pong"})
+                    elif mtype == "submit_capture":
+                        try:
+                            submit = BridgeSubmitCapture.model_validate(msg)
+                            res = await bridge_hub.submit_capture(submit)
+                            await websocket.send_json(
+                                {"type": "submit_ok", "capture_id": res.capture_id}
+                            )
+                        except Exception as exc:
+                            await websocket.send_json({"type": "error", "detail": str(exc)})
+                    elif mtype == "cancel_capture":
+                        try:
+                            cancel = BridgeCancelCapture.model_validate(msg)
+                            await bridge_hub.cancel_capture(cancel)
+                        except Exception as exc:
+                            await websocket.send_json({"type": "error", "detail": str(exc)})
+            except WebSocketDisconnect:
+                pass
+            finally:
+                bridge_hub.unregister_ipad(websocket)
+            return
+
+        # role == "mac"
+        active_capture_id: str | None = None
+        try:
+            while True:
+                msg = await websocket.receive_json()
+                if not isinstance(msg, dict):
+                    continue
+                mtype = msg.get("type")
+                if mtype == "ping":
+                    await websocket.send_json({"type": "pong"})
+                elif mtype == "request_capture":
+                    try:
+                        req = BridgeRequestCapture.model_validate(msg)
+                        pending = await bridge_hub.start_capture(req, mac_ws=websocket)
+                        active_capture_id = pending.capture_id
+                        await websocket.send_json(
+                            {"type": "capture_ack", "capture_id": pending.capture_id}
+                        )
+                    except Exception as exc:
+                        await websocket.send_json({"type": "error", "detail": str(exc)})
+                elif mtype == "cancel_capture":
+                    try:
+                        cancel = BridgeCancelCapture.model_validate(msg)
+                        await bridge_hub.cancel_capture(cancel)
+                        active_capture_id = None
+                    except Exception as exc:
+                        await websocket.send_json({"type": "error", "detail": str(exc)})
+        except WebSocketDisconnect:
+            pass
+        finally:
+            if active_capture_id is not None:
+                bridge_hub.discard_capture(active_capture_id)
+
     app.include_router(
         build_notebooks_router(
             cfg=resolved_cfg,
@@ -314,8 +668,13 @@ def export_openapi_schema(output_path: Path, cfg: AppConfig | None = None) -> Pa
     return output_path
 
 
-def run_local_server(host: str = "127.0.0.1", port: int = 8765) -> None:
+def run_local_server(
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    runtime_state: DesktopRuntimeState | None = None,
+) -> None:
     cfg = load_app_config()
-    app = create_app(cfg=cfg)
+    rt = runtime_state or DesktopRuntimeState(host=host, port=port)
+    app = create_app(cfg=cfg, runtime_state=rt)
     logger.info("kandly_local_api_starting", host=host, port=port)
     uvicorn.run(app, host=host, port=port, log_level="info")

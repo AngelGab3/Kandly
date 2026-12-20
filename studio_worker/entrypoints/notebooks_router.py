@@ -10,7 +10,6 @@ import threading
 from pathlib import Path
 from typing import Any
 
-import pymupdf as fitz  # PyMuPDF
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 
@@ -511,6 +510,8 @@ def build_notebooks_router(
         if not pdf_file.is_relative_to(cfg.paths.vault_dir.resolve()) or not pdf_file.is_file():
             raise HTTPException(status_code=404, detail="PDF background file missing")
 
+        import pymupdf as fitz
+
         with fitz.open(pdf_file) as pdf_doc:
             idx_int = int(pdf_idx)
             if idx_int < 0 or idx_int >= pdf_doc.page_count:
@@ -718,15 +719,36 @@ def build_notebooks_router(
 
     @api.get("/search/notebooks", response_model=NotebookSearchResponse)
     def search_notebooks_endpoint(
+        request: Request,
         q: str = Query(min_length=1),
         limit: int = Query(default=15, ge=1, le=50),
+        include_paths: bool = Query(default=False),
     ) -> NotebookSearchResponse:
+        client_host = (request.client.host if request.client else "").strip()
+        forwarded = request.headers.get("x-forwarded-for", "").strip()
+        first_hop = forwarded.split(",", 1)[0].strip() if forwarded else ""
+        is_loopback = client_host in ("127.0.0.1", "::1", "localhost", "testclient") and (
+            not first_hop or first_hop in ("127.0.0.1", "::1", "localhost", "testclient")
+        )
         with vault_lock:
             vault = _open_vault()
             try:
                 hits = search_notebooks_semantic(q, vault=vault, router=router_llm, limit=limit)
             finally:
                 vault.close()
+        if include_paths and is_loopback:
+            for hit in hits:
+                nb_dir = notebook_vault_dir(cfg.paths.vault_dir, hit.subject_area, hit.notebook_title)
+                stem = safe_fs_name(hit.notebook_title, "Notebook")
+                pdf_p = nb_dir / f"{stem}.pdf"
+                md_p = nb_dir / f"{stem}.md"
+                tex_p = nb_dir / f"{stem}.tex"
+                if pdf_p.is_file():
+                    hit.pdf_path = str(pdf_p)
+                if md_p.is_file():
+                    hit.markdown_path = str(md_p)
+                if tex_p.is_file():
+                    hit.latex_path = str(tex_p)
         return NotebookSearchResponse(query=q, hits=hits)
 
     # ---------------- Git Time Machine & Finder Readings ----------------

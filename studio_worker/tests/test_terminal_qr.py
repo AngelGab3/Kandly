@@ -5,8 +5,6 @@ from __future__ import annotations
 import ipaddress
 
 import pytest
-from typer.testing import CliRunner
-
 from studio_worker.adapters.terminal_qr import (
     build_kandly_connect_uri,
     build_qr_matrix,
@@ -14,6 +12,7 @@ from studio_worker.adapters.terminal_qr import (
     render_qr_terminal,
 )
 from studio_worker.entrypoints.cli import app
+from typer.testing import CliRunner
 
 
 def _has_finder_pattern(matrix: list[list[bool]], top: int, left: int) -> bool:

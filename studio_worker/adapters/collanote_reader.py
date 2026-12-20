@@ -10,10 +10,12 @@ import struct
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import pymupdf as fitz  # PyMuPDF
 from PIL import Image, ImageDraw
+
+if TYPE_CHECKING:
+    import pymupdf as fitz
 
 from studio_worker.adapters.state_store import StateStore
 from studio_worker.config import AppConfig
@@ -215,6 +217,8 @@ def read_cnote_metadata(zf: zipfile.ZipFile) -> dict[str, Any]:
 
 def compute_pdf_page_hash(page: fitz.Page) -> str:
     """Hash both structured text and low-DPI visual render so scanned/graphical PDFs never collide."""
+    import pymupdf as fitz
+
     h = hashlib.sha256()
     rawdict = page.get_text("rawdict")
     h.update(json.dumps(rawdict, sort_keys=True, default=str).encode("utf-8"))
@@ -293,6 +297,8 @@ def scan_sources(
                 continue
 
             try:
+                import pymupdf as fitz
+
                 with fitz.open(path) as doc:
                     page_count = doc.page_count
                     changed = []
@@ -373,6 +379,8 @@ def _try_render_imported_pdf_bg(
         if not raw_b64:
             continue
         try:
+            import pymupdf as fitz
+
             pdf_bytes = base64.b64decode(raw_b64)
             with fitz.open(stream=pdf_bytes, filetype="pdf") as doc:
                 if 0 <= page_index < doc.page_count:
@@ -466,6 +474,8 @@ def render_pdf_page_to_png(
     dpi: int = 220,
 ) -> dict[str, Any]:
     """Rasterize a single page from a standard PDF into PNG."""
+    import pymupdf as fitz
+
     out_png_path = Path(out_png_path)
     out_png_path.parent.mkdir(parents=True, exist_ok=True)
     with fitz.open(pdf_path) as doc:

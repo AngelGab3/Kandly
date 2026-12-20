@@ -24,6 +24,93 @@
         }
       }
     },
+    "/api/desktop/summary": {
+      "get": {
+        "summary": "Desktop Summary",
+        "operationId": "desktop_summary_api_desktop_summary_get",
+        "parameters": [
+          {
+            "name": "recent_limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 20,
+              "minimum": 1,
+              "default": 5,
+              "title": "Recent Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopSummaryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/local-models/unload": {
+      "post": {
+        "summary": "Unload Local Models",
+        "operationId": "unload_local_models_api_local_models_unload_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/UnloadModelsRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnloadModelsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/metrics/home": {
       "get": {
         "summary": "Metrics Home",
@@ -244,6 +331,44 @@
         }
       }
     },
+    "/api/local/transcribe": {
+      "post": {
+        "summary": "Local Transcribe",
+        "operationId": "local_transcribe_api_local_transcribe_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalTranscribeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalTranscribeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/functions/v1/evaluate-answer": {
       "post": {
         "summary": "Evaluate Endpoint",
@@ -361,6 +486,55 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OverrideRatingResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/pencil-bridge/{capture_id}/submit": {
+      "post": {
+        "summary": "Submit Bridge Capture Http",
+        "operationId": "submit_bridge_capture_http_api_pencil_bridge__capture_id__submit_post",
+        "parameters": [
+          {
+            "name": "capture_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Capture Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BridgeSubmitCapture"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BridgeCaptureResult"
                 }
               }
             }
@@ -1589,6 +1763,16 @@
               "default": 15,
               "title": "Limit"
             }
+          },
+          {
+            "name": "include_paths",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Paths"
+            }
           }
         ],
         "responses": {
@@ -1882,6 +2066,162 @@
         },
         "type": "object",
         "title": "BatchDeleteResponse"
+      },
+      "BridgeCaptureResult": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "capture_result",
+            "title": "Type",
+            "default": "capture_result"
+          },
+          "capture_id": {
+            "type": "string",
+            "title": "Capture Id"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "latex",
+              "svg",
+              "tikz"
+            ],
+            "title": "Format"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "capture_id",
+          "format",
+          "content"
+        ],
+        "title": "BridgeCaptureResult"
+      },
+      "BridgePoint": {
+        "properties": {
+          "x": {
+            "type": "number",
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "title": "Y"
+          },
+          "p": {
+            "type": "number",
+            "title": "P",
+            "default": 1.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "x",
+          "y"
+        ],
+        "title": "BridgePoint"
+      },
+      "BridgeStroke": {
+        "properties": {
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/BridgePoint"
+            },
+            "type": "array",
+            "title": "Points"
+          },
+          "width": {
+            "type": "number",
+            "title": "Width",
+            "default": 2.4
+          },
+          "color": {
+            "type": "string",
+            "title": "Color",
+            "default": "#1a1816"
+          }
+        },
+        "type": "object",
+        "title": "BridgeStroke"
+      },
+      "BridgeSubmitCapture": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "submit_capture",
+            "title": "Type",
+            "default": "submit_capture"
+          },
+          "capture_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Capture Id"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "latex",
+              "svg",
+              "tikz"
+            ],
+            "title": "Format",
+            "default": "latex"
+          },
+          "image_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Base64"
+          },
+          "strokes": {
+            "items": {
+              "$ref": "#/components/schemas/BridgeStroke"
+            },
+            "type": "array",
+            "title": "Strokes"
+          },
+          "canvas_width": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Canvas Width",
+            "default": 640.0
+          },
+          "canvas_height": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Canvas Height",
+            "default": 360.0
+          },
+          "hint": {
+            "type": "string",
+            "title": "Hint",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "capture_id"
+        ],
+        "title": "BridgeSubmitCapture"
       },
       "CanvasObjectDto": {
         "properties": {
@@ -2439,6 +2779,412 @@
           "title"
         ],
         "title": "CreateNotebookRequest"
+      },
+      "DesktopBonjourInfo": {
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "title": "Active",
+            "default": false
+          },
+          "service_type": {
+            "type": "string",
+            "title": "Service Type",
+            "default": "_kandly._tcp"
+          },
+          "service_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service Name"
+          }
+        },
+        "type": "object",
+        "title": "DesktopBonjourInfo"
+      },
+      "DesktopBridgeInfo": {
+        "properties": {
+          "ipad_clients": {
+            "type": "integer",
+            "title": "Ipad Clients",
+            "default": 0
+          },
+          "pending_captures": {
+            "type": "integer",
+            "title": "Pending Captures",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "DesktopBridgeInfo"
+      },
+      "DesktopFsrsInfo": {
+        "properties": {
+          "due_today": {
+            "type": "integer",
+            "title": "Due Today",
+            "default": 0
+          },
+          "active_total": {
+            "type": "integer",
+            "title": "Active Total",
+            "default": 0
+          },
+          "backlog_count": {
+            "type": "integer",
+            "title": "Backlog Count",
+            "default": 0
+          },
+          "released_today_count": {
+            "type": "integer",
+            "title": "Released Today Count",
+            "default": 0
+          },
+          "streak_days": {
+            "type": "integer",
+            "title": "Streak Days",
+            "default": 0
+          },
+          "pending_hypercorrections": {
+            "type": "integer",
+            "title": "Pending Hypercorrections",
+            "default": 0
+          },
+          "next_due_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due Title"
+          },
+          "next_due_subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due Subject"
+          }
+        },
+        "type": "object",
+        "title": "DesktopFsrsInfo"
+      },
+      "DesktopIpadInfo": {
+        "properties": {
+          "connected_recently": {
+            "type": "boolean",
+            "title": "Connected Recently",
+            "default": false
+          },
+          "bridge_connected": {
+            "type": "boolean",
+            "title": "Bridge Connected",
+            "default": false
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "last_client_ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Client Ip"
+          },
+          "seconds_since_last_seen": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds Since Last Seen"
+          }
+        },
+        "type": "object",
+        "title": "DesktopIpadInfo"
+      },
+      "DesktopLocalModelSlot": {
+        "properties": {
+          "loaded": {
+            "type": "boolean",
+            "title": "Loaded",
+            "default": false
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "idle_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idle Seconds"
+          },
+          "in_flight": {
+            "type": "boolean",
+            "title": "In Flight",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "DesktopLocalModelSlot"
+      },
+      "DesktopLocalModelsInfo": {
+        "properties": {
+          "ttl_seconds": {
+            "type": "number",
+            "title": "Ttl Seconds"
+          },
+          "rss_mb": {
+            "type": "number",
+            "title": "Rss Mb"
+          },
+          "loaded_slots": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Loaded Slots"
+          },
+          "in_flight_slots": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "In Flight Slots"
+          },
+          "embeddings": {
+            "$ref": "#/components/schemas/DesktopLocalModelSlot"
+          },
+          "math_ocr": {
+            "$ref": "#/components/schemas/DesktopLocalModelSlot"
+          },
+          "whisper": {
+            "$ref": "#/components/schemas/DesktopLocalModelSlot"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ttl_seconds",
+          "rss_mb",
+          "embeddings",
+          "math_ocr",
+          "whisper"
+        ],
+        "title": "DesktopLocalModelsInfo"
+      },
+      "DesktopNotebookPaths": {
+        "properties": {
+          "dir": {
+            "type": "string",
+            "title": "Dir"
+          },
+          "pdf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pdf"
+          },
+          "markdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Markdown"
+          },
+          "latex": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latex"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dir"
+        ],
+        "title": "DesktopNotebookPaths"
+      },
+      "DesktopRecentNotebook": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "subject_area": {
+            "type": "string",
+            "title": "Subject Area"
+          },
+          "page_count": {
+            "type": "integer",
+            "title": "Page Count",
+            "default": 0
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At",
+            "default": ""
+          },
+          "materialized": {
+            "type": "boolean",
+            "title": "Materialized",
+            "default": false
+          },
+          "paths": {
+            "$ref": "#/components/schemas/DesktopNotebookPaths"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "subject_area",
+          "paths"
+        ],
+        "title": "DesktopRecentNotebook"
+      },
+      "DesktopSummaryResponse": {
+        "properties": {
+          "worker": {
+            "$ref": "#/components/schemas/DesktopWorkerInfo"
+          },
+          "bonjour": {
+            "$ref": "#/components/schemas/DesktopBonjourInfo"
+          },
+          "ipad": {
+            "$ref": "#/components/schemas/DesktopIpadInfo"
+          },
+          "bridge": {
+            "$ref": "#/components/schemas/DesktopBridgeInfo"
+          },
+          "fsrs": {
+            "$ref": "#/components/schemas/DesktopFsrsInfo"
+          },
+          "recent_notebooks": {
+            "items": {
+              "$ref": "#/components/schemas/DesktopRecentNotebook"
+            },
+            "type": "array",
+            "title": "Recent Notebooks"
+          },
+          "local_models": {
+            "$ref": "#/components/schemas/DesktopLocalModelsInfo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "worker",
+          "bonjour",
+          "ipad",
+          "fsrs",
+          "local_models"
+        ],
+        "title": "DesktopSummaryResponse"
+      },
+      "DesktopWorkerInfo": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "pid": {
+            "type": "integer",
+            "title": "Pid"
+          },
+          "host": {
+            "type": "string",
+            "title": "Host"
+          },
+          "port": {
+            "type": "integer",
+            "title": "Port"
+          },
+          "lan_ip": {
+            "type": "string",
+            "title": "Lan Ip"
+          },
+          "lan_url": {
+            "type": "string",
+            "title": "Lan Url"
+          },
+          "rss_mb": {
+            "type": "number",
+            "title": "Rss Mb"
+          },
+          "uptime_seconds": {
+            "type": "number",
+            "title": "Uptime Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pid",
+          "host",
+          "port",
+          "lan_ip",
+          "lan_url",
+          "rss_mb",
+          "uptime_seconds"
+        ],
+        "title": "DesktopWorkerInfo"
       },
       "EvaluateRequest": {
         "properties": {
@@ -3436,6 +4182,50 @@
         ],
         "title": "LassoGraphicResponse"
       },
+      "LocalTranscribeRequest": {
+        "properties": {
+          "audio_base64": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Audio Base64"
+          },
+          "mime_type": {
+            "type": "string",
+            "title": "Mime Type",
+            "default": "audio/wav"
+          },
+          "glossary_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Glossary Terms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "audio_base64"
+        ],
+        "title": "LocalTranscribeRequest"
+      },
+      "LocalTranscribeResponse": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "model_id": {
+            "type": "string",
+            "title": "Model Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "model_id"
+        ],
+        "title": "LocalTranscribeResponse"
+      },
       "NotebookAnchorsResponse": {
         "properties": {
           "notebook_id": {
@@ -3851,6 +4641,39 @@
           "score": {
             "type": "number",
             "title": "Score"
+          },
+          "pdf_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pdf Path"
+          },
+          "markdown_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Markdown Path"
+          },
+          "latex_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latex Path"
           }
         },
         "type": "object",
@@ -4236,6 +5059,11 @@
               }
             ],
             "title": "Card Id"
+          },
+          "local_only": {
+            "type": "boolean",
+            "title": "Local Only",
+            "default": false
           }
         },
         "type": "object",
@@ -4437,6 +5265,53 @@
           "avg_stability"
         ],
         "title": "SubjectMasteryStat"
+      },
+      "UnloadModelsRequest": {
+        "properties": {
+          "slot": {
+            "type": "string",
+            "enum": [
+              "all",
+              "embeddings",
+              "math_ocr",
+              "whisper"
+            ],
+            "title": "Slot",
+            "default": "all"
+          }
+        },
+        "type": "object",
+        "title": "UnloadModelsRequest"
+      },
+      "UnloadModelsResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "unloaded_slots": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unloaded Slots"
+          },
+          "rss_mb_before": {
+            "type": "number",
+            "title": "Rss Mb Before"
+          },
+          "rss_mb_after": {
+            "type": "number",
+            "title": "Rss Mb After"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rss_mb_before",
+          "rss_mb_after"
+        ],
+        "title": "UnloadModelsResponse"
       },
       "UpdateFolderRequest": {
         "properties": {

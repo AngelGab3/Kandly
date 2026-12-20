@@ -386,3 +386,102 @@ def test_load_audio_16k_mono_reads_pcm16_wav_without_ffmpeg(tmp_path: Path) -> N
     assert abs(float(loaded[1]) - 0.5) < 1e-3
     assert abs(float(loaded[2]) + 0.5) < 1e-3
 
+
+def test_local_model_registry_hybrid_mutual_exclusion_and_inflight(tmp_path: Path) -> None:
+    class _StubEmb:
+        def __init__(self, model_id: str) -> None:
+            self.model_id = model_id
+            self.unloaded = False
+            self.is_loaded = True
+
+        def embed(self, texts: list[str], *, is_query: bool = False) -> list[list[float]]:
+            return [[0.1, 0.2] for _ in texts]
+
+        def unload(self) -> None:
+            self.unloaded = True
+            self.is_loaded = False
+
+    class _StubOcr:
+        def __init__(self, model_id: str) -> None:
+            self.model_id = model_id
+            self.unloaded = False
+            self.is_loaded = True
+
+        def recognize(self, image_source: Path | bytes) -> dict[str, Any]:
+            return {"latex": "x^2", "confidence": 0.99}
+
+        def unload(self) -> None:
+            self.unloaded = True
+            self.is_loaded = False
+
+    class _StubWhisper:
+        def __init__(self, model_id: str) -> None:
+            self.model_id = model_id
+            self.unloaded = False
+            self.is_loaded = True
+
+        def transcribe(self, audio_path: Path, glossary_terms: list[str] | None = None) -> str:
+            return "hola mundo"
+
+        def unload(self) -> None:
+            self.unloaded = True
+            self.is_loaded = False
+
+    reg = LocalModelRegistry(ttl_seconds=240.0)
+    wav = tmp_path / "a.wav"
+    wav.write_bytes(b"wav")
+    img = tmp_path / "f.png"
+    img.write_bytes(b"png")
+
+    with (
+        patch("studio_worker.adapters.local_models.LocalEmbeddingEngine", _StubEmb),
+        patch("studio_worker.adapters.local_models.LocalMathOcrEngine", _StubOcr),
+        patch("studio_worker.adapters.local_models.LocalWhisperEngine", _StubWhisper),
+    ):
+        # Hybrid mode: embeddings + math_ocr may coexist.
+        reg.embed_texts(["Gauss"])
+        reg.recognize_math(img)
+        st = reg.status()
+        assert st["embeddings"]["loaded"] is True
+        assert st["math_ocr"]["loaded"] is True
+        assert set(st["loaded_slots"]) == {"embeddings", "math_ocr"}
+
+        # Loading whisper proactively evicts BOTH embeddings and math_ocr.
+        old_emb = reg._embeddings
+        old_ocr = reg._math_ocr
+        assert reg.transcribe_audio(wav) == "hola mundo"
+        assert old_emb is not None and old_emb.unloaded is True  # type: ignore[attr-defined]
+        assert old_ocr is not None and old_ocr.unloaded is True  # type: ignore[attr-defined]
+        assert reg.status()["loaded_slots"] == ["whisper"]
+
+        # Loading math_ocr proactively evicts whisper.
+        old_wh = reg._whisper
+        assert reg.recognize_math(img)["latex"] == "x^2"
+        assert old_wh is not None and old_wh.unloaded is True  # type: ignore[attr-defined]
+        assert reg.status()["loaded_slots"] == ["math_ocr"]
+
+        # Loading embeddings while whisper is loaded evicts whisper.
+        reg.transcribe_audio(wav)
+        old_wh2 = reg._whisper
+        reg.embed_texts(["Stokes"])
+        assert old_wh2 is not None and old_wh2.unloaded is True  # type: ignore[attr-defined]
+        assert reg.status()["loaded_slots"] == ["embeddings"]
+
+        # In-flight protection prevents unload_slot / evict_idle from freeing active slot.
+        reg._in_flight["embeddings"] = 1
+        assert reg.unload_slot("embeddings") == []
+        assert reg.status()["embeddings"]["loaded"] is True
+        reg._in_flight["embeddings"] = 0
+        assert reg.unload_slot("embeddings") == ["embeddings"]
+        assert reg.status()["loaded_slots"] == []
+        assert isinstance(reg.status()["rss_mb"], float)
+
+        # Strict exclusive mode: math_ocr evicts embeddings too.
+        with patch.dict("os.environ", {"KANDLY_EXCLUSIVE_MODELS": "1"}):
+            reg.embed_texts(["Hamilton"])
+            emb_strict = reg._embeddings
+            reg.recognize_math(img)
+            assert emb_strict is not None and emb_strict.unloaded is True  # type: ignore[attr-defined]
+            assert reg.status()["loaded_slots"] == ["math_ocr"]
+
+

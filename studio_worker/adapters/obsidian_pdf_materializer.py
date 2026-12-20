@@ -17,9 +17,10 @@ import contextlib
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import pymupdf as fitz  # PyMuPDF
+if TYPE_CHECKING:
+    import pymupdf as fitz
 
 from studio_worker.adapters.vault_sqlite import VaultRepository
 from studio_worker.domain.notebook_models import (
@@ -71,6 +72,8 @@ def _draw_pdf_template(
     width: float,
     height: float,
 ) -> None:
+    import pymupdf as fitz
+
     shape = page.new_shape()
     if template in ("grid_fine", "grid_medium"):
         step = 18.0 if template == "grid_fine" else 28.0
@@ -146,6 +149,8 @@ def _draw_vector_stroke_on_pdf(
     scale_x: float,
     scale_y: float,
 ) -> None:
+    import pymupdf as fitz
+
     pts = stroke.get("points") or []
     if not pts:
         return
@@ -251,6 +256,8 @@ def render_notebook_to_vector_pdf(
     vault_dir: Path,
 ) -> Path:
     """Compile a Kandly Studio notebook into a crisp vector US Letter PDF."""
+    import pymupdf as fitz
+
     out_pdf_path.parent.mkdir(parents=True, exist_ok=True)
     pdf = fitz.open()
     open_bg_docs: dict[str, fitz.Document] = {}

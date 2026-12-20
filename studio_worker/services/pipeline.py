@@ -12,7 +12,6 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-import pymupdf as fitz
 import structlog
 
 from studio_worker.adapters.collanote_reader import (
@@ -434,6 +433,8 @@ def _collect_page_entries(
                     sc = 0
                 page_entries.append((idx, cpage_name, phash, sc))
     else:
+        import pymupdf as fitz
+
         with fitz.open(target_path) as doc:
             for idx in range(doc.page_count):
                 if pages is not None and idx not in pages:

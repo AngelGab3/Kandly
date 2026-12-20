@@ -12,11 +12,28 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
 
-import litellm
 import structlog
 
+from studio_worker.adapters.agy_cli import (
+    is_agy_available,
+    parse_agy_model,
+    run_agy_prompt,
+)
 from studio_worker.adapters.local_models import get_local_registry, parse_local_spec
 from studio_worker.config import ModelsConfig, ModelSpec, RoleConfig, load_models_config
+
+# Lazy-loaded to keep idle daemon RSS well under 100 MB on M1 8 GB.
+# Kept as a module-level hook so tests may patch `studio_worker.adapters.llm_router.litellm`.
+litellm: Any | None = None
+
+
+def _get_litellm() -> Any:
+    global litellm
+    if litellm is None:
+        import litellm as _litellm
+
+        litellm = _litellm
+    return litellm
 
 logger = structlog.get_logger(__name__)
 T = TypeVar("T")
@@ -121,6 +138,8 @@ class ModelRouter:
         provider = cls._provider_from_model(spec.model)
         if provider == "local":
             return get_local_registry().is_spec_available(spec.model)
+        if provider == "agy":
+            return is_agy_available()
         env_var = _PROVIDER_ENV_MAP.get(provider)
         return bool(env_var and os.environ.get(env_var, "").strip())
 
@@ -174,6 +193,11 @@ class ModelRouter:
             )
         if not specs:
             provider = self._provider_from_model(rc.primary.model)
+            if provider == "agy":
+                raise RuntimeError(
+                    f"Antigravity CLI (`agy`) is unavailable for role '{role}' "
+                    f"(primary={rc.primary.model}). Check `which agy` or KANDLY_DISABLE_AGY."
+                )
             env_name = _PROVIDER_ENV_MAP.get(provider, "API_KEY")
             raise RuntimeError(f"No API key configured for role '{role}' (expected {env_name})")
         return specs
@@ -227,10 +251,18 @@ class ModelRouter:
         """Execute a text completion using the active provider for `role`."""
 
         def _call(spec: ModelSpec) -> str:
+            if spec.model.startswith("agy/"):
+                model_id = parse_agy_model(spec.model)
+                return run_agy_prompt(
+                    model_id,
+                    system_prompt,
+                    user_prompt,
+                    expect_json=response_format_json,
+                )
             kwargs = self._build_kwargs(spec)
             if response_format_json:
                 kwargs["response_format"] = {"type": "json_object"}
-            resp = litellm.completion(
+            resp = _get_litellm().completion(
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
@@ -279,11 +311,21 @@ class ModelRouter:
             if spec.model.startswith("local/onnx-math-ocr/"):
                 _, model_id = parse_local_spec(spec.model)
                 return get_local_registry().recognize_math(img_p, model_id=model_id)
+            if spec.model.startswith("agy/"):
+                model_id = parse_agy_model(spec.model)
+                raw = run_agy_prompt(
+                    model_id,
+                    system_prompt,
+                    user_prompt,
+                    image_path=img_p,
+                    expect_json=True,
+                )
+                return parse_json_response(raw)
             if b64 is None:
                 b64 = base64.b64encode(img_p.read_bytes()).decode("ascii")
             kwargs = self._build_kwargs(spec)
             kwargs["response_format"] = {"type": "json_object"}
-            resp = litellm.completion(
+            resp = _get_litellm().completion(
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {
@@ -319,7 +361,7 @@ class ModelRouter:
                 )
             if spec.model.startswith("groq/"):
                 with audio_p.open("rb") as af:
-                    resp = litellm.transcription(
+                    resp = _get_litellm().transcription(
                         model=spec.model,
                         file=af,
                         prompt=f"Technical terms: {glossary_hint}" if glossary_hint else None,
@@ -340,7 +382,7 @@ class ModelRouter:
             }.get(ext, "audio/wav")
             b64 = base64.b64encode(audio_p.read_bytes()).decode("ascii")
             kwargs = self._build_kwargs(spec)
-            resp = litellm.completion(
+            resp = _get_litellm().completion(
                 messages=[
                     {
                         "role": "user",
@@ -387,7 +429,7 @@ class ModelRouter:
                 kwargs["api_base"] = spec.api_base
             if spec.dimensions is not None:
                 kwargs["dimensions"] = spec.dimensions
-            resp = litellm.embedding(**kwargs)
+            resp = _get_litellm().embedding(**kwargs)
             return [[float(x) for x in item["embedding"]] for item in resp.data]
 
         return self._run_with_resilience(role, _call)

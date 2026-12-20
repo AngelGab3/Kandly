@@ -155,9 +155,117 @@ class PencilToLatexRequest(BaseModel):
     mime_type: str = "image/png"
     context_hint: str = ""
     card_id: str | None = None
+    local_only: bool = False
 
 
 class PencilToLatexResponse(BaseModel):
     latex: str
     display_latex: str
     confidence: float
+
+
+class DesktopWorkerInfo(BaseModel):
+    ok: bool = True
+    pid: int
+    host: str
+    port: int
+    lan_ip: str
+    lan_url: str
+    rss_mb: float
+    uptime_seconds: float
+
+
+class DesktopBonjourInfo(BaseModel):
+    active: bool = False
+    service_type: str = "_kandly._tcp"
+    service_name: str | None = None
+
+
+class DesktopIpadInfo(BaseModel):
+    connected_recently: bool = False
+    bridge_connected: bool = False
+    last_seen_at: str | None = None
+    last_client_ip: str | None = None
+    seconds_since_last_seen: float | None = None
+
+
+class DesktopBridgeInfo(BaseModel):
+    ipad_clients: int = 0
+    pending_captures: int = 0
+
+
+class DesktopFsrsInfo(BaseModel):
+    due_today: int = 0
+    active_total: int = 0
+    backlog_count: int = 0
+    released_today_count: int = 0
+    streak_days: int = 0
+    pending_hypercorrections: int = 0
+    next_due_title: str | None = None
+    next_due_subject: str | None = None
+
+
+class DesktopNotebookPaths(BaseModel):
+    dir: str
+    pdf: str | None = None
+    markdown: str | None = None
+    latex: str | None = None
+
+
+class DesktopRecentNotebook(BaseModel):
+    id: str
+    title: str
+    subject_area: str
+    page_count: int = 0
+    updated_at: str = ""
+    materialized: bool = False
+    paths: DesktopNotebookPaths
+
+
+class DesktopLocalModelSlot(BaseModel):
+    loaded: bool = False
+    model_id: str | None = None
+    idle_seconds: float | None = None
+    in_flight: bool = False
+
+
+class DesktopLocalModelsInfo(BaseModel):
+    ttl_seconds: float
+    rss_mb: float
+    loaded_slots: list[str] = Field(default_factory=list)
+    in_flight_slots: list[str] = Field(default_factory=list)
+    embeddings: DesktopLocalModelSlot
+    math_ocr: DesktopLocalModelSlot
+    whisper: DesktopLocalModelSlot
+
+
+class DesktopSummaryResponse(BaseModel):
+    worker: DesktopWorkerInfo
+    bonjour: DesktopBonjourInfo
+    ipad: DesktopIpadInfo
+    bridge: DesktopBridgeInfo = Field(default_factory=DesktopBridgeInfo)
+    fsrs: DesktopFsrsInfo
+    recent_notebooks: list[DesktopRecentNotebook] = Field(default_factory=list)
+    local_models: DesktopLocalModelsInfo
+
+
+class UnloadModelsRequest(BaseModel):
+    slot: Literal["all", "embeddings", "math_ocr", "whisper"] = "all"
+
+
+class UnloadModelsResponse(BaseModel):
+    ok: bool = True
+    unloaded_slots: list[str] = Field(default_factory=list)
+    rss_mb_before: float
+    rss_mb_after: float
+
+
+class LocalTranscribeRequest(BaseModel):
+    audio_base64: str = Field(min_length=1)
+    mime_type: str = "audio/wav"
+    glossary_terms: list[str] = Field(default_factory=list)
+
+
+class LocalTranscribeResponse(BaseModel):
+    text: str
+    model_id: str

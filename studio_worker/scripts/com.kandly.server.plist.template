@@ -27,6 +27,12 @@
     <string>__REPO_ROOT__</string>
     <key>PATH</key>
     <string>/Library/TeX/texbin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin</string>
+    <key>KANDLY_LOCAL_MODEL_TTL_SECONDS</key>
+    <string>240</string>
+    <key>OMP_NUM_THREADS</key>
+    <string>4</string>
+    <key>OPENBLAS_NUM_THREADS</key>
+    <string>4</string>
   </dict>
 
   <key>RunAtLoad</key>

@@ -391,6 +391,9 @@ class NotebookSearchHitDto(BaseModel):
     snippet: str
     anchor_bbox: AnchorBBox | None = None
     score: float
+    pdf_path: str | None = None
+    markdown_path: str | None = None
+    latex_path: str | None = None
 
 
 class NotebookSearchResponse(BaseModel):

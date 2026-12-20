@@ -8,6 +8,7 @@ import importlib.util
 import io
 import json
 import os
+import resource
 import shutil
 import subprocess
 import sys
@@ -15,6 +16,7 @@ import tempfile
 import threading
 import time
 import wave
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +54,36 @@ def _read_ttl_seconds() -> float:
         return float(raw)
     except ValueError:
         return DEFAULT_IDLE_TTL_SECONDS
+
+
+def _exclusive_mode() -> bool:
+    return os.environ.get("KANDLY_EXCLUSIVE_MODELS", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+
+
+def get_process_rss_mb() -> float:
+    """Return live resident set size (RSS) of the current process in MiB."""
+    try:
+        proc = subprocess.run(
+            ["ps", "-o", "rss=", "-p", str(os.getpid())],
+            capture_output=True,
+            text=True,
+            timeout=1.5,
+            check=False,
+        )
+        if proc.returncode == 0:
+            raw = proc.stdout.strip()
+            if raw:
+                return round(float(raw) / 1024.0, 1)
+    except Exception:
+        pass
+    ru_maxrss = float(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+    if sys.platform == "darwin":
+        return round(ru_maxrss / (1024.0 * 1024.0), 1)
+    return round(ru_maxrss / 1024.0, 1)
 
 
 def _prepare_e5_texts(texts: list[str], model_id: str, *, is_query: bool) -> list[str]:
@@ -468,6 +500,11 @@ class LocalModelRegistry:
         self._math_ocr: LocalMathOcrEngine | None = None
         self._whisper: LocalWhisperEngine | None = None
         self._last_used: dict[str, float] = {}
+        self._in_flight: dict[str, int] = {
+            "embeddings": 0,
+            "math_ocr": 0,
+            "whisper": 0,
+        }
 
     @property
     def ttl_seconds(self) -> float:
@@ -505,6 +542,37 @@ class LocalModelRegistry:
         self._last_used[slot] = time.monotonic() if now is None else now
         self._schedule_eviction_locked()
 
+    def _unload_slots_locked(self, slots: Iterable[str]) -> list[str]:
+        unloaded: list[str] = []
+        for slot in slots:
+            if self._in_flight.get(slot, 0) > 0:
+                continue
+            if slot == "embeddings" and self._embeddings is not None:
+                self._embeddings.unload()
+                self._embeddings = None
+                self._last_used.pop(slot, None)
+                unloaded.append(slot)
+            elif slot == "math_ocr" and self._math_ocr is not None:
+                self._math_ocr.unload()
+                self._math_ocr = None
+                self._last_used.pop(slot, None)
+                unloaded.append(slot)
+            elif slot == "whisper" and self._whisper is not None:
+                self._whisper.unload()
+                self._whisper = None
+                self._last_used.pop(slot, None)
+                unloaded.append(slot)
+        if unloaded:
+            self._schedule_eviction_locked()
+        return unloaded
+
+    def _release_memory(self, unloaded: list[str], *, reason: str) -> None:
+        if not unloaded:
+            return
+        gc.collect()
+        _clear_mlx_cache()
+        logger.info(reason, slots=unloaded)
+
     def embed_texts(
         self,
         texts: list[str],
@@ -514,15 +582,39 @@ class LocalModelRegistry:
     ) -> list[list[float]]:
         if not texts:
             return []
+        exclusive = _exclusive_mode()
+        with self._state_lock:
+            need_heavy = self._whisper is not None or exclusive
+        if need_heavy:
+            with self._heavy_lock:
+                with self._state_lock:
+                    to_evict = ("whisper", "math_ocr") if exclusive else ("whisper",)
+                    evicted = self._unload_slots_locked(to_evict)
+                    if self._embeddings is None or self._embeddings.model_id != model_id:
+                        self._embeddings = LocalEmbeddingEngine(model_id=model_id)
+                    engine = self._embeddings
+                    self._in_flight["embeddings"] += 1
+                    self._touch_locked("embeddings")
+                self._release_memory(evicted, reason="local_models_preempted")
+                try:
+                    return engine.embed(texts, is_query=is_query)
+                finally:
+                    with self._state_lock:
+                        self._in_flight["embeddings"] = max(0, self._in_flight["embeddings"] - 1)
+                        self._touch_locked("embeddings")
+
         with self._state_lock:
             if self._embeddings is None or self._embeddings.model_id != model_id:
                 self._embeddings = LocalEmbeddingEngine(model_id=model_id)
             engine = self._embeddings
+            self._in_flight["embeddings"] += 1
             self._touch_locked("embeddings")
-        result = engine.embed(texts, is_query=is_query)
-        with self._state_lock:
-            self._touch_locked("embeddings")
-        return result
+        try:
+            return engine.embed(texts, is_query=is_query)
+        finally:
+            with self._state_lock:
+                self._in_flight["embeddings"] = max(0, self._in_flight["embeddings"] - 1)
+                self._touch_locked("embeddings")
 
     def recognize_math(
         self,
@@ -530,16 +622,23 @@ class LocalModelRegistry:
         *,
         model_id: str = DEFAULT_MATH_OCR_MODEL,
     ) -> dict[str, Any]:
+        exclusive = _exclusive_mode()
         with self._heavy_lock:
             with self._state_lock:
+                to_evict = ("whisper", "embeddings") if exclusive else ("whisper",)
+                evicted = self._unload_slots_locked(to_evict)
                 if self._math_ocr is None or self._math_ocr.model_id != model_id:
                     self._math_ocr = LocalMathOcrEngine(model_id=model_id)
                 engine = self._math_ocr
+                self._in_flight["math_ocr"] += 1
                 self._touch_locked("math_ocr")
-            result = engine.recognize(image_source)
-            with self._state_lock:
-                self._touch_locked("math_ocr")
-            return result
+            self._release_memory(evicted, reason="local_models_preempted")
+            try:
+                return engine.recognize(image_source)
+            finally:
+                with self._state_lock:
+                    self._in_flight["math_ocr"] = max(0, self._in_flight["math_ocr"] - 1)
+                    self._touch_locked("math_ocr")
 
     def transcribe_audio(
         self,
@@ -550,92 +649,95 @@ class LocalModelRegistry:
     ) -> str:
         with self._heavy_lock:
             with self._state_lock:
+                # Whisper (MLX ~1 GB unified) is always exclusive on M1 8 GB.
+                evicted = self._unload_slots_locked(("math_ocr", "embeddings"))
                 if self._whisper is None or self._whisper.model_id != model_id:
                     self._whisper = LocalWhisperEngine(model_id=model_id)
                 engine = self._whisper
+                self._in_flight["whisper"] += 1
                 self._touch_locked("whisper")
-            text = engine.transcribe(audio_path, glossary_terms=glossary_terms)
-            with self._state_lock:
-                self._touch_locked("whisper")
-            return text
+            self._release_memory(evicted, reason="local_models_preempted")
+            try:
+                return engine.transcribe(audio_path, glossary_terms=glossary_terms)
+            finally:
+                with self._state_lock:
+                    self._in_flight["whisper"] = max(0, self._in_flight["whisper"] - 1)
+                    self._touch_locked("whisper")
 
     def evict_idle(self, now: float | None = None) -> list[str]:
-        """Unload any local models idle for at least ttl_seconds. Returns evicted slot names."""
+        """Unload any local models idle for at least ttl_seconds (skipping in-flight slots)."""
         if self._ttl_seconds <= 0:
             return []
         ts = time.monotonic() if now is None else now
-        evicted: list[str] = []
+        candidates: list[str] = []
         with self._state_lock:
             for slot in ("embeddings", "math_ocr", "whisper"):
                 last = self._last_used.get(slot)
                 if last is None or (ts - last) < self._ttl_seconds:
                     continue
-                if slot == "embeddings" and self._embeddings is not None:
-                    self._embeddings.unload()
-                    self._embeddings = None
-                    evicted.append(slot)
-                elif slot == "math_ocr" and self._math_ocr is not None:
-                    self._math_ocr.unload()
-                    self._math_ocr = None
-                    evicted.append(slot)
-                elif slot == "whisper" and self._whisper is not None:
-                    self._whisper.unload()
-                    self._whisper = None
-                    evicted.append(slot)
-                self._last_used.pop(slot, None)
+                if self._in_flight.get(slot, 0) > 0:
+                    continue
+                candidates.append(slot)
+            evicted = self._unload_slots_locked(candidates)
             self._schedule_eviction_locked()
-        if evicted:
-            gc.collect()
-            _clear_mlx_cache()
-            logger.info("local_models_evicted", slots=evicted)
+        self._release_memory(evicted, reason="local_models_evicted")
         return evicted
 
-    def unload_all(self) -> list[str]:
-        """Immediately unload all loaded local models and release cached memory."""
-        unloaded: list[str] = []
+    def unload_slot(self, slot: str) -> list[str]:
+        """Immediately unload a specific slot ('embeddings', 'math_ocr', 'whisper') or 'all'."""
+        if slot == "all":
+            return self.unload_all()
+        if slot not in ("embeddings", "math_ocr", "whisper"):
+            raise ValueError(f"Unknown local model slot: '{slot}'")
         with self._state_lock:
-            if self._timer is not None:
+            unloaded = self._unload_slots_locked((slot,))
+        self._release_memory(unloaded, reason="local_models_unloaded")
+        return unloaded
+
+    def unload_all(self) -> list[str]:
+        """Immediately unload all idle local models and release cached memory."""
+        with self._state_lock:
+            unloaded = self._unload_slots_locked(("embeddings", "math_ocr", "whisper"))
+            if not any(self._in_flight.values()) and self._timer is not None:
                 self._timer.cancel()
                 self._timer = None
-            if self._embeddings is not None:
-                self._embeddings.unload()
-                self._embeddings = None
-                unloaded.append("embeddings")
-            if self._math_ocr is not None:
-                self._math_ocr.unload()
-                self._math_ocr = None
-                unloaded.append("math_ocr")
-            if self._whisper is not None:
-                self._whisper.unload()
-                self._whisper = None
-                unloaded.append("whisper")
-            self._last_used.clear()
-        gc.collect()
-        _clear_mlx_cache()
-        if unloaded:
-            logger.info("local_models_unloaded", slots=unloaded)
+                self._last_used.clear()
+        self._release_memory(unloaded, reason="local_models_unloaded")
         return unloaded
 
     def status(self) -> dict[str, Any]:
+        now = time.monotonic()
         with self._state_lock:
-            return {
-                "ttl_seconds": self._ttl_seconds,
-                "embeddings": {
-                    "loaded": self._embeddings is not None and self._embeddings.is_loaded,
-                    "model_id": self._embeddings.model_id if self._embeddings else None,
-                    "last_used": self._last_used.get("embeddings"),
-                },
-                "math_ocr": {
-                    "loaded": self._math_ocr is not None and self._math_ocr.is_loaded,
-                    "model_id": self._math_ocr.model_id if self._math_ocr else None,
-                    "last_used": self._last_used.get("math_ocr"),
-                },
-                "whisper": {
-                    "loaded": self._whisper is not None and self._whisper.is_loaded,
-                    "model_id": self._whisper.model_id if self._whisper else None,
-                    "last_used": self._last_used.get("whisper"),
-                },
+            slots_raw: dict[str, Any] = {
+                "embeddings": self._embeddings,
+                "math_ocr": self._math_ocr,
+                "whisper": self._whisper,
             }
+            payload: dict[str, Any] = {
+                "ttl_seconds": self._ttl_seconds,
+                "rss_mb": get_process_rss_mb(),
+            }
+            loaded_slots: list[str] = []
+            in_flight_slots: list[str] = []
+            for name, eng in slots_raw.items():
+                is_loaded = eng is not None and eng.is_loaded
+                in_flight = self._in_flight.get(name, 0) > 0
+                last_used = self._last_used.get(name)
+                idle_seconds = round(max(0.0, now - last_used), 1) if (is_loaded and last_used is not None) else None
+                if is_loaded:
+                    loaded_slots.append(name)
+                if in_flight:
+                    in_flight_slots.append(name)
+                payload[name] = {
+                    "loaded": is_loaded,
+                    "model_id": eng.model_id if eng is not None else None,
+                    "last_used": last_used,
+                    "idle_seconds": idle_seconds,
+                    "in_flight": in_flight,
+                }
+            payload["loaded_slots"] = loaded_slots
+            payload["in_flight_slots"] = in_flight_slots
+            return payload
 
 
 _DEFAULT_REGISTRY: LocalModelRegistry | None = None

@@ -26,6 +26,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   late TextEditingController _localUrlCtrl;
+  late TextEditingController _bridgeTokenCtrl;
   late TextEditingController _geminiKeyCtrl;
   final MacLocalDiscoveryService _macDiscovery = MacLocalDiscoveryService();
 
@@ -46,6 +47,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final cfg = ref.read(backendRepositoryProvider).config;
     _mode = cfg.mode;
     _localUrlCtrl = TextEditingController(text: cfg.localBaseUrl);
+    _bridgeTokenCtrl = TextEditingController();
     _geminiKeyCtrl = TextEditingController(text: cfg.geminiApiKey);
     _selectedGeminiModel = normalizeAllowedGeminiModel(cfg.geminiModel);
     Future.microtask(_loadDiagnostics);
@@ -59,6 +61,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final pending = await repo.pendingQueueCount();
     final pref = await notifs.loadPreference();
     final bundle = await tokenStore.readAiProviderConfig();
+    final bridgeToken = await tokenStore.readBridgeToken();
     if (!mounted) return;
     setState(() {
       _healthOk = health;
@@ -66,6 +69,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _notifEnabled = pref.enabled;
       _notifHour = pref.hour;
       _notifMinute = pref.minute;
+      _bridgeTokenCtrl.text = bridgeToken;
       _geminiKeyCtrl.text = bundle.geminiApiKey;
       _selectedGeminiModel = bundle.effectiveModel;
     });
@@ -74,6 +78,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   void dispose() {
     _localUrlCtrl.dispose();
+    _bridgeTokenCtrl.dispose();
     _geminiKeyCtrl.dispose();
     super.dispose();
   }
@@ -118,6 +123,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _saveConnection({BackendMode? overrideMode}) async {
     final nextMode = overrideMode ?? _mode;
     final repo = ref.read(backendRepositoryProvider);
+    await ref
+        .read(tokenStoreProvider)
+        .saveBridgeToken(_bridgeTokenCtrl.text.trim());
     await repo.updateConfig(
       repo.config.copyWith(
         mode: nextMode,
@@ -161,16 +169,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _scanMacQr() async {
-    final parsedUrl = await _macDiscovery.scanMacQrCode();
+    final conn = await _macDiscovery.scanMacQrConnection();
     if (!mounted) return;
-    if (parsedUrl == null || parsedUrl.isEmpty) {
+    if (conn == null || conn.url.isEmpty) {
       setState(() {
         _statusMsg =
             'No se leyó ningún código QR válido. Si estás en escritorio, usa "Buscar Mac en Wi-Fi" o "Ingresar dirección manual".';
       });
       return;
     }
-    _localUrlCtrl.text = parsedUrl;
+    _localUrlCtrl.text = conn.url;
+    if (conn.token != null && conn.token!.isNotEmpty) {
+      _bridgeTokenCtrl.text = conn.token!;
+    }
     await _saveConnection(overrideMode: BackendMode.localMac);
   }
 
@@ -338,6 +349,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 SettingsBackendSection(
                   mode: _mode,
                   localUrlCtrl: _localUrlCtrl,
+                  bridgeTokenCtrl: _bridgeTokenCtrl,
                   geminiKeyCtrl: _geminiKeyCtrl,
                   selectedGeminiModel: _selectedGeminiModel,
                   localOnlyNoAi: localOnlyNoAi,

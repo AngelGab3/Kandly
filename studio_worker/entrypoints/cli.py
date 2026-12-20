@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import socket
 import subprocess
@@ -43,12 +42,17 @@ from studio_worker.adapters.terminal_qr import (
 from studio_worker.adapters.vault_git import VaultTimeMachine
 from studio_worker.adapters.vault_sqlite import VaultRepository
 from studio_worker.config import load_app_config
-from studio_worker.entrypoints.api import export_openapi_schema, run_local_server
+from studio_worker.entrypoints.api import (
+    DesktopRuntimeState,
+    export_openapi_schema,
+    run_local_server,
+)
 from studio_worker.graphics.showcase_templates import MPL_SHOWCASE, TIKZ_SHOWCASE
 from studio_worker.services.daily_cycle import run_daily_cycle
 from studio_worker.services.evaluator import evaluate_answer
 from studio_worker.services.hypercorrection import resolve_pending_hypercorrections
 from studio_worker.services.pencil import recognize_handwritten_math
+from studio_worker.services.pencil_bridge import get_or_create_bridge_token
 from studio_worker.services.pipeline import process_notebook
 from studio_worker.services.semantic_search import (
     reindex_all_notebooks,
@@ -372,9 +376,11 @@ def serve_local(
     """Run local mirror FastAPI HTTP server for study_app with QR & Bonjour."""
     lan_ip = get_lan_ipv4(None if host in ("0.0.0.0", "127.0.0.1", "::") else host)
     display_host = "127.0.0.1" if host in ("127.0.0.1", "localhost") else lan_ip
-    connect_uri = build_kandly_connect_uri(display_host, port)
+    bridge_token = get_or_create_bridge_token()
+    connect_uri = build_kandly_connect_uri(display_host, port, token=bridge_token)
 
     dns_sd_proc: subprocess.Popen[bytes] | None = None
+    service_name: str | None = None
     if bonjour and sys.platform == "darwin" and shutil.which("dns-sd"):
         service_name = f"Kandly ({socket.gethostname().split('.')[0]})"
         try:
@@ -395,6 +401,13 @@ def serve_local(
         except OSError:
             dns_sd_proc = None
 
+    runtime_state = DesktopRuntimeState(
+        host=host,
+        port=port,
+        bonjour_active=(dns_sd_proc is not None),
+        bonjour_service_name=service_name if dns_sd_proc is not None else None,
+    )
+
     if qr:
         print("\n" + "=" * 54)
         print("  Kandly Local Sync — Conecta tu iPad en el mismo Wi-Fi")
@@ -411,7 +424,7 @@ def serve_local(
         print("=" * 54 + "\n", flush=True)
 
     try:
-        run_local_server(host=host, port=port)
+        run_local_server(host=host, port=port, runtime_state=runtime_state)
     finally:
         if dns_sd_proc is not None and dns_sd_proc.poll() is None:
             dns_sd_proc.terminate()

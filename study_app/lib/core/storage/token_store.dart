@@ -104,6 +104,7 @@ class TokenStore {
   static const _kGeminiKey = 'kandly_gemini_byok_key_v1';
   static const _kGeminiModelKey = 'kandly_gemini_byok_model_v1';
   static const _kGoogleSessionKey = 'kandly_google_oauth_session_v1';
+  static const _kBridgeTokenKey = 'kandly_bridge_token_v1';
   final FlutterSecureStorage _secureStorage;
 
   Future<String> _readSecretString(String storageKey) async {
@@ -239,6 +240,11 @@ class TokenStore {
     await writeGeminiApiKey(bundle.geminiApiKey);
     await writeGeminiModel(bundle.effectiveModel);
   }
+
+  Future<String> readBridgeToken() => _readSecretString(_kBridgeTokenKey);
+
+  Future<void> saveBridgeToken(String token) =>
+      _writeSecretString(_kBridgeTokenKey, token);
 
   Future<SupabaseTokens> readTokens() async {
     if (!kIsWeb) {

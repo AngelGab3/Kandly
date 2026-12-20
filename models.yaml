@@ -1,22 +1,21 @@
 roles:
   vision_ingestor:
     primary:
-      model: "gemini/gemini-2.5-pro"
+      model: "agy/gemini-helium-high"
       temperature: 0.1
       max_tokens: 8192
     fallback:
-      model: "anthropic/claude-sonnet-4-20250514"
+      model: "gemini/gemini-2.5-pro"
       temperature: 0.1
       max_tokens: 8192
 
   vision_realtime:
     primary:
-      model: "gemini/gemini-2.5-flash"
+      model: "agy/gemini-helium-low"
       temperature: 0.0
       max_tokens: 1024
     fallback:
-      model: "nvidia_nim/qwen/qwen2.5-vl-72b-instruct"
-      api_base: "https://integrate.api.nvidia.com/v1"
+      model: "gemini/gemini-2.5-flash"
       temperature: 0.0
       max_tokens: 1024
 
@@ -24,28 +23,25 @@ roles:
     primary:
       model: "local/onnx-math-ocr/breezedeus/pix2text-mfr-1.5"
     fallback:
-      model: "gemini/gemini-2.5-flash"
-      temperature: 0.0
-      max_tokens: 1024
+      model: "agy/gemini-helium-low"
 
   pedagogical_architect:
     primary:
-      model: "gemini/gemini-2.5-pro"
+      model: "agy/gemini-helium-high"
       temperature: 0.2
       max_tokens: 8192
     fallback:
-      model: "nvidia_nim/deepseek-ai/deepseek-r1"
-      api_base: "https://integrate.api.nvidia.com/v1"
+      model: "gemini/gemini-2.5-pro"
       temperature: 0.2
       max_tokens: 8192
 
   visual_critic:
     primary:
-      model: "gemini/gemini-2.5-flash"
+      model: "agy/gemini-helium-low"
       temperature: 0.0
       max_tokens: 1024
     fallback:
-      model: "gemini/gemini-2.5-pro"
+      model: "gemini/gemini-2.5-flash"
       temperature: 0.0
       max_tokens: 1024
 
@@ -57,12 +53,11 @@ roles:
 
   socratic_evaluator:
     primary:
-      model: "gemini/gemini-2.5-flash"
+      model: "agy/gemini-helium-medium"
       temperature: 0.1
       max_tokens: 1024
     fallback:
-      model: "nvidia_nim/meta/llama-3.3-70b-instruct"
-      api_base: "https://integrate.api.nvidia.com/v1"
+      model: "gemini/gemini-2.5-flash"
       temperature: 0.1
       max_tokens: 1024
 
