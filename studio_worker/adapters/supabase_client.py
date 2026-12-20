@@ -44,10 +44,17 @@ class SupabaseSyncClient:
         return h
 
     @staticmethod
-    def _format_pgvector(vec_json: str | None) -> str | None:
+    def _format_pgvector(vec_json: str | None, expected_dim: int | None = 768) -> str | None:
         if not vec_json:
             return None
-        arr = json.loads(vec_json)
+        try:
+            arr = json.loads(vec_json)
+        except Exception:
+            return None
+        if not isinstance(arr, list) or not arr:
+            return None
+        if expected_dim is not None and len(arr) != expected_dim:
+            return None
         return "[" + ",".join(f"{float(x):.6f}" for x in arr) + "]"
 
     @staticmethod

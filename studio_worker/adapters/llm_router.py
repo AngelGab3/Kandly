@@ -15,6 +15,7 @@ from typing import Any, Protocol, TypeVar
 import litellm
 import structlog
 
+from studio_worker.adapters.local_models import get_local_registry, parse_local_spec
 from studio_worker.config import ModelsConfig, ModelSpec, RoleConfig, load_models_config
 
 logger = structlog.get_logger(__name__)
@@ -119,7 +120,7 @@ class ModelRouter:
             return False
         provider = cls._provider_from_model(spec.model)
         if provider == "local":
-            return True
+            return get_local_registry().is_spec_available(spec.model)
         env_var = _PROVIDER_ENV_MAP.get(provider)
         return bool(env_var and os.environ.get(env_var, "").strip())
 
@@ -269,10 +270,17 @@ class ModelRouter:
         system_prompt: str,
         user_prompt: str,
     ) -> dict[str, Any]:
-        """Send an image to a multimodal role and parse a structured JSON verdict."""
-        b64 = base64.b64encode(Path(image_path).read_bytes()).decode("ascii")
+        """Send an image to a multimodal or local ONNX math OCR role and parse structured JSON."""
+        img_p = Path(image_path)
+        b64: str | None = None
 
         def _call(spec: ModelSpec) -> dict[str, Any]:
+            nonlocal b64
+            if spec.model.startswith("local/onnx-math-ocr/"):
+                _, model_id = parse_local_spec(spec.model)
+                return get_local_registry().recognize_math(img_p, model_id=model_id)
+            if b64 is None:
+                b64 = base64.b64encode(img_p.read_bytes()).decode("ascii")
             kwargs = self._build_kwargs(spec)
             kwargs["response_format"] = {"type": "json_object"}
             resp = litellm.completion(
@@ -302,6 +310,13 @@ class ModelRouter:
         glossary_hint = ", ".join(glossary_terms or [])
 
         def _call(spec: ModelSpec) -> str:
+            if spec.model.startswith("local/mlx-whisper/"):
+                _, model_id = parse_local_spec(spec.model)
+                return get_local_registry().transcribe_audio(
+                    audio_p,
+                    glossary_terms=glossary_terms,
+                    model_id=model_id,
+                )
             if spec.model.startswith("groq/"):
                 with audio_p.open("rb") as af:
                     resp = litellm.transcription(
@@ -348,12 +363,25 @@ class ModelRouter:
 
         return self._run_with_resilience("speech_to_text", _call)
 
-    def embed_texts(self, texts: list[str], role: str = "embeddings") -> list[list[float]]:
+    def embed_texts(
+        self,
+        texts: list[str],
+        role: str = "embeddings",
+        *,
+        is_query: bool = False,
+    ) -> list[list[float]]:
         """Generate vector embeddings via the configured embedding role."""
         if not texts:
             return []
 
         def _call(spec: ModelSpec) -> list[list[float]]:
+            if spec.model.startswith("local/fastembed/"):
+                _, model_id = parse_local_spec(spec.model)
+                return get_local_registry().embed_texts(
+                    texts,
+                    model_id=model_id,
+                    is_query=is_query,
+                )
             kwargs: dict[str, Any] = {"model": spec.model, "input": texts}
             if spec.api_base:
                 kwargs["api_base"] = spec.api_base
@@ -363,3 +391,11 @@ class ModelRouter:
             return [[float(x) for x in item["embedding"]] for item in resp.data]
 
         return self._run_with_resilience(role, _call)
+
+    def embed_query(self, text: str, role: str = "embeddings") -> list[float]:
+        """Generate a single query embedding (applying query prefix on E5 local models)."""
+        clean = text.strip()
+        if not clean:
+            return []
+        vecs = self.embed_texts([clean], role=role, is_query=True)
+        return vecs[0] if vecs else []

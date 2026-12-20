@@ -618,7 +618,7 @@ def search_notes(
 def index_notebooks(
     notebook_id: Annotated[str | None, typer.Option("--notebook-id", help="Optional notebook ID to reindex")] = None,
 ) -> None:
-    """Backfill or refresh 768d semantic search embeddings across notebook pages in the vault."""
+    """Backfill or refresh semantic search embeddings across notebook pages and concepts in the vault."""
     cfg = load_app_config()
     router = ModelRouter()
     vault = VaultRepository(cfg.paths.vault_dir)

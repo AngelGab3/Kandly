@@ -69,7 +69,7 @@ def index_page_for_search(
     router: LlmPort | None = None,
     extra_text: str = "",
 ) -> list[float] | None:
-    """Persist OCR markdown and compute 768d embedding when router has an embedding model ready."""
+    """Persist OCR markdown and compute embedding when router has an embedding model ready."""
     emb: list[float] | None = None
     embed_source = "\n".join(t for t in (ocr_markdown, extra_text) if t.strip()).strip()
     if router is not None and embed_source:
@@ -88,7 +88,7 @@ def index_notebook_page_from_vault(
     page_id: str,
     router: LlmPort | None = None,
 ) -> list[float] | None:
-    """Recompute and store 768d page embedding from a page's OCR markdown + text/LaTeX canvas objects."""
+    """Recompute and store page embedding from a page's OCR markdown + text/LaTeX canvas objects."""
     rows = vault.list_searchable_pages()
     match = next((r for r in rows if str(r["page_id"]) == page_id), None)
     if match is None:
@@ -118,7 +118,7 @@ def reindex_all_notebooks(
     router: LlmPort | None = None,
     notebook_id: str | None = None,
 ) -> dict[str, Any]:
-    """Backfill or refresh 768d embeddings across all handwritten/PDF notebook pages in the vault."""
+    """Backfill or refresh embeddings across all notebook pages and concepts in the vault."""
     pages = vault.list_searchable_pages()
     if notebook_id:
         pages = [p for p in pages if str(p["notebook_id"]) == notebook_id]
@@ -145,10 +145,31 @@ def reindex_all_notebooks(
         if emb is not None:
             embeddings_computed += 1
 
+    concepts = vault.list_concepts_for_notebook(notebook_id)
+    concepts_scanned = len(concepts)
+    concept_embeddings_computed = 0
+    if router is not None and concepts:
+        for concept in concepts:
+            cid = str(concept.get("id") or "")
+            if not cid:
+                continue
+            text = f"{concept.get('title') or ''}\n{concept.get('summary_latex') or ''}".strip()
+            if not text:
+                continue
+            try:
+                vecs = router.embed_texts([text[:4000]])
+                if vecs and vecs[0]:
+                    vault.update_concept_embedding(cid, [float(x) for x in vecs[0]])
+                    concept_embeddings_computed += 1
+            except Exception:
+                continue
+
     return {
         "pages_scanned": pages_scanned,
         "pages_indexed": pages_indexed,
         "embeddings_computed": embeddings_computed,
+        "concepts_scanned": concepts_scanned,
+        "concept_embeddings_computed": concept_embeddings_computed,
     }
 
 
@@ -158,7 +179,7 @@ def search_notebooks_semantic(
     router: LlmPort | None = None,
     limit: int = 15,
 ) -> list[NotebookSearchHitDto]:
-    """Rank handwritten pages & anchored concepts using 768d embeddings + lexical fallback."""
+    """Rank handwritten pages & anchored concepts using embeddings + lexical fallback."""
     q = query.strip()
     if not q:
         return []
@@ -166,9 +187,15 @@ def search_notebooks_semantic(
     query_vec: list[float] | None = None
     if router is not None:
         try:
-            vecs = router.embed_texts([q])
-            if vecs and vecs[0]:
-                query_vec = [float(x) for x in vecs[0]]
+            embed_query_fn = getattr(router, "embed_query", None)
+            if callable(embed_query_fn):
+                raw_q_vec = embed_query_fn(q)
+                if raw_q_vec:
+                    query_vec = [float(x) for x in raw_q_vec]
+            else:
+                vecs = router.embed_texts([q])
+                if vecs and vecs[0]:
+                    query_vec = [float(x) for x in vecs[0]]
         except Exception:
             query_vec = None
 

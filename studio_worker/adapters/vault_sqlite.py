@@ -329,6 +329,13 @@ class VaultRepository:
             )
         return cid
 
+    def update_concept_embedding(self, concept_id: str, embedding: list[float]) -> None:
+        with self._conn:
+            self._conn.execute(
+                "UPDATE concepts SET embedding_json = ? WHERE id = ?",
+                (json.dumps(embedding), concept_id),
+            )
+
     def find_duplicate_concept(self, embedding: list[float], threshold: float = 0.90) -> dict[str, Any] | None:
         rows = self._conn.execute(
             "SELECT id, title, notebook_id, language, summary_latex, embedding_json FROM concepts WHERE embedding_json IS NOT NULL"

@@ -10,11 +10,25 @@ import numpy as np
 
 
 def cosine_similarity(a: np.ndarray, b: np.ndarray) -> float:
+    if a.ndim != 1 or b.ndim != 1 or a.shape != b.shape or a.size == 0:
+        return 0.0
     na = float(np.linalg.norm(a))
     nb = float(np.linalg.norm(b))
     if na == 0.0 or nb == 0.0:
         return 0.0
     return float(np.dot(a, b) / (na * nb))
+
+
+def _parse_vector(raw: Any) -> np.ndarray | None:
+    if not raw:
+        return None
+    try:
+        arr = np.asarray(json.loads(str(raw)), dtype=np.float32)
+    except Exception:
+        return None
+    if arr.ndim != 1 or arr.size == 0:
+        return None
+    return arr
 
 
 def find_best_duplicate(
@@ -25,12 +39,13 @@ def find_best_duplicate(
     if not embedding:
         return None
     query = np.asarray(embedding, dtype=np.float32)
+    if query.ndim != 1 or query.size == 0:
+        return None
     best: tuple[float, dict[str, Any]] | None = None
     for row in candidates:
-        emb_raw = row.get("embedding_json")
-        if not emb_raw:
+        vec = _parse_vector(row.get("embedding_json"))
+        if vec is None or vec.shape != query.shape:
             continue
-        vec = np.asarray(json.loads(str(emb_raw)), dtype=np.float32)
         sim = cosine_similarity(query, vec)
         if sim >= threshold and (best is None or sim > best[0]):
             item = dict(row)
@@ -50,16 +65,17 @@ def find_best_interleaving_bridge(
     if not embedding:
         return None
     query = np.asarray(embedding, dtype=np.float32)
+    if query.ndim != 1 or query.size == 0:
+        return None
     cross_nb: list[tuple[float, dict[str, Any]]] = []
     same_nb: list[tuple[float, dict[str, Any]]] = []
 
     for row in candidates:
         if exclude_page_id and row.get("page_id") == exclude_page_id:
             continue
-        emb_raw = row.get("embedding_json")
-        if not emb_raw:
+        vec = _parse_vector(row.get("embedding_json"))
+        if vec is None or vec.shape != query.shape:
             continue
-        vec = np.asarray(json.loads(str(emb_raw)), dtype=np.float32)
         sim = cosine_similarity(query, vec)
         if min_sim <= sim <= max_sim:
             item = dict(row)

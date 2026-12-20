@@ -20,6 +20,14 @@ roles:
       temperature: 0.0
       max_tokens: 1024
 
+  math_ocr:
+    primary:
+      model: "local/onnx-math-ocr/breezedeus/pix2text-mfr-1.5"
+    fallback:
+      model: "gemini/gemini-2.5-flash"
+      temperature: 0.0
+      max_tokens: 1024
+
   pedagogical_architect:
     primary:
       model: "gemini/gemini-2.5-pro"
@@ -43,9 +51,9 @@ roles:
 
   speech_to_text:
     primary:
-      model: "groq/whisper-large-v3-turbo"
+      model: "local/mlx-whisper/mlx-community/whisper-large-v3-turbo-q4"
     fallback:
-      model: "gemini/gemini-2.5-flash"
+      model: "groq/whisper-large-v3-turbo"
 
   socratic_evaluator:
     primary:
@@ -60,9 +68,8 @@ roles:
 
   embeddings:
     primary:
+      model: "local/fastembed/intfloat/multilingual-e5-small"
+      dimensions: 384
+    fallback:
       model: "gemini/gemini-embedding-001"
       dimensions: 768
-    fallback:
-      model: "nvidia_nim/nvidia/nv-embedqa-e5-v5"
-      api_base: "https://integrate.api.nvidia.com/v1"
-      dimensions: 1024

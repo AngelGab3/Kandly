@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import math
 import re
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -1068,6 +1070,30 @@ def _synthesize_card_dict(
     }
 
 
+def _vec_cosine(a: list[float], b: list[float]) -> float:
+    if not a or not b or len(a) != len(b):
+        return 0.0
+    dot = sum(x * y for x, y in zip(a, b, strict=False))
+    na = math.sqrt(sum(x * x for x in a))
+    nb = math.sqrt(sum(y * y for y in b))
+    if na <= 1e-12 or nb <= 1e-12:
+        return 0.0
+    return dot / (na * nb)
+
+
+def _safe_embed(
+    embed_fn: Callable[[list[str]], list[list[float]]] | None,
+    texts: list[str],
+) -> list[list[float]]:
+    if embed_fn is None or not texts:
+        return []
+    try:
+        vecs = embed_fn(texts)
+        return [[float(x) for x in v] for v in vecs] if len(vecs) == len(texts) else []
+    except Exception:
+        return []
+
+
 def distill_flashcards_locally(
     *,
     title: str,
@@ -1078,8 +1104,14 @@ def distill_flashcards_locally(
     notebook_id: str | None = None,
     existing_concepts: list[dict[str, Any]] | None = None,
     output_graphics_dir: Path | None = None,
+    embed_fn: Callable[[list[str]], list[list[float]]] | None = None,
 ) -> dict[str, Any]:
-    """Distill multi-archetype flashcards and atomic rubrics purely algorithmically."""
+    """Distill multi-archetype flashcards and atomic rubrics purely algorithmically.
+
+    When `embed_fn` is provided, uses dense embeddings for semantic deduplication and
+    cross-notebook `semantic_bridge` candidate selection (falling back gracefully to
+    lexical similarity if embedding fails or returns empty vectors).
+    """
     units = parse_document_units(corpus)
     doc_glossary = extract_glossary_terms(corpus, max_terms=12)
     is_en = language == "en"
@@ -1105,16 +1137,27 @@ def distill_flashcards_locally(
 
     ranked = sorted(units, key=_score, reverse=True)
     cards: list[dict[str, Any]] = []
+    card_embeddings: list[list[float]] = []
 
-    def _is_dup(cand: dict[str, Any]) -> bool:
+    def _is_dup(cand: dict[str, Any]) -> tuple[bool, list[float]]:
         c_title = str(cand["title"]).strip().lower()
         c_blob = f"{cand['title']} {cand['prompt_latex']}"
-        for ex in cards:
+        c_vec_list = _safe_embed(embed_fn, [c_blob])
+        c_vec = c_vec_list[0] if c_vec_list else []
+        for idx, ex in enumerate(cards):
             if str(ex["title"]).strip().lower() == c_title:
-                return True
+                return True, c_vec
             if hybrid_semantic_similarity(c_blob, f"{ex['title']} {ex['prompt_latex']}") >= 0.72:
-                return True
-        return False
+                return True, c_vec
+            # E5-style dense embeddings cluster higher than Gemini, so use >= 0.92.
+            if (
+                c_vec
+                and idx < len(card_embeddings)
+                and card_embeddings[idx]
+                and _vec_cosine(c_vec, card_embeddings[idx]) >= 0.92
+            ):
+                return True, c_vec
+        return False, c_vec
 
     for unit in ranked:
         if len(cards) >= max_cards:
@@ -1126,8 +1169,11 @@ def distill_flashcards_locally(
             language=language,
             output_graphics_dir=output_graphics_dir,
         )
-        if card is not None and not _is_dup(card):
-            cards.append(card)
+        if card is not None:
+            is_duplicate, c_vec = _is_dup(card)
+            if not is_duplicate:
+                cards.append(card)
+                card_embeddings.append(c_vec)
 
     # Cross-notebook semantic_bridge when related prior concepts exist
     other_concepts = [
@@ -1140,14 +1186,56 @@ def distill_flashcards_locally(
         anchor_blob = f"{anchor.section_title} {anchor.content} {anchor.context_text}"
         best_other: dict[str, Any] | None = None
         best_sim = 0.0
-        for oc in other_concepts:
-            sim = hybrid_semantic_similarity(
-                anchor_blob,
-                f"{oc.get('title', '')} {oc.get('summary_latex', '')}",
-            )
-            if 0.20 <= sim <= 0.72 and sim > best_sim:
-                best_sim = sim
-                best_other = oc
+
+        anchor_vecs = _safe_embed(embed_fn, [anchor_blob])
+        anchor_vec = anchor_vecs[0] if anchor_vecs else []
+        if anchor_vec:
+            cand_vecs: list[list[float]] = [[] for _ in other_concepts]
+            missing_indices: list[int] = []
+            missing_texts: list[str] = []
+            for idx, oc in enumerate(other_concepts):
+                raw_emb = oc.get("embedding_json")
+                parsed_vec: list[float] = []
+                if isinstance(raw_emb, list) and len(raw_emb) == len(anchor_vec):
+                    parsed_vec = [float(x) for x in raw_emb]
+                elif isinstance(raw_emb, str) and raw_emb.strip():
+                    try:
+                        loaded = json.loads(raw_emb)
+                        if isinstance(loaded, list) and len(loaded) == len(anchor_vec):
+                            parsed_vec = [float(x) for x in loaded]
+                    except Exception:
+                        parsed_vec = []
+                if parsed_vec:
+                    cand_vecs[idx] = parsed_vec
+                else:
+                    missing_indices.append(idx)
+                    missing_texts.append(f"{oc.get('title', '')} {oc.get('summary_latex', '')}".strip())
+            if missing_texts:
+                computed = _safe_embed(embed_fn, missing_texts)
+                for idx, vec in zip(missing_indices, computed, strict=False):
+                    cand_vecs[idx] = vec
+
+            # Calibrated on live multilingual-e5-small (384d): unrelated ~0.85, related bridge ~0.88, paraphrase ~0.95.
+            min_emb_sim = 0.86 if len(anchor_vec) >= 128 else 0.55
+            max_emb_sim = 0.915 if len(anchor_vec) >= 128 else 0.90
+            for idx, oc in enumerate(other_concepts):
+                c_vec = cand_vecs[idx]
+                if not c_vec or len(c_vec) != len(anchor_vec):
+                    continue
+                sim = _vec_cosine(anchor_vec, c_vec)
+                if min_emb_sim <= sim <= max_emb_sim and sim > best_sim:
+                    best_sim = sim
+                    best_other = oc
+
+        if best_other is None:
+            for oc in other_concepts:
+                sim = hybrid_semantic_similarity(
+                    anchor_blob,
+                    f"{oc.get('title', '')} {oc.get('summary_latex', '')}",
+                )
+                if 0.20 <= sim <= 0.72 and sim > best_sim:
+                    best_sim = sim
+                    best_other = oc
         if best_other is not None:
             local_topic = anchor.section_title or title
             other_title = str(best_other.get("title") or "Concepto previo")
@@ -1212,7 +1300,8 @@ def distill_flashcards_locally(
                     ),
                 },
             }
-            if not _is_dup(bridge_card):
+            is_bridge_dup, _ = _is_dup(bridge_card)
+            if not is_bridge_dup:
                 cards.append(bridge_card)
 
     if not cards:

@@ -522,6 +522,13 @@ def generate_flashcards_now(
             except Exception:
                 raw_cards = []
 
+        embed_ready = False
+        with contextlib.suppress(KeyError):
+            embed_ready = router.has_ready_model("embeddings")
+
+        def _embed_fn(texts: list[str]) -> list[list[float]]:
+            return router.embed_texts(texts)
+
         if not raw_cards:
             existing_concepts = vault.list_concepts_for_notebook(None)
             local_res = distill_flashcards_locally(
@@ -532,10 +539,20 @@ def generate_flashcards_now(
                 max_cards=max_cards_per_notebook,
                 notebook_id=str(doc["id"]),
                 existing_concepts=existing_concepts,
+                embed_fn=_embed_fn if embed_ready else None,
             )
             concept_title = str(local_res.get("concept_title") or doc["title"]).strip()
             summary_latex = str(local_res.get("summary_latex") or summary_latex).strip()
             raw_cards = list(local_res.get("cards") or [])[:max_cards_per_notebook]
+
+        concept_embedding: list[float] = []
+        if embed_ready:
+            try:
+                vecs = router.embed_texts([f"{concept_title}\n{summary_latex}"])
+                if vecs and vecs[0]:
+                    concept_embedding = [float(x) for x in vecs[0]]
+            except Exception:
+                concept_embedding = []
 
         concept_id = vault.insert_concept(
             notebook_id=str(doc["id"]),
@@ -545,7 +562,7 @@ def generate_flashcards_now(
             language=language,
             summary_latex=summary_latex,
             importance_score=0.82,
-            embedding=[],
+            embedding=concept_embedding,
         )
         for rc in raw_cards:
             archetype = str(rc.get("archetype", "oral_synthesis"))
