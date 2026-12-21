@@ -24,6 +24,7 @@ class MathScratchpad extends ConsumerStatefulWidget {
     this.initialStylusOnly,
     this.onLatexRecognized,
     this.onStrokesChanged,
+    this.onDrawingActiveChanged,
   });
 
   final TextEditingController latexController;
@@ -32,6 +33,7 @@ class MathScratchpad extends ConsumerStatefulWidget {
   final bool? initialStylusOnly;
   final ValueChanged<String>? onLatexRecognized;
   final VoidCallback? onStrokesChanged;
+  final ValueChanged<bool>? onDrawingActiveChanged;
 
   @override
   ConsumerState<MathScratchpad> createState() => MathScratchpadState();
@@ -48,6 +50,7 @@ class MathScratchpadState extends ConsumerState<MathScratchpad> {
   final List<List<ScratchStroke>> _undoStack = [];
   final List<List<ScratchStroke>> _redoStack = [];
   ScratchStroke? _activeStroke;
+  int? _activePointerId;
   List<ScratchStroke>? _preEraseSnapshot;
   bool _erasedInGesture = false;
   bool _erasingGesture = false;
@@ -78,6 +81,10 @@ class MathScratchpadState extends ConsumerState<MathScratchpad> {
   @override
   void dispose() {
     _debounceTimer?.cancel();
+    if (_activePointerId != null) {
+      _activePointerId = null;
+      widget.onDrawingActiveChanged?.call(false);
+    }
     super.dispose();
   }
 
@@ -94,16 +101,24 @@ class MathScratchpadState extends ConsumerState<MathScratchpad> {
 
   void clear() {
     _debounceTimer?.cancel();
+    final wasDrawing = _activePointerId != null;
     setState(() {
       _strokes = [];
       _undoStack.clear();
       _redoStack.clear();
       _activeStroke = null;
+      _activePointerId = null;
+      _erasingGesture = false;
+      _erasedInGesture = false;
+      _preEraseSnapshot = null;
       _eraserCursor = null;
       _revision++;
       _lastConfidence = null;
       _errorMsg = null;
     });
+    if (wasDrawing) {
+      widget.onDrawingActiveChanged?.call(false);
+    }
     widget.latexController.clear();
     widget.onLatexRecognized?.call('');
     widget.onStrokesChanged?.call();
@@ -161,7 +176,10 @@ class MathScratchpadState extends ConsumerState<MathScratchpad> {
 
   void _onDown(PointerDownEvent e, List<Color> palette) {
     if (!shouldAcceptPointer(e, stylusOnly: _stylusOnly)) return;
+    if (_activePointerId != null) return;
     _debounceTimer?.cancel();
+    _activePointerId = e.pointer;
+    widget.onDrawingActiveChanged?.call(true);
 
     final isInvertedEraser = e.kind == PointerDeviceKind.invertedStylus;
     if (isInvertedEraser || _tool == ScratchTool.eraser) {
@@ -205,6 +223,7 @@ class MathScratchpadState extends ConsumerState<MathScratchpad> {
   }
 
   void _onMove(PointerMoveEvent e) {
+    if (_activePointerId != e.pointer) return;
     if (_erasingGesture) {
       setState(() {
         _eraserCursor = e.localPosition;
@@ -226,7 +245,10 @@ class MathScratchpadState extends ConsumerState<MathScratchpad> {
     });
   }
 
-  void _onUp(PointerEvent _) {
+  void _onUp(PointerEvent e) {
+    if (_activePointerId != e.pointer) return;
+    _activePointerId = null;
+    widget.onDrawingActiveChanged?.call(false);
     if (_erasingGesture) {
       if (_erasedInGesture && _preEraseSnapshot != null) {
         _pushUndoSnapshot(_preEraseSnapshot!);

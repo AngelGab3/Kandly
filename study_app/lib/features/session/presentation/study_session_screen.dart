@@ -42,6 +42,7 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen> {
   Uint8List? _audioBytes;
   String? _audioMime;
   bool _compactQuestionExpanded = false;
+  bool _scratchpadDrawing = false;
 
   @override
   void initState() {
@@ -73,6 +74,7 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen> {
         _audioBytes = null;
         _audioMime = null;
         _compactQuestionExpanded = false;
+        _scratchpadDrawing = false;
       });
     });
   }
@@ -200,6 +202,12 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen> {
                                     SnackBar(content: Text(msg)),
                                   );
                                 },
+                                scratchpadDrawing: _scratchpadDrawing,
+                                onScratchpadDrawingChanged: (v) {
+                                  if (mounted && _scratchpadDrawing != v) {
+                                    setState(() => _scratchpadDrawing = v);
+                                  }
+                                },
                               ),
                             ),
                           ),
@@ -244,6 +252,8 @@ class _SessionStepBody extends StatelessWidget {
     required this.scratchpadKey,
     required this.onAudioChanged,
     required this.onError,
+    this.scratchpadDrawing = false,
+    this.onScratchpadDrawingChanged,
   });
 
   final SessionStep step;
@@ -258,6 +268,8 @@ class _SessionStepBody extends StatelessWidget {
   final GlobalKey<MathScratchpadState> scratchpadKey;
   final void Function(Uint8List?, String?) onAudioChanged;
   final ValueChanged<String> onError;
+  final bool scratchpadDrawing;
+  final ValueChanged<bool>? onScratchpadDrawingChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -317,6 +329,9 @@ class _SessionStepBody extends StatelessWidget {
           }
           return SingleChildScrollView(
             padding: EdgeInsets.all(pad),
+            physics: scratchpadDrawing
+                ? const NeverScrollableScrollPhysics()
+                : null,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -361,6 +376,7 @@ class _SessionStepBody extends StatelessWidget {
                     onChangeConfidence: onChangeConfidence,
                     onAudioChanged: onAudioChanged,
                     onError: onError,
+                    onScratchpadDrawingChanged: onScratchpadDrawingChanged,
                   ),
                 ),
               ),
@@ -392,7 +408,12 @@ class _SessionStepBody extends StatelessWidget {
                       const SizedBox(width: 24),
                       Expanded(
                         flex: 56,
-                        child: SingleChildScrollView(child: answerColumn),
+                        child: SingleChildScrollView(
+                          physics: scratchpadDrawing
+                              ? const NeverScrollableScrollPhysics()
+                              : null,
+                          child: answerColumn,
+                        ),
                       ),
                     ],
                   ),
@@ -403,6 +424,9 @@ class _SessionStepBody extends StatelessWidget {
 
           return SingleChildScrollView(
             padding: EdgeInsets.all(pad),
+            physics: scratchpadDrawing
+                ? const NeverScrollableScrollPhysics()
+                : null,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

@@ -27,6 +27,7 @@ class StudyInputPanel extends ConsumerStatefulWidget {
     required this.onChangeConfidence,
     required this.onAudioChanged,
     required this.onError,
+    this.onScratchpadDrawingChanged,
   });
 
   final String cardId;
@@ -39,6 +40,7 @@ class StudyInputPanel extends ConsumerStatefulWidget {
   final void Function(Uint8List? audioBytes, String? audioMimeType)
       onAudioChanged;
   final ValueChanged<String> onError;
+  final ValueChanged<bool>? onScratchpadDrawingChanged;
 
   @override
   ConsumerState<StudyInputPanel> createState() => _StudyInputPanelState();
@@ -245,6 +247,7 @@ class _StudyInputPanelState extends ConsumerState<StudyInputPanel> {
                 cardId: widget.cardId,
                 contextHint: widget.cardTitle,
                 onStrokesChanged: _onInputChanged,
+                onDrawingActiveChanged: widget.onScratchpadDrawingChanged,
               ),
               StudyVoicePane(
                 recording: _recording,

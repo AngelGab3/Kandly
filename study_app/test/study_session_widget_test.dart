@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +13,7 @@ import 'package:study_app/features/review/presentation/hypercorrection_banner.da
 import 'package:study_app/features/review/presentation/rubric_breakdown_card.dart';
 import 'package:study_app/features/scratchpad/presentation/math_scratchpad.dart';
 import 'package:study_app/features/scratchpad/presentation/scratch_models.dart';
+import 'package:study_app/features/scratchpad/presentation/scratchpad_canvas_box.dart';
 import 'package:study_app/features/scratchpad/presentation/stroke_painter.dart';
 import 'package:study_app/features/session/domain/backend_repository.dart';
 import 'package:study_app/features/session/domain/study_models.dart';
@@ -526,6 +528,110 @@ void main() {
 
       // Math.tex widgets rendered across MathMarkdownText, HypercorrectionBanner, and RubricBreakdownCard
       expect(find.byType(Math), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'vertical stylus and touch strokes on MathScratchpad do not scroll ancestor SingleChildScrollView',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(800, 600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final scrollCtrl = ScrollController();
+      addTearDown(scrollCtrl.dispose);
+
+      // 1. Stylus vertical drag with stylusOnly = true
+      final latex1 = TextEditingController();
+      final padKey1 = GlobalKey<MathScratchpadState>();
+      addTearDown(latex1.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            backendRepositoryProvider.overrideWithValue(FakeBackendRepository()),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                controller: scrollCtrl,
+                child: Column(
+                  children: [
+                    MathScratchpad(
+                      key: padKey1,
+                      latexController: latex1,
+                      initialStylusOnly: true,
+                    ),
+                    const SizedBox(height: 1200),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final stylus = await tester.startGesture(
+        tester.getCenter(find.byType(ScratchpadCanvasBox)),
+        kind: PointerDeviceKind.stylus,
+      );
+      await stylus.moveBy(const Offset(0, 120));
+      await stylus.up();
+      await tester.pump();
+
+      expect(scrollCtrl.offset, 0.0);
+      expect(padKey1.currentState!.hasStrokes, isTrue);
+
+      // 2. Touch vertical drag with stylusOnly = false
+      final latex2 = TextEditingController();
+      final padKey2 = GlobalKey<MathScratchpadState>();
+      addTearDown(latex2.dispose);
+      scrollCtrl.jumpTo(0);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            backendRepositoryProvider.overrideWithValue(FakeBackendRepository()),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                controller: scrollCtrl,
+                child: Column(
+                  children: [
+                    MathScratchpad(
+                      key: padKey2,
+                      latexController: latex2,
+                      initialStylusOnly: false,
+                    ),
+                    const SizedBox(height: 1200),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final touch = await tester.startGesture(
+        tester.getCenter(find.byType(ScratchpadCanvasBox)),
+        kind: PointerDeviceKind.touch,
+      );
+      await touch.moveBy(const Offset(0, 120));
+      await touch.up();
+      await tester.pump();
+
+      expect(scrollCtrl.offset, 0.0);
+      expect(padKey2.currentState!.hasStrokes, isTrue);
     },
   );
 }

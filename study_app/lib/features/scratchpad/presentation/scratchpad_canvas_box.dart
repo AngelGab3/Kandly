@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/kandly_theme.dart';
+import '../../notebooks/presentation/page_canvas_view.dart';
 import 'scratch_models.dart';
 import 'stroke_painter.dart';
 
@@ -62,9 +63,23 @@ class ScratchpadCanvasBox extends StatelessWidget {
           ),
           borderRadius: BorderRadius.circular(16),
         ),
-        child: GestureDetector(
-          onPanStart: (_) {},
-          onPanUpdate: (_) {},
+        child: RawGestureDetector(
+          behavior: HitTestBehavior.opaque,
+          gestures: <Type, GestureRecognizerFactory>{
+            CanvasDrawingArenaRecognizer:
+                GestureRecognizerFactoryWithHandlers<
+                  CanvasDrawingArenaRecognizer
+                >(
+                  () => CanvasDrawingArenaRecognizer(
+                    shouldClaimPointer: (e) =>
+                        shouldAcceptPointer(e, stylusOnly: stylusOnly),
+                  ),
+                  (instance) {
+                    instance.shouldClaimPointer = (e) =>
+                        shouldAcceptPointer(e, stylusOnly: stylusOnly);
+                  },
+                ),
+          },
           child: Listener(
             behavior: HitTestBehavior.opaque,
             onPointerDown: onPointerDown,
