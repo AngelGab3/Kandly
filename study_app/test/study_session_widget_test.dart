@@ -532,6 +532,38 @@ void main() {
   );
 
   testWidgets(
+    'renders bare LaTeX, Unicode scripts, and ASCII norms from evaluator feedback without fallback text',
+    (WidgetTester tester) async {
+      const screenshotFeedback =
+          '¡Correcto! Para toda matriz ortogonal M en R^{2×2}, la norma del vector se conserva: '
+          r'||M\vec{v}|| = ||\vec{v}||. Como pequeño detalle de notación, asegúrate de que '
+          r'la flecha sobre \vec{v} y la doble barra \|\cdot\| queden bien definidas en tu escritura.';
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: const Scaffold(
+            body: Padding(
+              padding: EdgeInsets.all(16),
+              child: MathMarkdownText(screenshotFeedback),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      for (final rt in tester.widgetList<RichText>(find.byType(RichText))) {
+        final plain = rt.text.toPlainText();
+        expect(plain.contains(r'\vec{v}'), isFalse, reason: 'Raw \\vec{v} leaked in: $plain');
+        expect(plain.contains(r'\|\cdot\|'), isFalse, reason: 'Raw \\|\\cdot\\| leaked in: $plain');
+        expect(plain.contains('R^{2×2}'), isFalse, reason: 'Raw R^{2×2} leaked in: $plain');
+        expect(plain.contains('||M'), isFalse, reason: 'Raw ||M leaked in: $plain');
+      }
+      expect(find.byType(Math), findsNWidgets(4));
+    },
+  );
+
+  testWidgets(
     'vertical stylus and touch strokes on MathScratchpad do not scroll ancestor SingleChildScrollView',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(800, 600);

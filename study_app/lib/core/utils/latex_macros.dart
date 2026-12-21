@@ -170,6 +170,258 @@ String expandStudyMacros(String tex) {
   return result;
 }
 
+const Map<String, String> _unicodeToLatexReplacements = {
+  'ℝ': r'\mathbb{R}',
+  'ℂ': r'\mathbb{C}',
+  'ℤ': r'\mathbb{Z}',
+  'ℕ': r'\mathbb{N}',
+  'ℚ': r'\mathbb{Q}',
+  '‖': r'\|',
+  '⟨': r'\langle ',
+  '⟩': r'\rangle ',
+  '×': r'\times ',
+  '·': r'\cdot ',
+  '≠': r'\neq ',
+  '≤': r'\leq ',
+  '≥': r'\geq ',
+  '±': r'\pm ',
+  '∓': r'\mp ',
+  '∈': r'\in ',
+  '∉': r'\notin ',
+  '⊂': r'\subset ',
+  '⊆': r'\subseteq ',
+  '∀': r'\forall ',
+  '∃': r'\exists ',
+  '→': r'\to ',
+  '⇒': r'\Rightarrow ',
+  '⇔': r'\Leftrightarrow ',
+  '∞': r'\infty ',
+  '∂': r'\partial ',
+  '∇': r'\nabla ',
+  '∑': r'\sum ',
+  '∫': r'\int ',
+  'α': r'\alpha ',
+  'β': r'\beta ',
+  'γ': r'\gamma ',
+  'δ': r'\delta ',
+  'ε': r'\varepsilon ',
+  'ζ': r'\zeta ',
+  'η': r'\eta ',
+  'θ': r'\theta ',
+  'κ': r'\kappa ',
+  'λ': r'\lambda ',
+  'μ': r'\mu ',
+  'ν': r'\nu ',
+  'ξ': r'\xi ',
+  'π': r'\pi ',
+  'ρ': r'\rho ',
+  'σ': r'\sigma ',
+  'τ': r'\tau ',
+  'φ': r'\varphi ',
+  'χ': r'\chi ',
+  'ψ': r'\psi ',
+  'ω': r'\omega ',
+  'Γ': r'\Gamma ',
+  'Δ': r'\Delta ',
+  'Θ': r'\Theta ',
+  'Λ': r'\Lambda ',
+  'Π': r'\Pi ',
+  'Σ': r'\Sigma ',
+  'Φ': r'\Phi ',
+  'Ψ': r'\Psi ',
+  'Ω': r'\Omega ',
+};
+
+/// Expands study macros and normalizes Unicode math symbols and ASCII `||` norms
+/// so `flutter_math_fork` renders expressions cleanly without fallback errors.
+String normalizeTexForRender(String tex) {
+  var result = expandStudyMacros(tex);
+  _unicodeToLatexReplacements.forEach((uni, cmd) {
+    if (result.contains(uni)) {
+      result = result.replaceAll(uni, cmd);
+    }
+  });
+  // Replace balanced ASCII norm delimiters `||...||` with proper LaTeX `\|...\|`.
+  final doublePipeCount = '||'.allMatches(result).length;
+  if (doublePipeCount >= 2 && doublePipeCount.isEven) {
+    result = result.replaceAll('||', r'\|');
+  }
+  return result.trim();
+}
+
+final RegExp _bareCmdNameRe = RegExp(r'^\\[A-Za-z]+');
+final RegExp _wordCharRe = RegExp(r'[A-Za-zÁÉÍÓÚáéíóúÑñÜü0-9]');
+final RegExp _mathRelOpRe = RegExp(
+  r'^\s*(?:=|!=|≠|\\neq\b|≤|\\leq\b|\\le\b|≥|\\geq\b|\\ge\b|<|>|\\in\b|\\to\b|\\Rightarrow\b|\\Leftrightarrow\b)\s*',
+);
+
+int _consumeScriptsAndArgs(String s, int start) {
+  var i = start;
+  while (i < s.length) {
+    final ch = s[i];
+    if (ch == '{') {
+      final grp = _readBraceGroup(s, i);
+      if (grp == null) break;
+      i = grp.nextIndex;
+      continue;
+    }
+    if (ch == '^' || ch == '_') {
+      if (i + 1 < s.length && s[i + 1] == '{') {
+        final grp = _readBraceGroup(s, i + 1);
+        if (grp == null) break;
+        i = grp.nextIndex;
+        continue;
+      }
+      if (i + 1 < s.length && RegExp(r'[A-Za-z0-9]').hasMatch(s[i + 1])) {
+        i += 2;
+        continue;
+      }
+      break;
+    }
+    break;
+  }
+  return i;
+}
+
+int _consumeNormSpan(String s, int start) {
+  String delim;
+  if (s.startsWith(r'\|', start)) {
+    delim = r'\|';
+  } else if (s.startsWith('||', start)) {
+    delim = '||';
+  } else {
+    return -1;
+  }
+  final close = s.indexOf(delim, start + delim.length);
+  if (close == -1 || close == start + delim.length) return -1;
+  final inner = s.substring(start + delim.length, close);
+  if (inner.length > 64 || inner.contains('\n\n')) return -1;
+  // Guard against unrelated prose between double pipes
+  if (RegExp(r'[áéíóúñ]{2,}|\s[a-z]{4,}\s', caseSensitive: false).hasMatch(inner)) {
+    return -1;
+  }
+  return close + delim.length;
+}
+
+int _consumeBareAtom(String s, int start) {
+  if (start >= s.length) return -1;
+  final normEnd = _consumeNormSpan(s, start);
+  if (normEnd != -1) {
+    return _consumeScriptsAndArgs(s, normEnd);
+  }
+  final cmdMatch = _bareCmdNameRe.firstMatch(s.substring(start));
+  if (cmdMatch != null) {
+    return _consumeScriptsAndArgs(s, start + cmdMatch.end);
+  }
+  // Single math symbol/variable optionally with scripts (e.g. R^{2×2}, M, 0)
+  if (RegExp(r'^[A-Za-z0-9]').hasMatch(s.substring(start))) {
+    // Do not swallow multi-letter prose words unless directly attached to scripts
+    var end = start + 1;
+    while (end < s.length && RegExp(r'[A-Za-z0-9]').hasMatch(s[end])) {
+      end++;
+    }
+    final afterWord = _consumeScriptsAndArgs(s, end);
+    if (afterWord > end || (end - start) <= 2) {
+      return afterWord;
+    }
+  }
+  return -1;
+}
+
+void _appendTextWithBareMath(List<MathSegment> out, String text) {
+  if (text.isEmpty) return;
+  if (!text.contains(r'\') &&
+      !text.contains('^{') &&
+      !text.contains('_{') &&
+      !text.contains('||')) {
+    out.add(MathSegment(MathSegmentKind.text, text));
+    return;
+  }
+
+  final textBuf = StringBuffer();
+  void flushPlain() {
+    if (textBuf.isEmpty) return;
+    out.add(MathSegment(MathSegmentKind.text, textBuf.toString()));
+    textBuf.clear();
+  }
+
+  var i = 0;
+  while (i < text.length) {
+    final prevChar = i > 0 ? text[i - 1] : '';
+    final atWordBoundary = prevChar.isEmpty || !_wordCharRe.hasMatch(prevChar);
+
+    // 1. Bare norm expressions like `||M\vec{v}|| = ||\vec{v}||`, `||Mv|| = ||v||`, `\|\cdot\|`
+    final normEnd = (text.startsWith('||', i) || text.startsWith(r'\|', i))
+        ? _consumeNormSpan(text, i)
+        : -1;
+    if (normEnd != -1) {
+      var end = _consumeScriptsAndArgs(text, normEnd);
+      while (end < text.length) {
+        final opMatch = _mathRelOpRe.firstMatch(text.substring(end));
+        if (opMatch == null) break;
+        final rhsStart = end + opMatch.end;
+        final rhsEnd = _consumeBareAtom(text, rhsStart);
+        if (rhsEnd == -1) break;
+        end = rhsEnd;
+      }
+      flushPlain();
+      out.add(MathSegment(MathSegmentKind.inlineMath, text.substring(i, end).trim()));
+      i = end;
+      continue;
+    }
+
+    // 2. Bare scripted token like `R^{2×2}`, `e_{i}`, `M^{T}`
+    if (atWordBoundary && RegExp(r'^[A-Za-z]').hasMatch(text.substring(i))) {
+      var j = i + 1;
+      if (j < text.length &&
+          (text.startsWith('^{', j) || text.startsWith('_{', j))) {
+        final end = _consumeScriptsAndArgs(text, j);
+        if (end > j) {
+          flushPlain();
+          out.add(MathSegment(MathSegmentKind.inlineMath, text.substring(i, end)));
+          i = end;
+          continue;
+        }
+      }
+    }
+
+    // 3. Bare LaTeX command like `\vec{v}`, `\delta_{ij}`, `\langle e_i, e_j \rangle`
+    if (atWordBoundary && text[i] == '\\' && i + 1 < text.length) {
+      final cmdMatch = _bareCmdNameRe.firstMatch(text.substring(i));
+      if (cmdMatch != null && prevChar != '/' && prevChar != ':') {
+        final cmdName = cmdMatch.group(0)!;
+        var end = _consumeScriptsAndArgs(text, i + cmdName.length);
+        // Handle balanced `\langle ... \rangle`
+        if (cmdName == r'\langle') {
+          final closeIdx = text.indexOf(r'\rangle', end);
+          if (closeIdx != -1 && closeIdx - i <= 64) {
+            end = _consumeScriptsAndArgs(text, closeIdx + r'\rangle'.length);
+          }
+        }
+        // Only chain across explicit mathematical relations (never bare prose connectors like `y`, `o`, `a`)
+        while (end < text.length) {
+          final opMatch = _mathRelOpRe.firstMatch(text.substring(end));
+          if (opMatch == null) break;
+          final rhsStart = end + opMatch.end;
+          final rhsEnd = _consumeBareAtom(text, rhsStart);
+          if (rhsEnd == -1) break;
+          end = rhsEnd;
+        }
+        flushPlain();
+        out.add(
+          MathSegment(MathSegmentKind.inlineMath, text.substring(i, end).trim()),
+        );
+        i = end;
+        continue;
+      }
+    }
+
+    textBuf.write(text[i]);
+    i++;
+  }
+  flushPlain();
+}
+
 /// Splits text containing `$$...$$`, `\[...\]`, `$...$`, and `\(...\)` into ordered renderable segments.
 List<MathSegment> splitMathSegments(String input) {
   final segments = <MathSegment>[];
@@ -182,7 +434,7 @@ List<MathSegment> splitMathSegments(String input) {
         .toString()
         .replaceAll(r'\\ \\', '\n\n')
         .replaceAll(r'\\', '\n');
-    segments.add(MathSegment(MathSegmentKind.text, cleaned));
+    _appendTextWithBareMath(segments, cleaned);
     textBuf.clear();
   }
 

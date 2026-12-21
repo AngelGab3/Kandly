@@ -590,6 +590,7 @@ class DirectGeminiClient {
           'You are a Socratic active-recall evaluator responding in $langLabel. '
           'Grade the student answer strictly against the atomic rubric. '
           'NEVER penalize the student for omitting optional intuition from a "Nota de apoyo:" / "Support note:" block in reference synthesis. '
+          'Wrap every mathematical expression, norm, subscript/superscript, or LaTeX command in \$...\$ across feedback, proposition notes, detected_errors, and socratic_question. '
           'If attemptCount == 1 and there is a minor gap, you may return status "socratic_followup" with a short socratic_question; '
           'otherwise return status "completed" with suggested_rating (1=Again, 2=Hard, 3=Good, 4=Easy). '
           'Return ONLY valid JSON: {"status":"completed|socratic_followup",'

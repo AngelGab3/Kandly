@@ -52,6 +52,7 @@ RULES:
    - 2 (Hard): required propositions recovered only with struggle or second-attempt hint.
    - 3 (Good): all required propositions covered accurately.
    - 4 (Easy): complete, crisp, and covers optional nuance too.
+5. MATH FORMATTING: Wrap every mathematical expression, symbol with subscript/superscript, norm, or LaTeX command in $...$ (e.g. $\\vec{v}$, $\\|\\cdot\\|$, $M \\in \\mathbb{R}^{2\\times 2}$) across feedback, proposition notes, detected_errors, and socratic_question. Never leave bare LaTeX commands outside $...$.
 
 Return ONLY valid JSON:
 {

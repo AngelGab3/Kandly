@@ -165,7 +165,7 @@ class MathMarkdownText extends StatelessWidget {
     TextStyle style, {
     required bool displayMode,
   }) {
-    final expanded = expandStudyMacros(rawTex);
+    final expanded = normalizeTexForRender(rawTex);
     return Math.tex(
       expanded,
       mathStyle: displayMode ? MathStyle.display : MathStyle.text,
