@@ -243,6 +243,7 @@ class GenerateStructuredDocResponse(BaseModel):
 class GenerateFlashcardsNowRequest(BaseModel):
     folder_ids: list[str] = Field(default_factory=list)
     notebook_ids: list[str] = Field(default_factory=list)
+    page_id: str | None = None
     max_cards_per_notebook: int = Field(default=5, ge=1, le=20)
     language: Literal["es", "en"] = "es"
     theme_mode: GraphicThemeMode = "paper"

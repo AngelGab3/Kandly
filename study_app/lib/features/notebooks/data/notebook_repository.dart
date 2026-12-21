@@ -2651,6 +2651,7 @@ class NotebookRepository {
               body: jsonEncode({
                 'folder_ids': folderIds,
                 'notebook_ids': notebookIds,
+                if (pageId != null && pageId.isNotEmpty) 'page_id': pageId,
                 'max_cards_per_notebook': maxCardsPerNotebook,
                 'theme_mode': themeMode,
               }),
@@ -2708,6 +2709,8 @@ class NotebookRepository {
     final createdIds = <String>[];
     final createdCardsList = <StudyCard>[];
     var skippedDuplicates = 0;
+    var skippedEmpty = 0;
+    var processedCount = 0;
     final nowIso = DateTime.now().toUtc().toIso8601String();
     final allExistingCards = await _db.loadAllCards();
 
@@ -2773,7 +2776,58 @@ class NotebookRepository {
         }
       }
 
+      final hasExplicitVisual = full.pages.any(
+        (p) => p.objects.any(
+          (o) =>
+              o.objectType == CanvasObjectType.image ||
+              o.objectType == CanvasObjectType.svgGraphic,
+        ),
+      );
+      final budget = computeEffectiveCardBudget(
+        effectiveCorpus,
+        maxCardsPerNotebook,
+        hasExplicitVisual: hasExplicitVisual,
+      );
+      if (budget.isEmptySource || budget.effectiveMaxCards == 0) {
+        skippedEmpty++;
+        continue;
+      }
+      processedCount++;
+
+      // Find a genuine related card from another notebook for semantic_bridge gating
+      StudyCard? bestBridge;
+      var bestBridgeSim = 0.0;
+      for (final other in allExistingCards) {
+        if (other.notebookId == null ||
+            other.notebookId!.isEmpty ||
+            other.notebookId == full.id) {
+          continue;
+        }
+        final sim = LocalFlashcardEngine.hybridSemanticSimilarity(
+          effectiveCorpus,
+          '${other.title} ${other.promptLatex} ${other.formalSynthesisLatex}',
+        );
+        if (sim >= 0.22 && sim <= 0.72 && sim > bestBridgeSim) {
+          bestBridgeSim = sim;
+          bestBridge = other;
+        }
+      }
+      final bridgeMap = bestBridge == null
+          ? null
+          : <String, String>{
+              'title': bestBridge.title,
+              'notebookTitle': bestBridge.notebookTitle,
+              'summary': bestBridge.formalSynthesisLatex,
+            };
+      final allowedArchetypes = <String>[
+        'oral_synthesis',
+        if (budget.hasConditional) 'hypothesis_breaker',
+        if (budget.hasVisual) 'visual_prediction',
+        if (bridgeMap != null) 'semantic_bridge',
+      ];
+
       List<StudyCard> cards = const [];
+      var llmSucceeded = false;
       final aiBundle = await _resolveAiBundle();
       if (!noAi && aiBundle.hasAnyConfiguredKey) {
         try {
@@ -2782,19 +2836,22 @@ class NotebookRepository {
             notebook: full,
             corpus: effectiveCorpus,
             existingTitles: existingTitles,
-            maxCards: maxCardsPerNotebook,
+            allowedArchetypes: allowedArchetypes,
+            bridgeCandidate: bridgeMap,
+            maxCards: budget.effectiveMaxCards,
             language: full.language,
           );
+          llmSucceeded = true;
         } catch (_) {}
       }
-      if (cards.isEmpty) {
+      if (!llmSucceeded) {
         cards = LocalFlashcardEngine.generateFromNotebook(
           notebook: full,
           corpus: effectiveCorpus,
           existingCards: allExistingCards,
           pageId: full.pages.firstOrNull?.id,
           pageIndex: full.pages.firstOrNull?.pageIndex ?? 0,
-          maxCards: maxCardsPerNotebook,
+          maxCards: budget.effectiveMaxCards,
           idGenerator: generateStudioUuid,
           nowIso: nowIso,
         );
@@ -2818,14 +2875,25 @@ class NotebookRepository {
       await pushLocalCardsToMac(createdCardsList);
     }
 
-    final msg = createdIds.isEmpty && skippedDuplicates > 0
-        ? 'Todas las flashcards ya estaban creadas ($skippedDuplicates duplicada(s) omitidas).'
-        : skippedDuplicates > 0
-            ? 'Generadas ${createdIds.length} flashcard(s) ($skippedDuplicates duplicada(s) omitidas).'
-            : 'Generadas ${createdIds.length} flashcard(s) desde ${targets.length} cuaderno(s).';
+    final String msg;
+    if (createdIds.isEmpty && skippedEmpty > 0 && processedCount == 0) {
+      msg =
+          'Sin contenido suficiente para generar flashcards ($skippedEmpty cuaderno(s) sin texto o ecuaciones).';
+    } else if (createdIds.isEmpty && skippedDuplicates > 0) {
+      msg =
+          'Todas las flashcards ya estaban creadas ($skippedDuplicates duplicada(s) omitidas).';
+    } else {
+      final details = <String>[
+        if (skippedDuplicates > 0) '$skippedDuplicates duplicada(s) omitidas',
+        if (skippedEmpty > 0) '$skippedEmpty sin contenido omitidos',
+      ];
+      final suffix = details.isEmpty ? '' : ' (${details.join(', ')})';
+      msg =
+          'Generadas ${createdIds.length} flashcard(s) desde $processedCount cuaderno(s)$suffix.';
+    }
 
     return GenerateFlashcardsResult(
-      processedNotebooks: targets.length,
+      processedNotebooks: processedCount,
       createdCards: createdIds.length,
       cardIds: createdIds,
       message: msg,

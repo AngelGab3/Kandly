@@ -5,8 +5,216 @@ import 'package:http/http.dart' as http;
 
 import '../../features/notebooks/data/notebook_exporter.dart';
 import '../../features/notebooks/data/notebook_repository.dart';
+import '../../features/notebooks/domain/local_flashcard_engine.dart';
 import '../../features/notebooks/domain/notebook_models.dart';
 import '../../features/session/domain/study_models.dart';
+
+/// Density-calibrated card budget and archetype gates matching `studio_worker/services/flashcard_calibrator.dart`/`.py`.
+class FlashcardContentBudget {
+  const FlashcardContentBudget({
+    required this.wordCount,
+    required this.unitCount,
+    required this.hasVisual,
+    required this.hasConditional,
+    required this.effectiveMaxCards,
+    required this.isEmptySource,
+  });
+
+  final int wordCount;
+  final int unitCount;
+  final bool hasVisual;
+  final bool hasConditional;
+  final int effectiveMaxCards;
+  final bool isEmptySource;
+}
+
+final RegExp _boilerplateLineRe = RegExp(
+  r'^(?:#{1,3}\s+(?:P[áa]gina|Page)\s+\d+$|>\s*(?:\*\*\s*Nota\s*:?\s*\*\*\s*)?(?:Nota:\s*)?Se detectaron\s+\d+\s+trazos manuscritos.*$|>\s*\[!info\]\s*Cuaderno Kandly Studio.*$|>\s*PDF vectorial:.*$|Cuaderno:\s+.*$)',
+  caseSensitive: false,
+);
+final RegExp _conditionalMarkerRe = RegExp(
+  r'(?:\b(?:si|cuando|entonces|cumple|implica|condici[oó]n|condiciones|hip[oó]tesis|teorema|lema|proposici[oó]n|corolario|para todo|if|when|then|implies|iff|provided|theorem|lemma|proposition|corollary|hypothesis|hypotheses|for all)\b|\\delta_\{|\\forall\b|\\Rightarrow\b|\\iff\b|⇒|⇔)',
+  caseSensitive: false,
+);
+final RegExp _mathSpanRe = RegExp(r'\$\$[\s\S]*?\$\$|\$[^$\n]+\$');
+final RegExp _svgBlockRe = RegExp(r'<svg\b[\s\S]*?</svg>', caseSensitive: false);
+final RegExp _supportNotePrefixRe = RegExp(
+  r'^(?:>\s*)?(?:\*\*\s*)?(?:nota de apoyo|support note)\s*(?:\([^)]*\))?\s*:?\s*(?:\*\*\s*)?',
+  caseSensitive: false,
+);
+
+String _stripFrontmatterForBudget(String raw) {
+  final lines = raw.replaceAll('\r\n', '\n').split('\n');
+  if (lines.isNotEmpty && lines.first.trim() == '---') {
+    var idx = 1;
+    while (idx < lines.length && lines[idx].trim() != '---') {
+      idx++;
+    }
+    if (idx < lines.length) {
+      return lines.sublist(idx + 1).join('\n');
+    }
+  }
+  return lines.join('\n');
+}
+
+String _stripBoilerplateForBudget(String corpus) {
+  final noFm = _stripFrontmatterForBudget(corpus);
+  final noSvg = noFm.replaceAll(_svgBlockRe, ' ');
+  final kept = <String>[];
+  for (final line in noSvg.split('\n')) {
+    final trimmed = line.trim();
+    if (trimmed.isEmpty || trimmed == '---' || trimmed == '***') continue;
+    if (_boilerplateLineRe.hasMatch(trimmed)) continue;
+    kept.add(trimmed);
+  }
+  return kept.join('\n');
+}
+
+/// Computes a proportional flashcard cap and real-material archetype gates for [corpus].
+FlashcardContentBudget computeEffectiveCardBudget(
+  String corpus,
+  int requestedMax, {
+  bool hasExplicitVisual = false,
+}) {
+  final hasSvg = corpus.toLowerCase().contains('<svg');
+  final hasVisual = hasExplicitVisual || hasSvg;
+
+  final cleaned = _stripBoilerplateForBudget(corpus);
+  final units = cleaned.trim().isEmpty
+      ? const <LocalStudyUnit>[]
+      : LocalFlashcardEngine.parseDocumentUnits(cleaned);
+  final unitCount = units.length;
+
+  final mathCount = _mathSpanRe.allMatches(cleaned).length;
+  final textOnly = cleaned
+      .replaceAll(_mathSpanRe, ' ')
+      .replaceAll(RegExp(r'[#>*_`|]+'), ' ');
+  final textWords = RegExp(r'[A-Za-zÁÉÍÓÚáéíóúÑñÜü0-9]+')
+      .allMatches(textOnly)
+      .length;
+  final wordCount = textWords + (mathCount * 3);
+
+  final isEmptySource = wordCount < 4 && unitCount == 0 && !hasVisual;
+  final hasConditional =
+      units.any(
+        (u) =>
+            u.kind == LocalStudyUnitKind.conditional ||
+            u.kind == LocalStudyUnitKind.callout,
+      ) ||
+      _conditionalMarkerRe.hasMatch(cleaned);
+
+  final safeReq = requestedMax < 1 ? 1 : requestedMax;
+  final int effectiveMax;
+  if (isEmptySource) {
+    effectiveMax = 0;
+  } else if (wordCount <= 45 && unitCount <= 2) {
+    effectiveMax = safeReq < 2 ? safeReq : 2;
+  } else if (wordCount <= 120 && unitCount <= 4) {
+    effectiveMax = safeReq < 3 ? safeReq : 3;
+  } else if (wordCount <= 260 || unitCount <= 6) {
+    effectiveMax = safeReq < 4 ? safeReq : 4;
+  } else {
+    effectiveMax = safeReq;
+  }
+
+  return FlashcardContentBudget(
+    wordCount: wordCount,
+    unitCount: unitCount,
+    hasVisual: hasVisual,
+    hasConditional: hasConditional,
+    effectiveMaxCards: effectiveMax,
+    isEmptySource: isEmptySource,
+  );
+}
+
+/// Appends an optional plain-label support note without Markdown bold markers.
+String formatSynthesisWithSupportNote(
+  String coreSynthesis,
+  String supportNote,
+  String language,
+) {
+  final core = coreSynthesis.trim();
+  var note = supportNote
+      .trim()
+      .replaceFirst(RegExp(r'^\s*>\s*'), '')
+      .replaceFirst(_supportNotePrefixRe, '')
+      .replaceAll('**', '')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  if (note.isEmpty) return core;
+  if (note.length > 260) {
+    final prefix = note.substring(0, 260);
+    final lastDot = prefix.lastIndexOf('.');
+    note = lastDot >= 40
+        ? prefix.substring(0, lastDot + 1).trim()
+        : '${prefix.trimRight()}…';
+  }
+  final lowCore = core.toLowerCase();
+  if (lowCore.contains('nota de apoyo:') || lowCore.contains('support note:')) {
+    return core;
+  }
+  final label = language == 'en' ? 'Support note:' : 'Nota de apoyo:';
+  if (core.isEmpty) return '$label $note';
+  return '$core\n\n$label $note';
+}
+
+AtomicRubric _sanitizeGeminiRubric(dynamic rawRubric) {
+  if (rawRubric is! Map<String, dynamic>) {
+    return const AtomicRubric();
+  }
+  final rawProps = (rawRubric['propositions'] as List<dynamic>? ?? const [])
+      .whereType<Map<String, dynamic>>()
+      .take(3)
+      .toList();
+  final props = <RubricProposition>[];
+  for (var i = 0; i < rawProps.length; i++) {
+    final p = rawProps[i];
+    final stmt = p['statement']?.toString().trim() ?? '';
+    if (stmt.isEmpty) continue;
+    final rawW = (p['weight'] as num?)?.toDouble() ?? 1.0;
+    props.add(
+      RubricProposition(
+        id: p['id']?.toString().trim().isNotEmpty == true
+            ? p['id'].toString().trim()
+            : 'p${i + 1}',
+        statement: stmt,
+        required: p['required'] == null ? i == 0 : (p['required'] == true),
+        weight: rawW < 0.05 ? 0.05 : rawW,
+      ),
+    );
+  }
+  final normalized = <RubricProposition>[];
+  if (props.isNotEmpty) {
+    final hasReq = props.any((p) => p.required);
+    final totalW = props.fold<double>(0, (acc, p) => acc + p.weight);
+    var running = 0.0;
+    for (var i = 0; i < props.length; i++) {
+      final p = props[i];
+      final double w;
+      if (totalW <= 0) {
+        w = 1.0 / props.length;
+      } else if (i == props.length - 1) {
+        final rem = 1.0 - running;
+        w = rem < 0 ? 0.0 : double.parse(rem.toStringAsFixed(2));
+      } else {
+        w = double.parse((p.weight / totalW).toStringAsFixed(2));
+        running += w;
+      }
+      normalized.add(
+        RubricProposition(
+          id: p.id,
+          statement: p.statement,
+          required: (!hasReq && i == 0) ? true : p.required,
+          weight: w,
+        ),
+      );
+    }
+  }
+  return AtomicRubric(
+    propositions: normalized,
+    commonMisconception: rawRubric['common_misconception']?.toString().trim() ?? '',
+  );
+}
 
 /// Direct Gemini BYOK (Bring Your Own Key) client for zero-server autonomous mode.
 /// Allows friends on iPadOS, macOS, or Web to paste a free Gemini API key in Settings
@@ -214,6 +422,8 @@ class DirectGeminiClient {
     required String corpus,
     List<Uint8List> pagePngs = const [],
     List<String> existingTitles = const [],
+    List<String>? allowedArchetypes,
+    Map<String, String>? bridgeCandidate,
     String? anchorPageId,
     int? anchorPageIndex,
     Map<String, double>? anchorBbox,
@@ -222,15 +432,47 @@ class DirectGeminiClient {
     String language = 'es',
   }) async {
     final langLabel = language == 'en' ? 'academic English' : 'academic Spanish';
+    const allAllowed = {
+      'oral_synthesis',
+      'hypothesis_breaker',
+      'visual_prediction',
+      'semantic_bridge',
+    };
+    final validArchetypes = (allowedArchetypes ?? const ['oral_synthesis'])
+        .where(allAllowed.contains)
+        .toList();
+    if (validArchetypes.isEmpty) validArchetypes.add('oral_synthesis');
+    final archetypesEnum = validArchetypes.join('|');
+
+    final archetypeRules = <String>[
+      '- "oral_synthesis": direct recall or concise explanation of one definition, property, or formula explicitly written in the note.',
+      if (validArchetypes.contains('hypothesis_breaker'))
+        '- "hypothesis_breaker": test breaking ONLY a condition/hypothesis explicitly stated in the note.',
+      if (validArchetypes.contains('visual_prediction'))
+        '- "visual_prediction": ONLY reference the actual diagram/figure present in the note.',
+      if (validArchetypes.contains('semantic_bridge') && bridgeCandidate != null)
+        '- "semantic_bridge": AT MOST 1 card connecting this note ONLY to the explicitly provided BRIDGE CONCEPT below.',
+    ];
+
     final existingHint = existingTitles.isEmpty
         ? ''
-        : '\n\nAlready-covered flashcard concepts (DO NOT duplicate or paraphrase these; generate ONLY genuinely new concepts not listed here):\n- ${existingTitles.take(40).join('\n- ')}';
+        : '\n\nALREADY-COVERED CONCEPTS (DO NOT duplicate or paraphrase; return fewer cards or [] if already covered):\n- ${existingTitles.take(40).join('\n- ')}';
+    final bridgeHint =
+        validArchetypes.contains('semantic_bridge') && bridgeCandidate != null
+        ? '\n\nBRIDGE CONCEPT (from another notebook — use ONLY if making 1 semantic_bridge card):\n'
+              '- Notebook: ${bridgeCandidate['notebookTitle'] ?? ''}\n'
+              '- Title: ${bridgeCandidate['title'] ?? ''}\n'
+              '- Summary: ${bridgeCandidate['summary'] ?? ''}'
+        : '';
+
     final parts = <Map<String, dynamic>>[
       {
         'text':
-            'Distill up to $maxCards high-rigor active-recall flashcards in $langLabel for '
-            '"${notebook.title}"${notebook.subjectArea.isNotEmpty ? ' (${notebook.subjectArea})' : ''}.'
-            '$existingHint\n\nStudy notes:\n$corpus',
+            'Notebook: "${notebook.title}"${notebook.subjectArea.isNotEmpty ? ' (${notebook.subjectArea})' : ''}\n'
+            'Maximum allowed cards: $maxCards\n'
+            'Allowed archetypes: ${validArchetypes.join(', ')}'
+            '$existingHint$bridgeHint\n\n'
+            'Student note:\n$corpus',
       },
       for (final png in pagePngs.take(4))
         {
@@ -245,11 +487,26 @@ class DirectGeminiClient {
       apiKey: apiKey,
       model: model,
       systemPrompt:
-          'You are Kandly pedagogical architect. Author active-recall flashcards with atomic rubrics '
-          'and clean LaTeX. Archetypes: oral_synthesis, hypothesis_breaker, visual_prediction, semantic_bridge. '
-          'Return ONLY valid JSON: {"cards":[{"title":"...","archetype":"oral_synthesis",'
-          '"prompt_latex":"...","formal_synthesis_latex":"...","glossary_terms":["..."],'
-          '"atomic_rubric":{"propositions":[{"id":"p1","statement":"...","required":true,"weight":0.5}],'
+          'You are Kandly\'s pedagogical architect. Write ALL fields strictly in $langLabel.\n'
+          'NON-NEGOTIABLE GROUNDING & ATOMICITY RULES:\n'
+          '1. STRICT SOURCE GROUNDING (FRONT & RUBRIC): `title`, `prompt_latex`, core `formal_synthesis_latex`, '
+          'and EVERY item in `atomic_rubric.propositions` MUST come strictly from facts, symbols, definitions, '
+          'and conditions explicitly written in the student\'s note. Preserve the student\'s exact notation. '
+          'DO NOT invent, extrapolate, or test unmentioned theorems, equivalent matrix identities, proofs, '
+          'classifications, or external examples.\n'
+          '2. OPTIONAL SUPPORT NOTE (BACK ONLY): You may include an optional `support_note` string (at most 1-2 short '
+          'sentences of gentle intuition or helpful context, or "" if unnecessary). Do NOT put Markdown bold (`**`), '
+          'and NEVER test or reference `support_note` inside `atomic_rubric`.\n'
+          '3. ATOMIC & DIRECT (1 IDEA PER CARD): Each card must test ONE focused idea answerable in 15-45 seconds. '
+          '`prompt_latex` must be 1-2 short, natural sentences — NO multi-part `(1)...(2)...(3)...` or `(i)...(ii)...(iii)...` lists. '
+          'Core `formal_synthesis_latex` must be 2-4 concise lines.\n'
+          '4. PROPORTIONAL COUNT: Return ONLY as many cards as the note genuinely supports, up to $maxCards max '
+          '(for a short 1-2 sentence note, 1-2 atomic cards is ideal; return [] if already covered). NEVER pad to hit the maximum.\n'
+          '5. ALLOWED ARCHETYPES ONLY ($archetypesEnum):\n${archetypeRules.join('\n')}\n'
+          '6. RUBRIC: 1 to 3 concrete propositions grounded 100% in the note; weights sum to 1.0.\n'
+          'Return ONLY valid JSON: {"cards":[{"title":"...","archetype":"$archetypesEnum",'
+          '"prompt_latex":"...","formal_synthesis_latex":"...","support_note":"...","glossary_terms":["..."],'
+          '"atomic_rubric":{"propositions":[{"id":"p1","statement":"...","required":true,"weight":1.0}],'
           '"common_misconception":"..."}}]}',
       parts: parts,
     );
@@ -259,27 +516,46 @@ class DirectGeminiClient {
         .take(maxCards)
         .toList();
     final nowIso = DateTime.now().toUtc().toIso8601String();
+    final validSet = validArchetypes.toSet();
+    var usedBridge = false;
 
-    return [
-      for (final rc in rawCards)
+    final out = <StudyCard>[];
+    for (final rc in rawCards) {
+      final prompt = rc['prompt_latex']?.toString().trim() ?? '';
+      if (prompt.isEmpty) continue;
+      final title = rc['title']?.toString().trim().isNotEmpty == true
+          ? rc['title'].toString().trim()
+          : notebook.title;
+      var archetype = rc['archetype']?.toString().trim() ?? 'oral_synthesis';
+      if (!validSet.contains(archetype)) {
+        archetype = 'oral_synthesis';
+      }
+      if (archetype == 'semantic_bridge') {
+        if (bridgeCandidate != null && !usedBridge) {
+          usedBridge = true;
+        } else {
+          archetype = 'oral_synthesis';
+        }
+      }
+      final mergedSynth = formatSynthesisWithSupportNote(
+        rc['formal_synthesis_latex']?.toString() ?? '',
+        rc['support_note']?.toString() ?? '',
+        language,
+      );
+      out.add(
         StudyCard(
           id: generateStudioUuid(),
-          title: rc['title']?.toString().trim().isNotEmpty == true
-              ? rc['title'].toString().trim()
-              : notebook.title,
-          archetype: rc['archetype']?.toString() ?? 'oral_synthesis',
+          title: title,
+          archetype: archetype,
           language: language,
           subjectArea: notebook.subjectArea,
           notebookTitle: notebook.title,
-          promptLatex: rc['prompt_latex']?.toString() ?? '',
-          formalSynthesisLatex: rc['formal_synthesis_latex']?.toString() ?? '',
-          atomicRubric: rc['atomic_rubric'] is Map<String, dynamic>
-              ? AtomicRubric.fromJson(
-                  rc['atomic_rubric'] as Map<String, dynamic>,
-                )
-              : const AtomicRubric(),
+          promptLatex: prompt,
+          formalSynthesisLatex: mergedSynth,
+          atomicRubric: _sanitizeGeminiRubric(rc['atomic_rubric']),
           glossaryTerms: (rc['glossary_terms'] as List<dynamic>? ?? const [])
-              .map((e) => e.toString())
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
               .toList(),
           status: 'active',
           due: nowIso,
@@ -290,7 +566,9 @@ class DirectGeminiClient {
           pageIndex: anchorPageIndex ?? 0,
           anchorBbox: anchorBbox,
         ),
-    ];
+      );
+    }
+    return out;
   }
 
   Future<EvaluationResult> evaluateAnswer({
@@ -310,7 +588,8 @@ class DirectGeminiClient {
       model: model,
       systemPrompt:
           'You are a Socratic active-recall evaluator responding in $langLabel. '
-          'Grade the student answer against the atomic rubric. '
+          'Grade the student answer strictly against the atomic rubric. '
+          'NEVER penalize the student for omitting optional intuition from a "Nota de apoyo:" / "Support note:" block in reference synthesis. '
           'If attemptCount == 1 and there is a minor gap, you may return status "socratic_followup" with a short socratic_question; '
           'otherwise return status "completed" with suggested_rating (1=Again, 2=Hard, 3=Good, 4=Easy). '
           'Return ONLY valid JSON: {"status":"completed|socratic_followup",'

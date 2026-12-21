@@ -29,6 +29,13 @@ from studio_worker.domain.notebook_models import (
     LassoGraphicResponse,
     PageAnchorMarkerDto,
 )
+from studio_worker.services.flashcard_calibrator import (
+    build_grounded_flashcard_prompts,
+    compute_content_budget,
+    find_real_bridge_candidate,
+    sanitize_generated_cards,
+    select_allowed_archetypes,
+)
 from studio_worker.services.local_engine import (
     distill_flashcards_locally,
     structure_notes_locally,
@@ -153,13 +160,21 @@ def lasso_distill_cards(
     img_bytes = base64.b64decode(image_base64)
     lang_label = "academic Spanish" if language == "es" else "academic English"
     system_prompt = (
-        f"You are Kandly's pedagogical architect for {subject_area}. "
-        f"Distill 1 high-value structural concept and 1-2 active cards in {lang_label} "
-        "(archetypes: oral_synthesis, hypothesis_breaker, visual_prediction, semantic_bridge). "
-        "Titles MUST be strictly disciplinary (never meta-labels). "
+        f"You are Kandly's pedagogical architect for {subject_area}.\n"
+        f"Write ALL fields strictly in {lang_label}.\n"
+        "Distill 1 focused concept and 1-2 atomic active-recall cards (prefer 1 card for a single equation or definition) "
+        "grounded 100% in the handwritten lasso crop and recognized LaTeX.\n"
+        "STRICT RULES:\n"
+        "1. Preserve the student's exact notation. Do NOT invent unmentioned theorems, equivalent identities, proofs, or extra topics.\n"
+        "2. `prompt_latex`: 1-2 short natural sentences (no multi-part lists). Core `formal_synthesis_latex`: 2-4 concise lines.\n"
+        "3. Optional `support_note`: at most 1-2 brief sentences of gentle intuition or \"\" (no `**` Markdown bold, NEVER required in `atomic_rubric`).\n"
+        "4. Archetypes: `oral_synthesis` (default), `hypothesis_breaker` (only if the crop contains an explicit condition/hypothesis), "
+        "or `visual_prediction` (only if the crop contains a diagram/plot). Never use `semantic_bridge`.\n"
+        "5. Titles MUST be strictly disciplinary (never meta-labels). Rubric: 1-3 concrete propositions grounded strictly in the selection, weights summing to 1.0.\n"
         'Return ONLY valid JSON: {"concept_title":"...","summary_latex":"...","importance_score":0.85,'
-        '"cards":[{"title":"...","archetype":"oral_synthesis","prompt_latex":"...","formal_synthesis_latex":"...",'
-        '"glossary_terms":["..."],"atomic_rubric":{"propositions":[{"id":"p1","statement":"...","required":true,"weight":0.5}],'
+        '"cards":[{"title":"...","archetype":"oral_synthesis|hypothesis_breaker|visual_prediction",'
+        '"prompt_latex":"...","formal_synthesis_latex":"...","support_note":"...",'
+        '"glossary_terms":["..."],"atomic_rubric":{"propositions":[{"id":"p1","statement":"...","required":true,"weight":1.0}],'
         '"common_misconception":"..."}}]}'
     )
     hint_text = f" Recognized LaTeX: {latex_hint}" if latex_hint.strip() else ""
@@ -221,19 +236,35 @@ def lasso_distill_cards(
     )
 
     raw_cards: list[dict[str, Any]] = list(raw.get("cards") or [])
-    if not raw_cards:
-        raw_cards = [
+    sanitized_cards, _ = sanitize_generated_cards(
+        raw_cards,
+        allowed_archetypes=["oral_synthesis", "hypothesis_breaker", "visual_prediction"],
+        max_cards=2,
+        language=language,
+        fallback_title=concept_title,
+        fallback_summary=summary_latex,
+    )
+    if not sanitized_cards:
+        sanitized_cards = [
             {
                 "title": concept_title,
                 "archetype": "oral_synthesis",
-                "prompt_latex": f"Explica el significado estructural y condiciones de {concept_title}.",
+                "prompt_latex": (
+                    f"Explica el significado y las condiciones de {concept_title}."
+                    if language == "es"
+                    else f"Explain the meaning and conditions of {concept_title}."
+                ),
                 "formal_synthesis_latex": summary_latex,
                 "glossary_terms": [concept_title],
                 "atomic_rubric": {
                     "propositions": [
                         {
                             "id": "p1",
-                            "statement": f"Enuncia correctamente {concept_title}",
+                            "statement": (
+                                f"Enuncia correctamente {concept_title}"
+                                if language == "es"
+                                else f"States {concept_title} accurately"
+                            ),
                             "required": True,
                             "weight": 1.0,
                         }
@@ -244,13 +275,10 @@ def lasso_distill_cards(
         ]
 
     created_ids: list[str] = []
-    for rc in raw_cards:
-        archetype = str(rc.get("archetype", "oral_synthesis"))
-        if archetype not in ("oral_synthesis", "hypothesis_breaker", "visual_prediction", "semantic_bridge"):
-            archetype = "oral_synthesis"
+    for rc in sanitized_cards:
         card_payload: dict[str, Any] = {
             "concept_id": concept_id,
-            "archetype": archetype,
+            "archetype": str(rc.get("archetype") or "oral_synthesis"),
             "language": language,
             "title": str(rc.get("title") or concept_title).strip(),
             "prompt_latex": str(rc.get("prompt_latex") or concept_title).strip(),
@@ -449,13 +477,14 @@ def generate_flashcards_now(
     *,
     folder_ids: list[str],
     notebook_ids: list[str],
+    page_id: str | None = None,
     max_cards_per_notebook: int,
     language: str,
     router: LlmPort,
     vault: VaultRepository,
     db_lock: threading.Lock | None = None,
 ) -> GenerateFlashcardsNowResponse:
-    """Immediately distill flashcards from selected folders or notebooks without waiting for nightly cron."""
+    """Immediately distill calibrated, source-grounded flashcards from selected folders or notebooks."""
     from studio_worker.adapters.local_models import get_local_registry
 
     lock_ctx = db_lock if db_lock is not None else contextlib.nullcontext()
@@ -475,7 +504,8 @@ def generate_flashcards_now(
 
     created_ids: list[str] = []
     processed = 0
-    lang_label = "academic Spanish" if language == "es" else "academic English"
+    skipped_empty = 0
+    skipped_duplicates = 0
 
     # Never trigger a slow HuggingFace fastembed download during interactive generation;
     # only embed if the local embedding model is already warm in RAM.
@@ -484,82 +514,142 @@ def generate_flashcards_now(
         reg_status = get_local_registry().status()
         embed_loaded_in_ram = bool(reg_status.get("embeddings", {}).get("loaded"))
 
+    embed_ready = False
+    if embed_loaded_in_ram:
+        with contextlib.suppress(KeyError):
+            embed_ready = router.has_ready_model("embeddings")
+
+    def _embed_fn(texts: list[str]) -> list[list[float]]:
+        return router.embed_texts(texts)
+
     for nb_summary in target_nbs:
         with lock_ctx:
             doc = vault.get_studio_notebook(str(nb_summary["id"]))
         if doc is None:
             continue
+
+        all_pages = list(doc.get("pages") or [])
+        target_pages = (
+            [p for p in all_pages if str(p.get("id")) == page_id]
+            if page_id
+            else all_pages
+        )
+
         content_parts: list[str] = []
-        if str(doc.get("structured_doc_markdown") or "").strip():
+        if not page_id and str(doc.get("structured_doc_markdown") or "").strip():
             content_parts.append(str(doc["structured_doc_markdown"]).strip())
-        first_page_id: str | None = None
-        for p in doc.get("pages") or []:
-            if first_page_id is None:
-                first_page_id = str(p["id"])
+
+        anchor_page_id: str | None = page_id
+        has_explicit_visual = False
+        for p in target_pages:
+            if anchor_page_id is None:
+                anchor_page_id = str(p["id"])
             for field in ("structured_doc_markdown", "ocr_markdown"):
                 if str(p.get(field) or "").strip():
                     content_parts.append(str(p[field]).strip())
             for ob in p.get("objects") or []:
+                otype = str(ob.get("object_type") or "")
+                if otype in ("image", "svg_graphic"):
+                    has_explicit_visual = True
                 odata = ob.get("data") or {}
                 for k in ("latex", "text", "marginal_note"):
                     if odata.get(k):
                         content_parts.append(str(odata[k]))
 
         corpus = "\n\n".join(content_parts).strip()
-        if not corpus:
-            corpus = f"Cuaderno: {doc['title']} ({doc['subject_area']})."
+        budget = compute_content_budget(
+            corpus,
+            max_cards_per_notebook,
+            has_explicit_visual=has_explicit_visual,
+        )
+        if budget.is_empty_source or budget.effective_max_cards == 0:
+            skipped_empty += 1
+            continue
+
         processed += 1
+        nb_id = str(doc["id"])
+        nb_title = str(doc["title"])
+        nb_subject = str(doc["subject_area"])
+
+        with lock_ctx:
+            existing_concepts = vault.list_concepts_for_notebook(None)
+            existing_nb_cards = [
+                c
+                for c in vault.list_cards()
+                if str(c.get("notebook_id") or "") == nb_id
+            ]
+        existing_titles = [
+            str(c.get("title") or "").strip()
+            for c in existing_nb_cards
+            if str(c.get("title") or "").strip()
+        ]
+
+        bridge_candidate = find_real_bridge_candidate(
+            corpus,
+            nb_id,
+            existing_concepts,
+            embed_fn=_embed_fn if embed_ready else None,
+        )
+        allowed_archetypes = select_allowed_archetypes(
+            has_visual=budget.has_visual,
+            has_conditional=budget.has_conditional,
+            bridge_candidate=bridge_candidate,
+        )
 
         raw_cards: list[dict[str, Any]] = []
-        concept_title = str(doc["title"])
+        concept_title = nb_title
         summary_latex = corpus[:400]
+        llm_succeeded = False
 
         if router.has_ready_model("pedagogical_architect"):
             try:
-                sys_prompt = (
-                    f"You are Kandly's pedagogical architect for {doc['subject_area']}. "
-                    f"Generate up to {max_cards_per_notebook} high-rigor active-recall FSRS flashcards in {lang_label}. "
-                    'Return ONLY valid JSON: {"concept_title":"...","summary_latex":"...",'
-                    '"cards":[{"title":"...","archetype":"oral_synthesis|hypothesis_breaker|visual_prediction|semantic_bridge",'
-                    '"prompt_latex":"...","formal_synthesis_latex":"...","glossary_terms":["..."],'
-                    '"atomic_rubric":{"propositions":[{"id":"p1","statement":"...","required":true,"weight":0.5}],'
-                    '"common_misconception":"..."}}]}'
+                sys_prompt, user_prompt = build_grounded_flashcard_prompts(
+                    subject_area=nb_subject,
+                    notebook_title=nb_title,
+                    corpus=corpus,
+                    language=language,
+                    max_cards=budget.effective_max_cards,
+                    allowed_archetypes=allowed_archetypes,
+                    existing_titles=existing_titles,
+                    bridge_candidate=bridge_candidate,
                 )
-                raw = router.complete_json(
-                    "pedagogical_architect",
-                    sys_prompt,
-                    f"Notebook: {doc['title']}\n\nStudy material:\n{corpus[:8000]}",
-                )
-                concept_title = str(raw.get("concept_title") or doc["title"]).strip()
+                raw = router.complete_json("pedagogical_architect", sys_prompt, user_prompt)
+                concept_title = str(raw.get("concept_title") or nb_title).strip()
                 summary_latex = str(raw.get("summary_latex") or summary_latex).strip()
-                raw_cards = list(raw.get("cards") or [])[:max_cards_per_notebook]
+                raw_cards = list(raw.get("cards") or [])
+                llm_succeeded = True
             except Exception:
                 raw_cards = []
+                llm_succeeded = False
 
-        embed_ready = False
-        if embed_loaded_in_ram:
-            with contextlib.suppress(KeyError):
-                embed_ready = router.has_ready_model("embeddings")
-
-        def _embed_fn(texts: list[str]) -> list[list[float]]:
-            return router.embed_texts(texts)
-
-        if not raw_cards:
-            with lock_ctx:
-                existing_concepts = vault.list_concepts_for_notebook(None)
+        if not llm_succeeded:
             local_res = distill_flashcards_locally(
-                title=str(doc["title"]),
-                subject_area=str(doc["subject_area"]),
+                title=nb_title,
+                subject_area=nb_subject,
                 corpus=corpus,
                 language=language,
-                max_cards=max_cards_per_notebook,
-                notebook_id=str(doc["id"]),
+                max_cards=budget.effective_max_cards,
+                notebook_id=nb_id,
                 existing_concepts=existing_concepts,
                 embed_fn=_embed_fn if embed_ready else None,
             )
-            concept_title = str(local_res.get("concept_title") or doc["title"]).strip()
+            concept_title = str(local_res.get("concept_title") or nb_title).strip()
             summary_latex = str(local_res.get("summary_latex") or summary_latex).strip()
-            raw_cards = list(local_res.get("cards") or [])[:max_cards_per_notebook]
+            raw_cards = list(local_res.get("cards") or [])
+
+        sanitized_cards, dup_count = sanitize_generated_cards(
+            raw_cards,
+            allowed_archetypes=allowed_archetypes,
+            max_cards=budget.effective_max_cards,
+            language=language,
+            existing_cards=existing_nb_cards,
+            bridge_candidate=bridge_candidate,
+            fallback_title=concept_title,
+            fallback_summary=summary_latex,
+        )
+        skipped_duplicates += dup_count
+        if not sanitized_cards:
+            continue
 
         concept_embedding: list[float] = []
         if embed_ready:
@@ -572,19 +662,16 @@ def generate_flashcards_now(
 
         with lock_ctx:
             concept_id = vault.insert_concept(
-                notebook_id=str(doc["id"]),
-                page_id=first_page_id,
+                notebook_id=nb_id,
+                page_id=anchor_page_id,
                 title=concept_title,
-                subject_area=str(doc["subject_area"]),
+                subject_area=nb_subject,
                 language=language,
                 summary_latex=summary_latex,
                 importance_score=0.82,
                 embedding=concept_embedding,
             )
-        for rc in raw_cards:
-            archetype = str(rc.get("archetype", "oral_synthesis"))
-            if archetype not in ("oral_synthesis", "hypothesis_breaker", "visual_prediction", "semantic_bridge"):
-                archetype = "oral_synthesis"
+        for rc in sanitized_cards:
             cid = str(uuid.uuid4())
             front_svg_path: str | None = rc.get("front_svg_path")
             back_svg_path: str | None = rc.get("back_svg_path")
@@ -605,7 +692,8 @@ def generate_flashcards_now(
             card_payload: dict[str, Any] = {
                 "id": cid,
                 "concept_id": concept_id,
-                "archetype": archetype,
+                "bridge_concept_id": rc.get("bridge_concept_id"),
+                "archetype": str(rc.get("archetype") or "oral_synthesis"),
                 "language": language,
                 "title": str(rc.get("title") or concept_title).strip(),
                 "prompt_latex": str(rc.get("prompt_latex") or concept_title).strip(),
@@ -617,17 +705,32 @@ def generate_flashcards_now(
                 "back_svg_path": back_svg_path,
                 "graphic_engine": graphic_engine,
                 "status": "active",
-                "anchor_page_id": first_page_id,
+                "anchor_page_id": anchor_page_id,
             }
             with lock_ctx:
                 vault.insert_card(card_payload, create_initial_fsrs_state())
                 vault.write_card_markdown(card_payload)
             created_ids.append(cid)
 
+    if not created_ids and skipped_empty > 0 and processed == 0:
+        msg = (
+            f"Sin contenido suficiente para generar flashcards ({skipped_empty} cuaderno(s) sin texto o ecuaciones)."
+        )
+    elif not created_ids and skipped_duplicates > 0:
+        msg = f"Todas las flashcards ya estaban creadas ({skipped_duplicates} duplicada(s) omitidas)."
+    else:
+        details: list[str] = []
+        if skipped_duplicates > 0:
+            details.append(f"{skipped_duplicates} duplicada(s) omitidas")
+        if skipped_empty > 0:
+            details.append(f"{skipped_empty} sin contenido omitidos")
+        suffix = f" ({', '.join(details)})" if details else ""
+        msg = f"Generadas {len(created_ids)} flashcard(s) desde {processed} cuaderno(s){suffix}."
+
     return GenerateFlashcardsNowResponse(
         ok=True,
         processed_notebooks=processed,
         created_cards=len(created_ids),
         card_ids=created_ids,
-        message=f"Generadas {len(created_ids)} flashcard(s) desde {processed} cuaderno(s).",
+        message=msg,
     )

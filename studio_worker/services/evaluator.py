@@ -43,6 +43,7 @@ def evaluate_answer(
 RULES:
 1. BILINGUAL FLEXIBILITY: Accept answers in Spanish, English, or mixed Spanish/English code-switching with ZERO language penalty, regardless of the card's language.
 2. EVALUATE BY PROPOSITION: Score each proposition in atomic_rubric individually as "covered", "partial", or "missing", and detect any mathematical/physical falsehood (e.g. confusing O(n) with SO(n), missing unitarity, wrong sign/quantifier).
+   NEVER penalize the student for omitting optional intuition or context from a `Nota de apoyo:` / `Support note:` block inside `formal_synthesis_latex`.
 3. MAX 1 SOCRATIC FOLLOWUP:
    - If attempt_count == 1 AND at least one `required: true` proposition is missing/partial OR there is a subtle misconception, set `status` to "socratic_followup" and ask ONE sharp boundary question (in the student's response language) to help them retrieve the missing piece WITHOUT giving away the answer.
    - If all required propositions are covered cleanly without falsehoods, OR if attempt_count == 2, set `status` to "completed".

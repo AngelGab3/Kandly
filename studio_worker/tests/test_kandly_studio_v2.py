@@ -135,6 +135,19 @@ def test_folders_crud_and_flashcard_inclusion_filter(tmp_path: Path) -> None:
     nb1_fresh = client.get(f"/notebooks/{nb1['id']}").json()
     assert nb1_fresh["folder_name"] == "Análisis II · Honores"
 
+    # Populate nb1 with real study content so density gating allows card generation
+    patch_nb1 = client.patch(
+        f"/notebooks/{nb1['id']}",
+        json={
+            "structured_doc_markdown": (
+                "# Formas Diferenciales\n\n"
+                "> **Teorema (Stokes):** Si $\\Omega$ es una variedad orientada con frontera suave, "
+                "entonces $\\int_{\\partial \\Omega} \\omega = \\int_\\Omega d\\omega$."
+            )
+        },
+    )
+    assert patch_nb1.status_code == 200
+
     # Generate flashcards now with no explicit filter -> ONLY processes the included folder!
     gen = client.post("/flashcards/generate-now", json={})
     assert gen.status_code == 200

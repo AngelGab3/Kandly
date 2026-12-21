@@ -49,7 +49,7 @@ class FormalSynthesisCard extends StatelessWidget {
           const SizedBox(height: 10),
           Divider(color: k.accent.withValues(alpha: 0.20)),
           const SizedBox(height: 12),
-          MathMarkdownText(formalText),
+          SynthesisWithSupportNote(formalText),
           if (backGraphic != null && backGraphic.isNotEmpty) ...[
             const SizedBox(height: 16),
             GraphicZoomViewer(

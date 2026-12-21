@@ -76,7 +76,7 @@ void showLibraryCardSheet(BuildContext context, StudyCard card) {
               style: textTheme.titleMedium?.copyWith(color: k.accentInk),
             ),
             const SizedBox(height: 8),
-            MathMarkdownText(card.formalSynthesisLatex),
+            SynthesisWithSupportNote(card.formalSynthesisLatex),
             if (backUrl != null && backUrl.isNotEmpty) ...[
               const SizedBox(height: 18),
               GraphicZoomViewer(

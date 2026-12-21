@@ -35,6 +35,7 @@ import 'package:study_app/features/session/data/local_mirror_repository.dart';
 import 'package:study_app/features/session/data/offline_first_repository.dart';
 import 'package:study_app/features/session/data/supabase_cloud_repository.dart';
 import 'package:study_app/features/session/domain/study_models.dart';
+import 'package:study_app/features/session/presentation/math_markdown_text.dart';
 import 'package:study_app/features/settings/presentation/settings_screen.dart';
 import 'package:study_app/features/tutorial/tutorial_screen.dart';
 import 'package:study_app/features/tutorial/welcome_notebook_seeder.dart';
@@ -301,6 +302,12 @@ void main() {
         folderId: fInclude.id,
         folderName: fInclude.name,
       );
+      await repo.updateNotebookMetadata(
+        nb1.copyWith(
+          structuredDocMarkdown:
+              '# Variedades\n\n> **Definición:** Una variedad diferenciable es un espacio localmente euclidiano con atlas suave.',
+        ),
+      );
       final nb2 = await repo.createNotebook(
         title: 'Lista compras',
         subjectArea: 'interdisciplinary',
@@ -321,6 +328,126 @@ void main() {
 
       await repo.batchDeleteNotebooks([nb1.id, nb2.id]);
       expect(await db.loadLocalNotebooks(), isEmpty);
+    });
+
+    test('Calibrated flashcard budget, archetype clamping, support note split, and empty skip', () async {
+      // 1. Empty and boilerplate notes -> 0 cards
+      final emptyBudget = computeEffectiveCardBudget(
+        '---\ntitle: Prueba\n---\n\n## Página 1\n\n> [!info] Cuaderno Kandly Studio',
+        5,
+      );
+      expect(emptyBudget.isEmptySource, isTrue);
+      expect(emptyBudget.effectiveMaxCards, 0);
+
+      // 2. Short Prueba 2 note -> capped at 2, no visual, conditional allowed
+      const prueba2 =
+          r'# Repaso Algebra lineal'
+          '\n\n'
+          r'Una matriz orthogonal $M \in \mathbb{R}^{2\times 2}$ cumple que si '
+          r'$M = [e_1 \mid e_2]$, entonces $\langle e_i, e_j \rangle = \delta_{ij}$ '
+          r'y ademas $\|M\vec{v}\| = \|\vec{v}\|$';
+      final b2 = computeEffectiveCardBudget(prueba2, 5);
+      expect(b2.isEmptySource, isFalse);
+      expect(b2.effectiveMaxCards, 2);
+      expect(b2.hasVisual, isFalse);
+      expect(b2.hasConditional, isTrue);
+
+      // 3. Support note formatting & splitting (no raw **)
+      final merged = formatSynthesisWithSupportNote(
+        r'Cumple $\langle e_i, e_j \rangle = \delta_{ij}$.',
+        '> **Nota de apoyo:** Columnas ortonormales.',
+        'es',
+      );
+      expect(merged.contains('**'), isFalse);
+      final parts = splitSynthesisAndSupportNote(merged);
+      expect(parts.core, r'Cumple $\langle e_i, e_j \rangle = \delta_{ij}$.');
+      expect(parts.supportNote, 'Columnas ortonormales.');
+      expect(parts.isEnglish, isFalse);
+
+      final plainParts = splitSynthesisAndSupportNote(r'Solo $\|M\vec{v}\| = \|\vec{v}\|$.');
+      expect(plainParts.supportNote, isNull);
+
+      // 4. DirectGeminiClient clamps disallowed archetypes and normalizes rubric
+      String? capturedPrompt;
+      final mockClient = MockClient((req) async {
+        capturedPrompt = req.body;
+        return http.Response(
+          jsonEncode({
+            'candidates': [
+              {
+                'content': {
+                  'parts': [
+                    {
+                      'text': jsonEncode({
+                        'cards': [
+                          {
+                            'title': 'Columnas de M',
+                            'archetype': 'semantic_bridge',
+                            'prompt_latex': r'¿Qué cumple $\langle e_i, e_j \rangle$?',
+                            'formal_synthesis_latex': r'$\langle e_i, e_j \rangle = \delta_{ij}$.',
+                            'support_note': 'Son ortonormales.',
+                            'atomic_rubric': {
+                              'propositions': [
+                                {'id': 'p1', 'statement': 'Delta de Kronecker', 'required': false, 'weight': 2},
+                                {'id': 'p2', 'statement': 'Columnas e_i y e_j', 'required': false, 'weight': 2},
+                              ],
+                            },
+                          },
+                        ],
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          200,
+        );
+      });
+      final direct = DirectGeminiClient(client: mockClient);
+      final sampleNb = StudioNotebook(
+        id: 'nb-p2',
+        title: 'Prueba 2',
+        subjectArea: 'mathematics',
+        language: 'es',
+        updatedAt: '2026-12-20T00:00:00Z',
+        pages: const [],
+      );
+      final cards = await direct.generateFlashcardsFromContent(
+        apiKey: 'AIzaTEST',
+        notebook: sampleNb,
+        corpus: prueba2,
+        allowedArchetypes: const ['oral_synthesis', 'hypothesis_breaker'],
+        maxCards: 2,
+      );
+      expect(capturedPrompt, contains('Maximum allowed cards: 2'));
+      expect(cards.length, 1);
+      expect(cards.first.archetype, 'oral_synthesis');
+      expect(cards.first.formalSynthesisLatex, contains('Nota de apoyo: Son ortonormales.'));
+      expect(cards.first.atomicRubric.propositions.any((p) => p.required), isTrue);
+      final weightSum = cards.first.atomicRubric.propositions.fold<double>(
+        0,
+        (a, p) => a + p.weight,
+      );
+      expect(weightSum, closeTo(1.0, 0.02));
+
+      // 5. Empty notebook skipped cleanly in NotebookRepository.generateFlashcardsNow
+      SharedPreferences.setMockInitialValues({});
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final repo = NotebookRepository(
+        db: db,
+        client: mockClient,
+        readConfig: () => const BackendConfig(),
+      );
+      final emptyNb = await repo.createNotebook(
+        title: 'Vacía',
+        subjectArea: 'mathematics',
+      );
+      final emptyRes = await repo.generateFlashcardsNow(notebookIds: [emptyNb.id]);
+      expect(emptyRes.processedNotebooks, 0);
+      expect(emptyRes.createdCards, 0);
+      expect(await db.loadAllCards(), isEmpty);
     });
 
     test('Direct Gemini BYOK executes OCR, Structured Doc, and Flashcards without leaking key to SharedPreferences', () async {

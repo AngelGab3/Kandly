@@ -66,6 +66,48 @@
         }
       }
     },
+    "/api/desktop/flashcards": {
+      "get": {
+        "summary": "Desktop Flashcards Today",
+        "operationId": "desktop_flashcards_today_api_desktop_flashcards_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 20,
+              "minimum": 1,
+              "default": 5,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopFlashcardsTodayResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/local-models/unload": {
       "post": {
         "summary": "Unload Local Models",
@@ -230,6 +272,44 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BatchDeleteResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cards/sync-batch": {
+      "post": {
+        "summary": "Sync Cards Batch",
+        "operationId": "sync_cards_batch_cards_sync_batch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncCardsBatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncCardsBatchResponse"
                 }
               }
             }
@@ -2622,12 +2702,7 @@
           },
           "subject_area": {
             "type": "string",
-            "enum": [
-              "physics",
-              "mathematics",
-              "computer_science",
-              "interdisciplinary"
-            ],
+            "maxLength": 140,
             "title": "Subject Area",
             "default": "interdisciplinary"
           },
@@ -2688,14 +2763,9 @@
           },
           "subject_area": {
             "type": "string",
-            "enum": [
-              "physics",
-              "mathematics",
-              "computer_science",
-              "interdisciplinary"
-            ],
+            "maxLength": 140,
             "title": "Subject Area",
-            "default": "mathematics"
+            "default": ""
           },
           "language": {
             "type": "string",
@@ -2822,6 +2892,107 @@
         },
         "type": "object",
         "title": "DesktopBridgeInfo"
+      },
+      "DesktopDueCardItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "subject_area": {
+            "type": "string",
+            "title": "Subject Area",
+            "default": ""
+          },
+          "notebook_title": {
+            "type": "string",
+            "title": "Notebook Title",
+            "default": ""
+          },
+          "archetype": {
+            "type": "string",
+            "title": "Archetype",
+            "default": ""
+          },
+          "reps": {
+            "type": "integer",
+            "title": "Reps",
+            "default": 0
+          },
+          "lapses": {
+            "type": "integer",
+            "title": "Lapses",
+            "default": 0
+          },
+          "is_hypercorrection": {
+            "type": "boolean",
+            "title": "Is Hypercorrection",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "DesktopDueCardItem"
+      },
+      "DesktopFlashcardsTodayResponse": {
+        "properties": {
+          "due_today": {
+            "type": "integer",
+            "title": "Due Today",
+            "default": 0
+          },
+          "reviewed_today": {
+            "type": "integer",
+            "title": "Reviewed Today",
+            "default": 0
+          },
+          "unique_reviewed_today": {
+            "type": "integer",
+            "title": "Unique Reviewed Today",
+            "default": 0
+          },
+          "active_total": {
+            "type": "integer",
+            "title": "Active Total",
+            "default": 0
+          },
+          "streak_days": {
+            "type": "integer",
+            "title": "Streak Days",
+            "default": 0
+          },
+          "pending_hypercorrections": {
+            "type": "integer",
+            "title": "Pending Hypercorrections",
+            "default": 0
+          },
+          "ratings_today": {
+            "$ref": "#/components/schemas/DesktopRatingsToday"
+          },
+          "due_cards": {
+            "items": {
+              "$ref": "#/components/schemas/DesktopDueCardItem"
+            },
+            "type": "array",
+            "title": "Due Cards"
+          },
+          "reviewed_today_items": {
+            "items": {
+              "$ref": "#/components/schemas/DesktopReviewedCardItem"
+            },
+            "type": "array",
+            "title": "Reviewed Today Items"
+          }
+        },
+        "type": "object",
+        "title": "DesktopFlashcardsTodayResponse"
       },
       "DesktopFsrsInfo": {
         "properties": {
@@ -3058,6 +3229,32 @@
         ],
         "title": "DesktopNotebookPaths"
       },
+      "DesktopRatingsToday": {
+        "properties": {
+          "again": {
+            "type": "integer",
+            "title": "Again",
+            "default": 0
+          },
+          "hard": {
+            "type": "integer",
+            "title": "Hard",
+            "default": 0
+          },
+          "good": {
+            "type": "integer",
+            "title": "Good",
+            "default": 0
+          },
+          "easy": {
+            "type": "integer",
+            "title": "Easy",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "DesktopRatingsToday"
+      },
       "DesktopRecentNotebook": {
         "properties": {
           "id": {
@@ -3099,6 +3296,44 @@
           "paths"
         ],
         "title": "DesktopRecentNotebook"
+      },
+      "DesktopReviewedCardItem": {
+        "properties": {
+          "card_id": {
+            "type": "string",
+            "title": "Card Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "subject_area": {
+            "type": "string",
+            "title": "Subject Area",
+            "default": ""
+          },
+          "rating": {
+            "type": "integer",
+            "title": "Rating",
+            "default": 3
+          },
+          "reviewed_at": {
+            "type": "string",
+            "title": "Reviewed At",
+            "default": ""
+          },
+          "hypercorrection_triggered": {
+            "type": "boolean",
+            "title": "Hypercorrection Triggered",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "card_id",
+          "title"
+        ],
+        "title": "DesktopReviewedCardItem"
       },
       "DesktopSummaryResponse": {
         "properties": {
@@ -3328,6 +3563,17 @@
             "type": "array",
             "title": "Notebook Ids"
           },
+          "page_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Id"
+          },
           "max_cards_per_notebook": {
             "type": "integer",
             "maximum": 20.0,
@@ -3352,7 +3598,9 @@
               "study_blue",
               "nordic_night",
               "sage_forest",
-              "academic_sepia"
+              "sage_night",
+              "academic_sepia",
+              "sepia_night"
             ],
             "title": "Theme Mode",
             "default": "paper"
@@ -3422,7 +3670,9 @@
               "study_blue",
               "nordic_night",
               "sage_forest",
-              "academic_sepia"
+              "sage_night",
+              "academic_sepia",
+              "sepia_night"
             ],
             "title": "Theme Mode",
             "default": "paper"
@@ -4106,7 +4356,9 @@
               "study_blue",
               "nordic_night",
               "sage_forest",
-              "academic_sepia"
+              "sage_night",
+              "academic_sepia",
+              "sepia_night"
             ],
             "title": "Theme Mode",
             "default": "paper"
@@ -5266,6 +5518,179 @@
         ],
         "title": "SubjectMasteryStat"
       },
+      "SyncCardItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Title"
+          },
+          "archetype": {
+            "type": "string",
+            "title": "Archetype",
+            "default": "oral_synthesis"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language",
+            "default": "es"
+          },
+          "subject_area": {
+            "type": "string",
+            "title": "Subject Area",
+            "default": ""
+          },
+          "notebook_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notebook Id"
+          },
+          "notebook_title": {
+            "type": "string",
+            "title": "Notebook Title",
+            "default": ""
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Id"
+          },
+          "prompt_latex": {
+            "type": "string",
+            "title": "Prompt Latex",
+            "default": ""
+          },
+          "formal_synthesis_latex": {
+            "type": "string",
+            "title": "Formal Synthesis Latex",
+            "default": ""
+          },
+          "atomic_rubric": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Atomic Rubric"
+          },
+          "glossary_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Glossary Terms"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "active"
+          },
+          "due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due"
+          },
+          "reps": {
+            "type": "integer",
+            "title": "Reps",
+            "default": 0
+          },
+          "lapses": {
+            "type": "integer",
+            "title": "Lapses",
+            "default": 0
+          },
+          "stability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stability"
+          },
+          "difficulty": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difficulty"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "SyncCardItem"
+      },
+      "SyncCardsBatchRequest": {
+        "properties": {
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/SyncCardItem"
+            },
+            "type": "array",
+            "title": "Cards"
+          }
+        },
+        "type": "object",
+        "title": "SyncCardsBatchRequest"
+      },
+      "SyncCardsBatchResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "synced_count": {
+            "type": "integer",
+            "title": "Synced Count",
+            "default": 0
+          },
+          "skipped_count": {
+            "type": "integer",
+            "title": "Skipped Count",
+            "default": 0
+          },
+          "card_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Card Ids"
+          }
+        },
+        "type": "object",
+        "title": "SyncCardsBatchResponse"
+      },
       "UnloadModelsRequest": {
         "properties": {
           "slot": {
@@ -5331,13 +5756,7 @@
           "subject_area": {
             "anyOf": [
               {
-                "type": "string",
-                "enum": [
-                  "physics",
-                  "mathematics",
-                  "computer_science",
-                  "interdisciplinary"
-                ]
+                "type": "string"
               },
               {
                 "type": "null"
@@ -5400,13 +5819,7 @@
           "subject_area": {
             "anyOf": [
               {
-                "type": "string",
-                "enum": [
-                  "physics",
-                  "mathematics",
-                  "computer_science",
-                  "interdisciplinary"
-                ]
+                "type": "string"
               },
               {
                 "type": "null"

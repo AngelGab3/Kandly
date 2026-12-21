@@ -286,6 +286,7 @@ def build_notebooks_router(
             res = generate_flashcards_now(
                 folder_ids=body.folder_ids,
                 notebook_ids=body.notebook_ids,
+                page_id=body.page_id,
                 max_cards_per_notebook=body.max_cards_per_notebook,
                 language=body.language,
                 router=router_llm,

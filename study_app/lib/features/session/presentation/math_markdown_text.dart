@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 
@@ -113,6 +114,117 @@ class MathMarkdownText extends StatelessWidget {
         formatLatexSymbols(rawTex),
         style: style.copyWith(fontStyle: FontStyle.italic),
       ),
+    );
+  }
+}
+
+final RegExp _synthesisSupportSplitRe = RegExp(
+  r'\n{2,}(?:>\s*)?(?:\*\*\s*)?(nota de apoyo|support note)\s*(?:\([^)]*\))?\s*:?\s*(?:\*\*\s*)?',
+  caseSensitive: false,
+);
+
+/// Splits a card's synthesis text into core source-grounded content and optional support note.
+({String core, String? supportNote, bool isEnglish})
+splitSynthesisAndSupportNote(String raw) {
+  final match = _synthesisSupportSplitRe.firstMatch(raw);
+  if (match == null) {
+    return (core: raw.trim(), supportNote: null, isEnglish: false);
+  }
+  final label = (match.group(1) ?? '').toLowerCase();
+  final core = raw.substring(0, match.start).trim();
+  final note = raw.substring(match.end).replaceAll('**', '').trim();
+  if (note.isEmpty) {
+    return (core: core, supportNote: null, isEnglish: label.startsWith('sup'));
+  }
+  return (
+    core: core,
+    supportNote: note,
+    isEnglish: label.startsWith('sup'),
+  );
+}
+
+/// Renders core synthesis text and, when present, a soft distinct optional support note block.
+/// When no support note is present, renders identically to [MathMarkdownText].
+class SynthesisWithSupportNote extends StatelessWidget {
+  const SynthesisWithSupportNote(
+    this.source, {
+    super.key,
+    this.textStyle,
+    this.mathColor,
+  });
+
+  final String source;
+  final TextStyle? textStyle;
+  final Color? mathColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final parts = splitSynthesisAndSupportNote(source);
+    if (parts.supportNote == null) {
+      return MathMarkdownText(
+        parts.core,
+        textStyle: textStyle,
+        mathColor: mathColor,
+      );
+    }
+    final k = context.kandly;
+    final theme = Theme.of(context);
+    final label = parts.isEnglish
+        ? 'Support note (optional)'
+        : 'Nota de apoyo (opcional)';
+    final noteStyle = (textStyle ?? theme.textTheme.bodyMedium)?.copyWith(
+      color: k.inkSecondary,
+      height: 1.4,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (parts.core.isNotEmpty) ...[
+          MathMarkdownText(
+            parts.core,
+            textStyle: textStyle,
+            mathColor: mathColor,
+          ),
+          const SizedBox(height: 12),
+        ],
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          decoration: BoxDecoration(
+            color: k.surfaceSunken,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: k.borderSubtle),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(CupertinoIcons.lightbulb, size: 14, color: k.inkMuted),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: k.inkSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              MathMarkdownText(
+                parts.supportNote!,
+                textStyle: noteStyle,
+                mathColor: k.inkSecondary,
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

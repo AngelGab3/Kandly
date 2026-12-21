@@ -31,6 +31,9 @@ from studio_worker.adapters.state_store import StateStore
 from studio_worker.adapters.vault_sqlite import VaultRepository
 from studio_worker.config import AppConfig
 from studio_worker.domain.fsrs import create_initial_fsrs_state
+from studio_worker.services.flashcard_calibrator import (
+    format_synthesis_with_support_note,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -105,8 +108,8 @@ def stage_extract(
 Follow these strict rules:
 1. MIRROR LANGUAGE POLICY: Detect the primary language of the handwritten page ("en" or "es"). Write ALL extracted text, concept titles, summaries, and visual goals in that exact language.
 2. DISCIPLINARY TITLES ONLY: Never use generic meta-labels like "Review", "Question 1", "Concepto clave". Use precise disciplinary titles (e.g., "Unitary Evolution and Norm Preservation", "Teorema de Cauchy-Goursat").
-3. HIGH-VALUE EXTRACTION: Extract only the 1 to 3 highest-leverage structural concepts (invariants, formal definitions, core theorems, algorithms, or critical distinctions). Do NOT create trivial arithmetic cards.
-4. GRAPHIC PLANNING: Prefer "tikz" for geometric diagrams, state spaces, quantum circuits, vector comparisons, or commutative/structural diagrams; prefer "matplotlib" for phase portraits, PDE fields, spectra, or numerical curves; use "none" only if purely algebraic with zero visual intuition.
+3. SOURCE-GROUNDED & PROPORTIONAL EXTRACTION: Extract ONLY concepts explicitly written on the page (1 concept for a brief note/definition, up to 3 only on dense multi-concept pages). NEVER extrapolate unmentioned theorems, equivalent matrix identities, or derivations into `summary_latex`. Preserve the student's exact notation. Do NOT create trivial arithmetic cards.
+4. GRAPHIC PLANNING & ARCHETYPE: Prefer "tikz" for geometric diagrams, state spaces, quantum circuits, vector comparisons, or commutative/structural diagrams; prefer "matplotlib" for phase portraits, PDE fields, spectra, or numerical curves; use "none" when purely algebraic or brief with no diagram on the page. Recommend "visual_prediction" ONLY when the page contains a diagram/plot or `graphic_plan.engine` is not "none".
 5. Return ONLY valid JSON matching this schema:
 {
   "language": "en" | "es",
@@ -243,6 +246,12 @@ def stage_rubric(
 Write ALL card text, rubric statements, and figure labels strictly in language '{lang}' ({'English' if lang == 'en' else 'Spanish'}).
 NO generic school labels ("Pregunta", "Repaso", "Activity"). Keep titles 100% disciplinary.
 
+STRICT SOURCE GROUNDING & ATOMICITY RULES:
+1. `title`, `prompt_latex`, core `formal_synthesis_latex`, and ALL `atomic_rubric.propositions` MUST come strictly from the provided concept summary (plus the provided BRIDGE CONCEPT only when archetype == "semantic_bridge"). Preserve exact notation; NEVER invent or test unmentioned theorems, equivalent identities, proofs, or classifications.
+2. Keep each card atomic: 1 focused idea answerable in 15-45 seconds. `prompt_latex` must be 1-2 short natural sentences (NO multi-part `(1)(2)(3)` or `(i)(ii)(iii)` essays). Core `formal_synthesis_latex` must be 2-4 concise lines.
+3. Optional `support_note`: at most 1-2 brief sentences of gentle intuition/context for the back of the card (or "" if unnecessary). No `**` Markdown bold, and NEVER reference `support_note` inside `atomic_rubric`.
+4. `atomic_rubric.propositions`: 1 to 3 concrete propositions grounded strictly in the note, weights summing to 1.0.
+
 GRAPHIC ENGINE RULES (when graphic_engine == "{graphic_engine}"):
 - If "tikz": emit ONLY a single \\begin{{tikzpicture}}...\\end{{tikzpicture}} block (NO \\documentclass, NO \\begin{{document}}).
   Use ONLY macros/styles from study_graphics.sty:
@@ -257,15 +266,15 @@ GRAPHIC ENGINE RULES (when graphic_engine == "{graphic_engine}"):
 Return ONLY valid JSON (escape every LaTeX backslash inside JSON strings as \\\\, e.g. \\\\begin, \\\\frac, \\\\ket, \\\\right):
 {{
   "title": "100% disciplinary title in '{lang}'",
-  "prompt_latex": "Active recall prompt (for oral_synthesis, hypothesis_breaker, visual_prediction, or semantic_bridge). Use $...$ for inline math.",
-  "formal_synthesis_latex": "Rigorous formal answer + intuition in '{lang}' with LaTeX.",
+  "prompt_latex": "Atomic active recall prompt (1-2 natural sentences) in '{lang}'. Use $...$ for inline math.",
+  "formal_synthesis_latex": "Concise 2-4 line answer strictly grounded in the note in '{lang}' with LaTeX.",
+  "support_note": "Optional 1-2 short sentences of intuition/context (or empty string). Not graded in rubric.",
   "atomic_rubric": {{
     "propositions": [
-      {{"id": "p1", "statement": "Verifiable atomic condition 1", "required": true, "weight": 0.4}},
-      {{"id": "p2", "statement": "Verifiable atomic condition 2", "required": true, "weight": 0.35}},
-      {{"id": "p3", "statement": "Nuance / boundary / consequence", "required": false, "weight": 0.25}}
+      {{"id": "p1", "statement": "Verifiable atomic condition from the note", "required": true, "weight": 0.6}},
+      {{"id": "p2", "statement": "Second verifiable condition from the note", "required": false, "weight": 0.4}}
     ],
-    "common_misconception": "Typical student error to watch out for"
+    "common_misconception": "Typical student error related to the note's condition"
   }},
   "glossary_terms": ["key", "technical", "terms"],
   "front_graphic_code": "Only for visual_prediction (unsolved setup), otherwise empty string",
@@ -282,7 +291,15 @@ Return ONLY valid JSON (escape every LaTeX backslash inside JSON strings as \\\\
         f"Visual goal: {visual_goal}\n"
         f"{bridge_block}"
     )
-    return router.complete_json("pedagogical_architect", system_prompt, user_prompt)
+    payload = dict(router.complete_json("pedagogical_architect", system_prompt, user_prompt))
+    support_note = str(payload.pop("support_note", "") or "")
+    if support_note.strip():
+        payload["formal_synthesis_latex"] = format_synthesis_with_support_note(
+            str(payload.get("formal_synthesis_latex") or ""),
+            support_note,
+            lang,
+        )
+    return payload
 
 
 # --- Stage 4 & 5: GRAPHIC -> AUDIT ---
@@ -561,8 +578,11 @@ def process_notebook(
         use_bridge = bridge is not None and (
             pos % 4 == 3 or (len(candidate_concepts) > 1 and pos == len(candidate_concepts) - 1)
         )
+        graphic_engine: str | None = (concept.get("graphic_plan") or {}).get("engine", "none")
         archetype = "semantic_bridge" if use_bridge else concept.get("recommended_archetype", "oral_synthesis")
         if archetype not in ("oral_synthesis", "hypothesis_breaker", "visual_prediction", "semantic_bridge"):
+            archetype = "oral_synthesis"
+        if archetype == "visual_prediction" and graphic_engine not in ("tikz", "matplotlib"):
             archetype = "oral_synthesis"
 
         payload = stage_rubric(
@@ -574,7 +594,6 @@ def process_notebook(
 
         card_id = str(uuid.uuid4())
         card_dir = cfg.paths.vault_dir / "graphics" / "cards" / card_id
-        graphic_engine: str | None = (concept.get("graphic_plan") or {}).get("engine", "none")
 
         front_svg = front_png = back_svg = back_png = None
         saved_source = ""
