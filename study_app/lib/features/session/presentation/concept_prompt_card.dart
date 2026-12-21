@@ -24,7 +24,9 @@ class ConceptPromptCard extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
 
     return KandlySurfaceCard(
-      padding: EdgeInsets.all(compact ? 18 : 24),
+      elevated: !compact,
+      padding: EdgeInsets.all(compact ? 18 : 26),
+      washiColor: compact ? null : k.accentSoft,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -33,7 +35,7 @@ class ConceptPromptCard extends StatelessWidget {
           Text(
             card.title,
             style: compact
-                ? textTheme.headlineLarge?.copyWith(fontSize: 24)
+                ? textTheme.headlineLarge?.copyWith(fontSize: 23)
                 : textTheme.headlineLarge,
           ),
           const SizedBox(height: 12),
@@ -42,7 +44,7 @@ class ConceptPromptCard extends StatelessWidget {
             textStyle: compact
                 ? textTheme.bodyMedium?.copyWith(
                     color: k.inkPrimary,
-                    fontSize: 16,
+                    fontSize: 15.5,
                     height: 1.5,
                   )
                 : textTheme.bodyLarge,

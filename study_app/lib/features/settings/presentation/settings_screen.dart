@@ -4,9 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/ai/ai_provider_config.dart';
 import '../../../core/di/providers.dart';
 import '../../../core/platform/mac_local_discovery.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/appearance_prefs.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/widgets/kandly_adaptive_scaffold.dart';
@@ -14,6 +14,7 @@ import '../../../core/widgets/kandly_grouped_list.dart';
 import '../../../core/widgets/kandly_switch.dart';
 import '../../session/domain/study_models.dart';
 import '../../tutorial/tutorial_screen.dart';
+import '../../notebooks/presentation/tool_popovers.dart';
 import 'settings_backend_section.dart';
 import 'settings_sync_reminder_section.dart';
 
@@ -27,11 +28,9 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   late TextEditingController _localUrlCtrl;
   late TextEditingController _bridgeTokenCtrl;
-  late TextEditingController _geminiKeyCtrl;
   final MacLocalDiscoveryService _macDiscovery = MacLocalDiscoveryService();
 
   late BackendMode _mode;
-  String _selectedGeminiModel = kDefaultGeminiModel;
   bool? _healthOk;
   int _pendingSyncCount = 0;
   bool _notifEnabled = false;
@@ -48,8 +47,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _mode = cfg.mode;
     _localUrlCtrl = TextEditingController(text: cfg.localBaseUrl);
     _bridgeTokenCtrl = TextEditingController();
-    _geminiKeyCtrl = TextEditingController(text: cfg.geminiApiKey);
-    _selectedGeminiModel = normalizeAllowedGeminiModel(cfg.geminiModel);
     Future.microtask(_loadDiagnostics);
   }
 
@@ -60,7 +57,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final health = await repo.checkHealth();
     final pending = await repo.pendingQueueCount();
     final pref = await notifs.loadPreference();
-    final bundle = await tokenStore.readAiProviderConfig();
     final bridgeToken = await tokenStore.readBridgeToken();
     if (!mounted) return;
     setState(() {
@@ -70,8 +66,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _notifHour = pref.hour;
       _notifMinute = pref.minute;
       _bridgeTokenCtrl.text = bridgeToken;
-      _geminiKeyCtrl.text = bundle.geminiApiKey;
-      _selectedGeminiModel = bundle.effectiveModel;
     });
   }
 
@@ -79,45 +73,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   void dispose() {
     _localUrlCtrl.dispose();
     _bridgeTokenCtrl.dispose();
-    _geminiKeyCtrl.dispose();
     super.dispose();
-  }
-
-  Future<void> _selectGeminiModel(String model) async {
-    final normalized = normalizeAllowedGeminiModel(model);
-    setState(() => _selectedGeminiModel = normalized);
-    final updatedBundle = AiProviderBundle(
-      geminiApiKey: _geminiKeyCtrl.text.trim(),
-      geminiModel: normalized,
-    );
-    await ref.read(tokenStoreProvider).writeAiProviderConfig(updatedBundle);
-    final repo = ref.read(backendRepositoryProvider);
-    await repo.updateConfig(
-      repo.config.copyWith(geminiModel: normalized),
-    );
-  }
-
-  Future<void> _saveAiProvider() async {
-    final normalized = normalizeAllowedGeminiModel(_selectedGeminiModel);
-    final cleanKey = _geminiKeyCtrl.text.trim();
-    final updatedBundle = AiProviderBundle(
-      geminiApiKey: cleanKey,
-      geminiModel: normalized,
-    );
-    await ref.read(tokenStoreProvider).writeAiProviderConfig(updatedBundle);
-    final repo = ref.read(backendRepositoryProvider);
-    await repo.updateConfig(
-      repo.config.copyWith(
-        geminiApiKey: cleanKey,
-        geminiModel: normalized,
-      ),
-    );
-    if (!mounted) return;
-    setState(() {
-      _statusMsg = cleanKey.isNotEmpty
-          ? 'Clave de Gemini ($normalized) guardada en Keychain.'
-          : 'Clave eliminada. Modo 100% local activo.';
-    });
   }
 
   Future<void> _saveConnection({BackendMode? overrideMode}) async {
@@ -145,7 +101,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ? (nextMode == BackendMode.localMac
               ? 'Conectado y sincronizado con tu Mac.'
               : 'Configuración guardada correctamente.')
-          : 'Configuración guardada (servidor o clave no accesible ahora).';
+          : 'Configuración guardada (servidor de Mac no accesible ahora).';
     });
     ref.invalidate(homeMetricsProvider);
     ref.invalidate(dueCardsPreviewProvider);
@@ -345,13 +301,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 const SizedBox(height: 24),
 
-                // Conexión Local con tu Mac (QR + Bonjour + Manual) & IA opcional
+                // Conexión Local con tu Mac (QR + Bonjour + Manual) & Modo sin IA
                 SettingsBackendSection(
                   mode: _mode,
                   localUrlCtrl: _localUrlCtrl,
                   bridgeTokenCtrl: _bridgeTokenCtrl,
-                  geminiKeyCtrl: _geminiKeyCtrl,
-                  selectedGeminiModel: _selectedGeminiModel,
                   localOnlyNoAi: localOnlyNoAi,
                   healthOk: _healthOk,
                   discoveringMacs: _discoveringMacs,
@@ -364,7 +318,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   },
                   onDisconnectMac: () =>
                       _saveConnection(overrideMode: BackendMode.directGemini),
-                  onSelectGeminiModel: _selectGeminiModel,
                   onToggleLocalOnlyNoAi: (v) async {
                     await ref.read(localOnlyNoAiProvider.notifier).setEnabled(v);
                     if (mounted) {
@@ -377,7 +330,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   },
                   onSaveConnection: () =>
                       _saveConnection(overrideMode: BackendMode.localMac),
-                  onSaveAiProvider: _saveAiProvider,
                 ),
                 const SizedBox(height: 24),
 
@@ -451,6 +403,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         semanticLabel: 'Auto-Formas al mantener quieto',
                       ),
                     ),
+                    KandlyGroupedRow(
+                      leading: Icon(
+                        CupertinoIcons.volume_up,
+                        size: 20,
+                        color: k.inkSecondary,
+                      ),
+                      title: Text(
+                        'Sonidos de escritura y herramientas',
+                        style: textTheme.bodyLarge?.copyWith(fontSize: 16),
+                      ),
+                      subtitle: Text(
+                        'Perfil acústico distinto por herramienta (lápiz, pluma, pincel, resaltador, borrador).',
+                        style: textTheme.bodySmall,
+                      ),
+                      trailing: KandlySwitch(
+                        value: ref.watch(writingSoundEnabledProvider),
+                        onChanged: (v) => ref
+                            .read(writingSoundEnabledProvider.notifier)
+                            .setEnabled(v),
+                        semanticLabel: 'Sonidos de escritura y herramientas',
+                      ),
+                    ),
+                    if (ref.watch(writingSoundEnabledProvider))
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(16, 4, 16, 14),
+                        child: WritingSoundControls(),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 24),
@@ -576,84 +555,163 @@ class _ThemePaletteGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+    final w = MediaQuery.sizeOf(context).width;
+    final cols = w >= 720 ? 4 : 2;
     return GridView.count(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      crossAxisCount: MediaQuery.sizeOf(context).width >= 600 ? 3 : 2,
-      mainAxisSpacing: 10,
-      crossAxisSpacing: 10,
-      childAspectRatio: 1.95,
+      crossAxisCount: cols,
+      mainAxisSpacing: 12,
+      crossAxisSpacing: 12,
+      childAspectRatio: cols >= 4 ? 0.98 : 1.25,
       children: [
         for (final id in KandlyThemeId.values)
           () {
             final t = KandlyTheme.forId(id);
             final isSel = id == selected;
-            return GestureDetector(
-              onTap: () => onSelect(id),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: t.surface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: isSel ? t.accent : t.borderStrong,
-                    width: isSel ? 2.4 : 1.0,
+            return Semantics(
+              button: true,
+              selected: isSel,
+              label: id.label,
+              child: GestureDetector(
+                onTap: () => onSelect(id),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: t.surface,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: isSel ? t.accentCta : t.borderStrong,
+                      width: isSel ? 2.4 : 1.1,
+                    ),
+                    boxShadow: isSel
+                        ? [
+                            BoxShadow(
+                              color: t.accentCta.withValues(alpha: 0.25),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
+                            ),
+                          ]
+                        : null,
                   ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 14,
-                          height: 14,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Mini stationery desk scene preview
+                      Expanded(
+                        child: Container(
+                          padding: const EdgeInsets.all(7),
                           decoration: BoxDecoration(
-                            color: t.accent,
-                            shape: BoxShape.circle,
+                            color: t.surfaceSecondary,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: t.borderSubtle),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: [
+                                  for (final dot in [
+                                    t.accent,
+                                    t.accentSoft,
+                                    t.secondary,
+                                  ])
+                                    Container(
+                                      width: 10,
+                                      height: 10,
+                                      margin: const EdgeInsets.only(right: 4),
+                                      decoration: BoxDecoration(
+                                        color: dot,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: t.borderStrong,
+                                          width: 0.6,
+                                        ),
+                                      ),
+                                    ),
+                                  const Spacer(),
+                                  if (isSel)
+                                    Icon(
+                                      CupertinoIcons.checkmark_circle_fill,
+                                      size: 16,
+                                      color: t.accentCta,
+                                    )
+                                  else
+                                    Icon(
+                                      id.isDark
+                                          ? CupertinoIcons.moon_fill
+                                          : CupertinoIcons.sun_max_fill,
+                                      size: 12,
+                                      color: t.inkMuted,
+                                    ),
+                                ],
+                              ),
+                              // Mini card mockup
+                              Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: t.surfaceRaised,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: t.borderSubtle),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Container(
+                                        height: 5,
+                                        decoration: BoxDecoration(
+                                          color: t.inkPrimary.withValues(
+                                            alpha: 0.25,
+                                          ),
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      width: 18,
+                                      height: 8,
+                                      decoration: BoxDecoration(
+                                        color: t.accentCta,
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(width: 5),
-                        Container(
-                          width: 14,
-                          height: 14,
-                          decoration: BoxDecoration(
-                            color: t.secondary,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 5),
-                        Container(
-                          width: 14,
-                          height: 14,
-                          decoration: BoxDecoration(
-                            color: t.surfaceRaised,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: t.borderStrong),
-                          ),
-                        ),
-                        const Spacer(),
-                        if (isSel)
-                          Icon(
-                            CupertinoIcons.checkmark_circle_fill,
-                            size: 16,
-                            color: t.accent,
-                          ),
-                      ],
-                    ),
-                    Text(
-                      id.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.labelMedium?.copyWith(
-                        color: t.inkPrimary,
-                        fontWeight: FontWeight.w700,
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 8),
+                      Text(
+                        id.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: AppTheme.fontDisplay,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          color: t.inkPrimary,
+                        ),
+                      ),
+                      Text(
+                        id.isDark ? 'Nocturno' : 'Claro',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: AppTheme.fontBody,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: t.inkMuted,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );

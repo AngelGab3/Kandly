@@ -1,8 +1,10 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/widgets/animated_hand_underline.dart';
+import '../../../core/widgets/kandly_stationery_decor.dart';
 import '../../../core/widgets/kandly_surface_card.dart';
 
 class HypercorrectionBanner extends StatefulWidget {
@@ -41,17 +43,21 @@ class _HypercorrectionBannerState extends State<HypercorrectionBanner> {
       label:
           'Revisión prioritaria activada. Preparamos un contraejemplo para tu próximo repaso.',
       child: KandlySurfaceCard(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.all(20),
         backgroundColor: k.dangerSoft,
         borderColor: k.danger.withValues(alpha: 0.28),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Revisión prioritaria',
-              style: textTheme.titleSmall?.copyWith(color: k.danger),
+            KandlyPillBadge(
+              icon: CupertinoIcons.bookmark_fill,
+              label: 'Revisión prioritaria',
+              backgroundColor: k.surfaceRaised.withValues(
+                alpha: k.isDark ? 0.5 : 0.9,
+              ),
+              foregroundColor: k.danger,
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 10),
             Text(
               'Estabas seguro, pero faltó un punto clave. Preparamos un contraejemplo para tu próximo repaso.',
               style: textTheme.bodyMedium?.copyWith(color: k.inkPrimary),
@@ -60,9 +66,12 @@ class _HypercorrectionBannerState extends State<HypercorrectionBanner> {
               const SizedBox(height: 12),
               Text(
                 widget.detectedErrors.first,
-                style: textTheme.titleSmall?.copyWith(color: k.inkPrimary),
+                style: textTheme.titleSmall?.copyWith(
+                  color: k.inkPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 5),
               const AnimatedHandUnderline(width: 190, height: 10),
             ],
           ],

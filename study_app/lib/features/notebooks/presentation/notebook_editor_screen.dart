@@ -19,6 +19,7 @@ import '../../../core/theme/kandly_theme.dart';
 import '../../../core/utils/discipline_labels.dart';
 import '../../../core/widgets/kandly_anchored_popover.dart';
 import '../../../core/widgets/kandly_glass_bar.dart';
+import '../../../core/widgets/kandly_icons.dart';
 import '../../../core/widgets/subject_dot.dart';
 import '../../pomodoro/pomodoro_controller.dart';
 import '../../pomodoro/pomodoro_widgets.dart';
@@ -29,6 +30,7 @@ import '../domain/command_stack.dart';
 import '../domain/geometry_engine.dart';
 import '../domain/notebook_models.dart';
 import 'cognitive_lasso_menu.dart';
+import 'new_notebook_modal.dart';
 import 'page_canvas_view.dart';
 import 'page_thumbnails_sheet.dart';
 import 'split_latex_editor_dialog.dart';
@@ -50,6 +52,123 @@ double computePageScrollOffset(
     offset += pages[i].height + separatorHeight;
   }
   return offset;
+}
+
+class _NotebookRightTabRail extends StatelessWidget {
+  const _NotebookRightTabRail({
+    required this.coverColor,
+    required this.pageCount,
+    required this.activePageIndex,
+    required this.onTapIndex,
+    required this.onTapPage,
+    required this.onAddPage,
+  });
+
+  final Color coverColor;
+  final int pageCount;
+  final int activePageIndex;
+  final VoidCallback onTapIndex;
+  final ValueChanged<int> onTapPage;
+  final VoidCallback onAddPage;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.kandly;
+    final inactiveBg = Color.lerp(
+      coverColor,
+      k.surfaceRaised,
+      k.isDark ? 0.65 : 0.76,
+    )!;
+    final borderCol = coverColor.withValues(alpha: k.isDark ? 0.42 : 0.45);
+
+    Widget buildTab({
+      required bool active,
+      required String tooltip,
+      required VoidCallback onTap,
+      required Widget child,
+      double height = 28,
+    }) {
+      return Tooltip(
+        message: tooltip,
+        child: GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            width: active ? 30 : 24,
+            height: height,
+            margin: const EdgeInsets.only(bottom: 3),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: active ? k.surfaceRaised : inactiveBg,
+              borderRadius: const BorderRadius.horizontal(
+                left: Radius.circular(8),
+              ),
+              border: Border(
+                top: BorderSide(color: borderCol, width: active ? 1.1 : 0.7),
+                left: BorderSide(color: borderCol, width: active ? 1.1 : 0.7),
+                bottom: BorderSide(color: borderCol, width: active ? 1.1 : 0.7),
+              ),
+              boxShadow: active
+                  ? [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.08),
+                        blurRadius: 6,
+                        offset: const Offset(-2, 1),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: child,
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        buildTab(
+          active: false,
+          tooltip: 'Índice de páginas',
+          onTap: onTapIndex,
+          height: 30,
+          child: Icon(
+            CupertinoIcons.sparkles,
+            size: 13,
+            color: k.inkSecondary,
+          ),
+        ),
+        for (var i = 0; i < pageCount; i++)
+          buildTab(
+            active: i == activePageIndex,
+            tooltip: 'Página ${i + 1}',
+            onTap: () => onTapPage(i),
+            child: Text(
+              '${i + 1}',
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: i == activePageIndex
+                    ? FontWeight.w700
+                    : FontWeight.w500,
+                color: i == activePageIndex ? k.inkPrimary : k.inkSecondary,
+              ),
+            ),
+          ),
+        buildTab(
+          active: false,
+          tooltip: 'Nueva página',
+          onTap: onAddPage,
+          height: 26,
+          child: Icon(
+            CupertinoIcons.add,
+            size: 12,
+            color: k.inkSecondary,
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// Custom ScrollBehavior that explicitly EXCLUDES Apple Pencil (`stylus` / `invertedStylus`)
@@ -487,7 +606,7 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
             res.source == 'apple_vision_local'
                 ? 'Documento transcrito localmente con Apple Vision (sin consumir API).'
                 : res.source == 'offline_local'
-                ? 'Documento estructurado creado localmente. Añade una clave de Gemini en Ajustes para LaTeX y SVG.'
+                ? 'Documento estructurado creado localmente. Conecta tu Mac en Ajustes para enriquecer con LaTeX y SVG.'
                 : 'Documento "${mode.label}" generado correctamente.',
           ),
         ),
@@ -1085,7 +1204,7 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
           : await pickFileBytes(
               extensions: ['.png', '.jpg', '.jpeg', '.webp'],
             );
-      if (picked == null) return;
+      if (picked == null || !mounted) return;
       final obj = CanvasObject(
         id: generateStudioUuid(),
         pageId: page.id,
@@ -1104,6 +1223,7 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
           nextObject: obj,
         ),
       );
+      if (!mounted) return;
       setState(() => _toolMode = _lastPenTool);
       return;
     }
@@ -1133,37 +1253,21 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
           nextObject: obj,
         ),
       );
+      if (!mounted) return;
       setState(() => _toolMode = _lastPenTool);
       return;
     }
 
-    final ctrl = TextEditingController();
     final submitted = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Caja de texto'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          maxLines: 4,
-          decoration: const InputDecoration(
-            hintText: 'Escribe tu nota o comentario…',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-            child: const Text('Insertar'),
-          ),
-        ],
+      builder: (_) => const _TextPromptDialog(
+        title: 'Caja de texto',
+        hintText: 'Escribe tu nota o comentario…',
+        confirmLabel: 'Insertar',
+        maxLines: 4,
       ),
     );
-    ctrl.dispose();
-    if (submitted == null || submitted.isEmpty) return;
+    if (submitted == null || submitted.isEmpty || !mounted) return;
 
     final obj = CanvasObject(
       id: generateStudioUuid(),
@@ -1183,6 +1287,7 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
         nextObject: obj,
       ),
     );
+    if (!mounted) return;
     setState(() => _toolMode = _lastPenTool);
   }
 
@@ -1284,29 +1389,15 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
         isEditing: true,
       );
     } else {
-      final ctrl = TextEditingController(text: initial);
       updated = await showDialog<String>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Editar texto'),
-          content: TextField(
-            controller: ctrl,
-            autofocus: true,
-            maxLines: 5,
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-              child: const Text('Guardar'),
-            ),
-          ],
+        builder: (_) => _TextPromptDialog(
+          title: 'Editar texto',
+          initialText: initial,
+          confirmLabel: 'Guardar',
+          maxLines: 5,
         ),
       );
-      ctrl.dispose();
     }
     if (updated == null || updated.isEmpty || updated == initial || !mounted) {
       return;
@@ -1817,58 +1908,11 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
     final box = _selectionBbox;
     if (nb == null || page == null || box == null) return;
 
-    final promptCtrl = TextEditingController();
-    var engine = 'tikz';
-    final confirmed = await showDialog<bool>(
+    final result = await showDialog<_EmbedGraphicResult>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: const Text('Incrustar gráfico editorial'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: promptCtrl,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Ecuación o descripción del diagrama',
-                  hintText: 'Ej. Retrato de fase del péndulo simple',
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  ChoiceChip(
-                    label: const Text('TikZ / LaTeX'),
-                    selected: engine == 'tikz',
-                    onSelected: (_) => setDlg(() => engine = 'tikz'),
-                  ),
-                  const SizedBox(width: 8),
-                  ChoiceChip(
-                    label: const Text('Matplotlib'),
-                    selected: engine == 'matplotlib',
-                    onSelected: (_) => setDlg(() => engine = 'matplotlib'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Compilar SVG'),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => const _EmbedGraphicDialog(),
     );
-    final promptText = promptCtrl.text.trim();
-    promptCtrl.dispose();
-    if (confirmed != true || promptText.isEmpty || !mounted) return;
+    if (result == null || result.prompt.isEmpty || !mounted) return;
 
     final themeMode = ref.read(effectiveGraphicsThemeIdProvider).wire;
     setState(() => _cognitiveBusy = true);
@@ -1878,8 +1922,8 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
           .compileGraphicForLasso(
             notebookId: nb.id,
             pageId: page.id,
-            promptOrLatex: promptText,
-            engine: engine,
+            promptOrLatex: result.prompt,
+            engine: result.engine,
             themeMode: themeMode,
             language: nb.language,
           );
@@ -2585,6 +2629,8 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
     final holdToSnapDuration = ref.watch(holdToSnapDurationProvider);
     final stabilizerLevel = ref.watch(strokeStabilizerProvider);
     final writingSoundEnabled = ref.watch(writingSoundEnabledProvider);
+    final writingSoundVolume = ref.watch(writingSoundVolumeProvider);
+    final writingSoundTexture = ref.watch(writingSoundTextureProvider);
     final favoriteColors = ref.watch(favoriteInkColorsProvider);
     final editorialDocMode = ref.watch(editorialDocModeProvider);
     final pomoState = ref.watch(pomodoroProvider);
@@ -2622,11 +2668,13 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
               )
             : Column(
                 children: [
-                  // SINGLE-ROW FREENOTES-STYLE TOP BAR
+                  // SINGLE-ROW COZY PASTEL TOP CAPSULE BAR (keeps bottom 100% clear for wrist!)
                   KandlyGlassBar(
+                    topBorder: false,
+                    bottomBorder: true,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
+                      horizontal: 10,
+                      vertical: 6,
                     ),
                     child: Row(
                       children: [
@@ -2667,9 +2715,13 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                             vertical: 3,
                           ),
                           decoration: BoxDecoration(
-                            color: k.surfaceSunken,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: k.borderSubtle),
+                            color: k.peachTint.withValues(
+                              alpha: k.isDark ? 0.55 : 0.72,
+                            ),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: k.accent.withValues(alpha: 0.2),
+                            ),
                           ),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
@@ -2843,17 +2895,44 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                         ),
                         const SizedBox(width: 4),
 
-                        // Center: Primary Ink Tools Bar (scrollable on compact screens)
+                        // Center: Primary Ink Tools Capsule (scrollable on compact screens)
                         Expanded(
                           child: Center(
                             child: SingleChildScrollView(
                               scrollDirection: Axis.horizontal,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: k.surfaceSunken.withValues(
+                                    alpha: k.isDark ? 0.85 : 0.9,
+                                  ),
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: Border.all(color: k.borderSubtle),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
                                   _TopToolIcon(
                                     key: _penBtnKey,
-                                    icon: CupertinoIcons.pencil,
+                                    glyphWidget: KandlyGlyphIcon(
+                                      glyph: switch (_lastPenTool) {
+                                        CanvasToolMode.technicalPen =>
+                                          KandlyGlyph.technicalPen,
+                                        CanvasToolMode.brush =>
+                                          KandlyGlyph.brushPen,
+                                        CanvasToolMode.pencil =>
+                                          KandlyGlyph.graphitePencil,
+                                        _ => KandlyGlyph.fountainPen,
+                                      },
+                                      size: 20,
+                                      color: isPenActive
+                                          ? k.accentInk
+                                          : k.inkSecondary,
+                                      accentColor: _inkColor,
+                                    ),
                                     tooltip: 'Pluma estilográfica (presión)',
                                     selected: isPenActive,
                                     accentDot: _inkColor,
@@ -2871,7 +2950,14 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                   ),
                                   _TopToolIcon(
                                     key: _highlighterBtnKey,
-                                    icon: CupertinoIcons.scribble,
+                                    glyphWidget: KandlyGlyphIcon(
+                                      glyph: KandlyGlyph.highlighter,
+                                      size: 20,
+                                      color: isHighlighterActive
+                                          ? k.accentInk
+                                          : k.inkSecondary,
+                                      accentColor: _highlighterColor,
+                                    ),
                                     tooltip: 'Resaltador',
                                     selected: isHighlighterActive,
                                     accentDot: _highlighterColor,
@@ -2889,7 +2975,14 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                   ),
                                   _TopToolIcon(
                                     key: _eraserBtnKey,
-                                    icon: CupertinoIcons.clear,
+                                    glyphWidget: KandlyGlyphIcon(
+                                      glyph: KandlyGlyph.eraser,
+                                      size: 20,
+                                      color: isEraserActive
+                                          ? k.accentInk
+                                          : k.inkSecondary,
+                                      accentColor: k.accent,
+                                    ),
                                     tooltip: 'Borrador',
                                     selected: isEraserActive,
                                     onTap: () {
@@ -2906,7 +2999,14 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                   ),
                                   _TopToolIcon(
                                     key: _lassoBtnKey,
-                                    icon: CupertinoIcons.lasso,
+                                    glyphWidget: KandlyGlyphIcon(
+                                      glyph: KandlyGlyph.lasso,
+                                      size: 20,
+                                      color: isLassoActive
+                                          ? k.accentInk
+                                          : k.inkSecondary,
+                                      accentColor: k.accent,
+                                    ),
                                     tooltip: 'Lazo',
                                     selected: isLassoActive,
                                     onTap: () {
@@ -2922,7 +3022,16 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                     onLongPress: _openLassoPopover,
                                   ),
                                   _TopToolIcon(
-                                    icon: CupertinoIcons.textformat,
+                                    glyphWidget: KandlyGlyphIcon(
+                                      glyph: KandlyGlyph.textBox,
+                                      size: 19,
+                                      color: (!_showStructuredDoc &&
+                                              _toolMode ==
+                                                  CanvasToolMode.textBox)
+                                          ? k.accentInk
+                                          : k.inkSecondary,
+                                      accentColor: k.accent,
+                                    ),
                                     tooltip: 'Caja de texto',
                                     selected:
                                         !_showStructuredDoc &&
@@ -2933,7 +3042,16 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                     },
                                   ),
                                   _TopToolIcon(
-                                    icon: CupertinoIcons.function,
+                                    glyphWidget: KandlyGlyphIcon(
+                                      glyph: KandlyGlyph.latex,
+                                      size: 19,
+                                      color: (!_showStructuredDoc &&
+                                              _toolMode ==
+                                                  CanvasToolMode.latexBox)
+                                          ? k.accentInk
+                                          : k.inkSecondary,
+                                      accentColor: k.accent,
+                                    ),
                                     tooltip: 'Insertar ecuación LaTeX',
                                     selected:
                                         !_showStructuredDoc &&
@@ -2944,7 +3062,16 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                     },
                                   ),
                                   _TopToolIcon(
-                                    icon: CupertinoIcons.photo,
+                                    glyphWidget: KandlyGlyphIcon(
+                                      glyph: KandlyGlyph.imageInsert,
+                                      size: 19,
+                                      color: (!_showStructuredDoc &&
+                                              _toolMode ==
+                                                  CanvasToolMode.imageInsert)
+                                          ? k.accentInk
+                                          : k.inkSecondary,
+                                      accentColor: k.accent,
+                                    ),
                                     tooltip: 'Insertar imagen',
                                     selected:
                                         !_showStructuredDoc &&
@@ -2955,7 +3082,15 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                     },
                                   ),
                                   _TopToolIcon(
-                                    icon: CupertinoIcons.rays,
+                                    glyphWidget: KandlyGlyphIcon(
+                                      glyph: KandlyGlyph.laser,
+                                      size: 19,
+                                      color: (!_showStructuredDoc &&
+                                              _toolMode == CanvasToolMode.laser)
+                                          ? k.accentInk
+                                          : k.inkSecondary,
+                                      accentColor: k.danger,
+                                    ),
                                     tooltip: 'Puntero láser',
                                     selected:
                                         !_showStructuredDoc &&
@@ -2983,8 +3118,8 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                           });
                                         },
                                         child: Container(
-                                          width: 17,
-                                          height: 17,
+                                          width: 22,
+                                          height: 22,
                                           decoration: BoxDecoration(
                                             color: c,
                                             shape: BoxShape.circle,
@@ -2995,7 +3130,7 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                                                   : _inkColor)
                                                               .toARGB32() ==
                                                           c.toARGB32()
-                                                      ? k.accent
+                                                      ? k.surfaceRaised
                                                       : k.borderStrong,
                                               width:
                                                   (isHighlighterActive
@@ -3003,14 +3138,29 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                                                   : _inkColor)
                                                               .toARGB32() ==
                                                           c.toARGB32()
-                                                      ? 2.2
+                                                      ? 2.4
                                                       : 1.0,
                                             ),
+                                            boxShadow:
+                                                (isHighlighterActive
+                                                                ? _highlighterColor
+                                                                : _inkColor)
+                                                            .toARGB32() ==
+                                                        c.toARGB32()
+                                                    ? [
+                                                        BoxShadow(
+                                                          color: k.accent,
+                                                          spreadRadius: 1.6,
+                                                          blurRadius: 0,
+                                                        ),
+                                                      ]
+                                                    : null,
                                           ),
                                         ),
                                       ),
                                     ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -3019,10 +3169,11 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                         const SizedBox(width: 4),
                         // Right: Manuscrito <-> Documento toggle, Add/Delete page, Export
                         Container(
-                          padding: const EdgeInsets.all(2),
+                          padding: const EdgeInsets.all(3),
                           decoration: BoxDecoration(
                             color: k.surfaceSunken,
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: k.borderSubtle),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -3093,15 +3244,19 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                   Expanded(
                     child: Row(
                       children: [
-                        // COLLAPSIBLE SLIM LEFT VERTICAL RAIL (CollaNote-inspired, keeps bottom 100% clear for wrist!)
+                        // COLLAPSIBLE FLOATING PASTEL LEFT RAIL (keeps bottom 100% clear for wrist!)
                         if (_leftRailExpanded)
                           Container(
-                            width: 48,
+                            width: 52,
+                            margin: const EdgeInsets.fromLTRB(8, 10, 4, 10),
                             decoration: BoxDecoration(
                               color: k.surfaceRaised,
-                              border: Border(
-                                right: BorderSide(color: k.borderSubtle),
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(
+                                color: k.borderSubtle,
+                                width: 1.1,
                               ),
+                              boxShadow: k.elevationSoft,
                             ),
                             child: Column(
                               children: [
@@ -3148,7 +3303,14 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                               .setEnabled(!autoShapeEnabled),
                                         ),
                                         _LeftRailButton(
-                                          icon: CupertinoIcons.slider_horizontal_below_rectangle,
+                                          glyphWidget: KandlyGlyphIcon(
+                                            glyph: KandlyGlyph.ruler,
+                                            size: 19,
+                                            color: _ruler.visible
+                                                ? k.accentInk
+                                                : k.inkSecondary,
+                                            accentColor: k.accent,
+                                          ),
                                           tooltip: 'Regla y transportador',
                                           active: _ruler.visible,
                                           onTap: () => setState(
@@ -3449,6 +3611,10 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                                       .smoothingAlpha,
                                               writingSoundEnabled:
                                                   writingSoundEnabled,
+                                              writingSoundVolume:
+                                                  writingSoundVolume,
+                                              writingSoundTexture:
+                                                  writingSoundTexture.wire,
                                               highlighterStraightLine:
                                                   _highlighterStraightLine,
                                               eraserHighlighterOnly:
@@ -3675,6 +3841,46 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
                                 ),
                               ),
 
+                              // Etsy-inspired right-edge vertical page tab rail
+                              // (bottom 72px kept completely free for Apple Pencil wrist rest)
+                              if (!_showStructuredDoc &&
+                                  stackConstraints.maxWidth >= 600)
+                                Positioned(
+                                  right: 0,
+                                  top: 64,
+                                  bottom: 72,
+                                  child: Align(
+                                    alignment: Alignment.topRight,
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        maxHeight: math.max(
+                                          120,
+                                          stackConstraints.maxHeight - 136,
+                                        ),
+                                      ),
+                                      child: SingleChildScrollView(
+                                        physics: const BouncingScrollPhysics(),
+                                        child: _NotebookRightTabRail(
+                                          coverColor: parseHexColor(
+                                            nb.coverColor,
+                                            fallback: k.accent,
+                                          ),
+                                          pageCount: nb.pages.length,
+                                          activePageIndex: _activePageIndex,
+                                          onTapIndex: () => _openThumbnails(nb),
+                                          onTapPage: (i) {
+                                            HapticFeedback.selectionClick();
+                                            _jumpToPage(i);
+                                          },
+                                          onAddPage: () => _insertBlankPage(
+                                            nb.pages.length - 1,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+
                               // COMPACT LASSO CONTEXTUAL FLOATING MENU (anchored right above the selection!)
                               if (!_showStructuredDoc &&
                                   _selectionBbox != null &&
@@ -3762,7 +3968,7 @@ class _NotebookEditorScreenState extends ConsumerState<NotebookEditorScreen> {
 class _TopToolIcon extends StatelessWidget {
   const _TopToolIcon({
     super.key,
-    required this.icon,
+    required this.glyphWidget,
     required this.tooltip,
     required this.selected,
     required this.onTap,
@@ -3770,7 +3976,7 @@ class _TopToolIcon extends StatelessWidget {
     this.accentDot,
   });
 
-  final IconData icon;
+  final Widget glyphWidget;
   final String tooltip;
   final bool selected;
   final VoidCallback onTap;
@@ -3785,7 +3991,7 @@ class _TopToolIcon extends StatelessWidget {
       child: GestureDetector(
         onLongPress: onLongPress,
         child: InkWell(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(13),
           onTap: onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
@@ -3793,33 +3999,31 @@ class _TopToolIcon extends StatelessWidget {
             height: 36,
             margin: const EdgeInsets.symmetric(horizontal: 2),
             decoration: BoxDecoration(
-              color: selected ? k.accentSoft : Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
+              color: selected ? k.surfaceRaised : Colors.transparent,
+              borderRadius: BorderRadius.circular(13),
               border: Border.all(
                 color: selected
-                    ? k.accent.withValues(alpha: 0.5)
+                    ? k.accent.withValues(alpha: 0.55)
                     : Colors.transparent,
+                width: 1.2,
               ),
+              boxShadow: selected ? k.elevationSoft : null,
             ),
             child: Stack(
               alignment: Alignment.center,
               children: [
-                Icon(
-                  icon,
-                  size: 19,
-                  color: selected ? k.accentInk : k.inkSecondary,
-                ),
+                glyphWidget,
                 if (accentDot != null)
                   Positioned(
-                    right: 5,
-                    bottom: 5,
+                    right: 4,
+                    bottom: 4,
                     child: Container(
-                      width: 7,
-                      height: 7,
+                      width: 8,
+                      height: 8,
                       decoration: BoxDecoration(
                         color: accentDot,
                         shape: BoxShape.circle,
-                        border: Border.all(color: k.surfaceRaised, width: 1),
+                        border: Border.all(color: k.surfaceRaised, width: 1.2),
                       ),
                     ),
                   ),
@@ -3835,14 +4039,16 @@ class _TopToolIcon extends StatelessWidget {
 class _LeftRailButton extends StatelessWidget {
   const _LeftRailButton({
     super.key,
-    required this.icon,
+    this.icon,
+    this.glyphWidget,
     required this.tooltip,
     required this.active,
     required this.onTap,
     this.danger = false,
   });
 
-  final IconData icon;
+  final IconData? icon;
+  final Widget? glyphWidget;
   final String tooltip;
   final bool active;
   final VoidCallback onTap;
@@ -3861,7 +4067,7 @@ class _LeftRailButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(14),
         onTap: onTap,
         child: Container(
           width: 38,
@@ -3869,9 +4075,17 @@ class _LeftRailButton extends StatelessWidget {
           margin: const EdgeInsets.symmetric(vertical: 3),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(14),
+            border: active || danger
+                ? Border.all(
+                    color: (danger ? k.danger : k.accent)
+                        .withValues(alpha: 0.3),
+                  )
+                : null,
           ),
-          child: Icon(icon, size: 19, color: fg),
+          child: Center(
+            child: glyphWidget ?? Icon(icon, size: 19, color: fg),
+          ),
         ),
       ),
     );
@@ -3896,19 +4110,156 @@ class _MiniModeChip extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 140),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
         decoration: BoxDecoration(
           color: selected ? k.surfaceRaised : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(11),
+          boxShadow: selected ? k.elevationSoft : null,
         ),
         child: Text(
           label,
           style: Theme.of(context).textTheme.labelSmall?.copyWith(
             color: selected ? k.inkPrimary : k.inkSecondary,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
           ),
         ),
       ),
+    );
+  }
+}
+
+
+class _TextPromptDialog extends StatefulWidget {
+  const _TextPromptDialog({
+    required this.title,
+    required this.confirmLabel,
+    this.initialText = '',
+    this.hintText,
+    this.maxLines = 4,
+  });
+
+  final String title;
+  final String confirmLabel;
+  final String initialText;
+  final String? hintText;
+  final int maxLines;
+
+  @override
+  State<_TextPromptDialog> createState() => _TextPromptDialogState();
+}
+
+class _TextPromptDialogState extends State<_TextPromptDialog> {
+  late final TextEditingController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.initialText);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        maxLines: widget.maxLines,
+        decoration: widget.hintText == null
+            ? null
+            : InputDecoration(hintText: widget.hintText),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_ctrl.text.trim()),
+          child: Text(widget.confirmLabel),
+        ),
+      ],
+    );
+  }
+}
+
+typedef _EmbedGraphicResult = ({String prompt, String engine});
+
+class _EmbedGraphicDialog extends StatefulWidget {
+  const _EmbedGraphicDialog();
+
+  @override
+  State<_EmbedGraphicDialog> createState() => _EmbedGraphicDialogState();
+}
+
+class _EmbedGraphicDialogState extends State<_EmbedGraphicDialog> {
+  late final TextEditingController _promptCtrl;
+  String _engine = 'tikz';
+
+  @override
+  void initState() {
+    super.initState();
+    _promptCtrl = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _promptCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Incrustar gráfico editorial'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _promptCtrl,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Ecuación o descripción del diagrama',
+              hintText: 'Ej. Retrato de fase del péndulo simple',
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              ChoiceChip(
+                label: const Text('TikZ / LaTeX'),
+                selected: _engine == 'tikz',
+                onSelected: (_) => setState(() => _engine = 'tikz'),
+              ),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: const Text('Matplotlib'),
+                selected: _engine == 'matplotlib',
+                onSelected: (_) => setState(() => _engine = 'matplotlib'),
+              ),
+            ],
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop((
+            prompt: _promptCtrl.text.trim(),
+            engine: _engine,
+          )),
+          child: const Text('Compilar SVG'),
+        ),
+      ],
     );
   }
 }

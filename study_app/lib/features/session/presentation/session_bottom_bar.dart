@@ -1,15 +1,15 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/widgets/kandly_glass_bar.dart';
+import '../../../core/widgets/kandly_tactile_button.dart';
 import '../../review/presentation/fsrs_rating_bar.dart';
 import 'session_controller.dart';
 import 'session_step.dart';
 
 /// Pinned Liquid Glass bottom bar for all 4 progressive disclosure steps in Session.
-/// Guarantees the primary CTA is always visible without scrolling on iPad landscape & portrait.
+/// Uses chunky tactile primary buttons and guarantees the CTA is always visible.
 class SessionBottomBar extends StatelessWidget {
   const SessionBottomBar({
     super.key,
@@ -108,19 +108,10 @@ class _QuestionBar extends StatelessWidget {
         else
           const Spacer(),
         const SizedBox(width: 16),
-        FilledButton(
-          onPressed: () {
-            HapticFeedback.lightImpact();
-            onContinue();
-          },
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('Continuar'),
-              SizedBox(width: 6),
-              Icon(CupertinoIcons.chevron_right, size: 16),
-            ],
-          ),
+        KandlyTactileButton(
+          label: 'Continuar',
+          trailingIcon: CupertinoIcons.chevron_right,
+          onPressed: onContinue,
         ),
       ],
     );
@@ -143,33 +134,18 @@ class _ConfidenceBar extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        OutlinedButton(
-          onPressed: onBack,
-          child: const Text('Volver a la pregunta'),
+        Flexible(
+          child: KandlyTactileButton.tonal(
+            label: 'Volver a la pregunta',
+            onPressed: onBack,
+          ),
         ),
         const SizedBox(width: 12),
         Flexible(
-          child: FilledButton(
-            onPressed: hasConfidence
-                ? () {
-                    HapticFeedback.lightImpact();
-                    onContinue();
-                  }
-                : null,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    hasConfidence ? 'Responder' : 'Elige tu certeza',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                const Icon(CupertinoIcons.chevron_right, size: 16),
-              ],
-            ),
+          child: KandlyTactileButton(
+            label: hasConfidence ? 'Responder' : 'Elige tu certeza',
+            trailingIcon: CupertinoIcons.chevron_right,
+            onPressed: hasConfidence ? onContinue : null,
           ),
         ),
       ],
@@ -217,39 +193,15 @@ class _AnswerBar extends StatelessWidget {
           )
         else
           const Spacer(),
-        OutlinedButton(
+        KandlyTactileButton.tonal(
+          label: 'Atrás',
           onPressed: submitting ? null : onBack,
-          child: const Text('Atrás'),
         ),
         const SizedBox(width: 10),
-        FilledButton(
-          onPressed: hasConfidence && !submitting
-              ? () {
-                  HapticFeedback.lightImpact();
-                  onSubmit();
-                }
-              : null,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (submitting) ...[
-                SizedBox(
-                  width: 15,
-                  height: 15,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: k.onAccent,
-                  ),
-                ),
-                const SizedBox(width: 8),
-              ],
-              Text(label),
-              if (!submitting) ...[
-                const SizedBox(width: 6),
-                const Icon(CupertinoIcons.paperplane, size: 15),
-              ],
-            ],
-          ),
+        KandlyTactileButton(
+          label: label,
+          trailingIcon: submitting ? null : CupertinoIcons.paperplane,
+          onPressed: hasConfidence && !submitting ? onSubmit : null,
         ),
       ],
     );

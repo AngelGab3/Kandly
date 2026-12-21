@@ -281,26 +281,27 @@ def build_notebooks_router(
     def generate_flashcards_now_endpoint(
         body: GenerateFlashcardsNowRequest,
     ) -> GenerateFlashcardsNowResponse:
-        with vault_lock:
-            vault = _open_vault()
-            try:
-                res = generate_flashcards_now(
-                    folder_ids=body.folder_ids,
-                    notebook_ids=body.notebook_ids,
-                    max_cards_per_notebook=body.max_cards_per_notebook,
-                    language=body.language,
-                    router=router_llm,
-                    vault=vault,
-                )
-                if res.created_cards > 0:
+        vault = _open_vault()
+        try:
+            res = generate_flashcards_now(
+                folder_ids=body.folder_ids,
+                notebook_ids=body.notebook_ids,
+                max_cards_per_notebook=body.max_cards_per_notebook,
+                language=body.language,
+                router=router_llm,
+                vault=vault,
+                db_lock=vault_lock,
+            )
+            if res.created_cards > 0:
+                with vault_lock:
                     tm = VaultTimeMachine(cfg.paths.vault_dir)
                     tm.ensure_initialized()
                     tm.snapshot(
                         f"feat(flashcards): on-demand generated {res.created_cards} card(s)"
                     )
-                return res
-            finally:
-                vault.close()
+            return res
+        finally:
+            vault.close()
 
     @api.delete("/notebooks/{notebook_id}")
     def delete_notebook(notebook_id: str) -> dict[str, Any]:

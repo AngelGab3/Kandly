@@ -147,7 +147,10 @@ class OfflineFirstBackendRepository implements BackendRepository {
 
   @override
   Future<FetchCardsResult> fetchDueCards() async {
-    final pendingCount = await _db.countPendingSyncItems();
+    var pendingCount = 0;
+    try {
+      pendingCount = await _db.countPendingSyncItems();
+    } catch (_) {}
     if (_config.mode == BackendMode.directGemini) {
       final localDue = await _db.loadDueCards();
       return FetchCardsResult(
@@ -165,13 +168,17 @@ class OfflineFirstBackendRepository implements BackendRepository {
           await _db.replaceCachedCards(allCards);
         } catch (_) {
           if (remoteDue.isNotEmpty) {
-            await _db.replaceCachedCards(remoteDue);
+            try {
+              await _db.replaceCachedCards(remoteDue);
+            } catch (_) {}
           }
         }
       } else {
         await _ensureFreshSupabaseToken();
         final allRemote = await _supabaseClient.fetchAllCards(_config);
-        await _db.replaceCachedCards(allRemote);
+        try {
+          await _db.replaceCachedCards(allRemote);
+        } catch (_) {}
         final nowUtc = DateTime.now().toUtc();
         remoteDue = allRemote.where((c) {
           if (c.status != 'active') return false;
@@ -197,7 +204,10 @@ class OfflineFirstBackendRepository implements BackendRepository {
 
   @override
   Future<FetchCardsResult> fetchAllCards() async {
-    final pendingCount = await _db.countPendingSyncItems();
+    var pendingCount = 0;
+    try {
+      pendingCount = await _db.countPendingSyncItems();
+    } catch (_) {}
     if (_config.mode == BackendMode.directGemini) {
       final localAll = await _db.loadAllCards();
       return FetchCardsResult(
@@ -214,7 +224,9 @@ class OfflineFirstBackendRepository implements BackendRepository {
         await _ensureFreshSupabaseToken();
         cards = await _supabaseClient.fetchAllCards(_config);
       }
-      await _db.replaceCachedCards(cards);
+      try {
+        await _db.replaceCachedCards(cards);
+      } catch (_) {}
       return FetchCardsResult(
         cards: cards,
         isOffline: false,

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/platform/focus_sound_engine.dart';
 import '../../core/theme/kandly_theme.dart';
 import '../../core/widgets/kandly_anchored_popover.dart';
 import 'pomodoro_controller.dart';
@@ -104,8 +105,8 @@ Future<void> showPomodoroPopover(
     context: context,
     anchorKey: anchorKey,
     direction: PopoverDirection.right,
-    maxWidth: 296,
-    maxHeight: 430,
+    maxWidth: 304,
+    maxHeight: 500,
     builder: (_) => const _PomodoroPopoverBody(),
   );
 }
@@ -128,6 +129,7 @@ class _PomodoroPopoverBodyState extends ConsumerState<_PomodoroPopoverBody> {
   late FixedExtentScrollController _hourCtrl;
   late FixedExtentScrollController _minCtrl;
   late FixedExtentScrollController _secCtrl;
+  bool _showSounds = false;
 
   @override
   void initState() {
@@ -157,8 +159,8 @@ class _PomodoroPopoverBodyState extends ConsumerState<_PomodoroPopoverBody> {
         pomo.phase == PomodoroPhase.breakTime;
     final ringAccent = isBreak ? k.success : k.accent;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -429,7 +431,158 @@ class _PomodoroPopoverBodyState extends ConsumerState<_PomodoroPopoverBody> {
               ],
             ],
           ),
+
+          const SizedBox(height: 10),
+          Divider(height: 1, color: k.borderSubtle),
+          const SizedBox(height: 6),
+
+          // Expandable musical sound library & ambient bed selector
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => setState(() => _showSounds = !_showSounds),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+              child: Row(
+                children: [
+                  Icon(
+                    CupertinoIcons.music_note_2,
+                    size: 14,
+                    color: k.accentInk,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Sonidos · ${pomo.focusEndChime.label}',
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.labelSmall?.copyWith(
+                        color: k.inkPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    _showSounds
+                        ? CupertinoIcons.chevron_up
+                        : CupertinoIcons.chevron_down,
+                    size: 13,
+                    color: k.inkMuted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_showSounds) ...[
+            const SizedBox(height: 6),
+            _SoundChipSection(
+              label: 'Fin de foco',
+              children: [
+                for (final c in FocusChimeId.values)
+                  _SoundChip(
+                    label: c.label,
+                    selected: pomo.focusEndChime == c,
+                    onTap: () => notifier.setFocusEndChime(c),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _SoundChipSection(
+              label: 'Fin de descanso',
+              children: [
+                for (final c in FocusChimeId.values)
+                  _SoundChip(
+                    label: c.label,
+                    selected: pomo.breakEndChime == c,
+                    onTap: () => notifier.setBreakEndChime(c),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _SoundChipSection(
+              label: 'Fondo de concentración',
+              children: [
+                for (final a in FocusAmbientSound.values)
+                  _SoundChip(
+                    label: a.label,
+                    selected: pomo.ambientSound == a,
+                    onTap: () => notifier.setAmbientSound(a),
+                  ),
+              ],
+            ),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+class _SoundChipSection extends StatelessWidget {
+  const _SoundChipSection({required this.label, required this.children});
+
+  final String label;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.kandly;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 2, bottom: 5),
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: k.inkMuted,
+                fontWeight: FontWeight.w600,
+                fontSize: 10.5,
+              ),
+            ),
+          ),
+          Wrap(spacing: 5, runSpacing: 5, children: children),
+        ],
+      ),
+    );
+  }
+}
+
+class _SoundChip extends StatelessWidget {
+  const _SoundChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.kandly;
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+          color: selected ? k.accentSoft : k.surfaceSunken,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: selected
+                ? k.accent.withValues(alpha: 0.45)
+                : k.borderSubtle,
+          ),
+        ),
+        child: Text(
+          label,
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            color: selected ? k.accentInk : k.inkSecondary,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            fontSize: 11,
+          ),
+        ),
       ),
     );
   }

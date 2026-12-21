@@ -40,7 +40,20 @@
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('kandly_sw.js').catch(() => {});
+        navigator.serviceWorker.getRegistrations().then((regs) => {
+          regs.forEach((reg) => {
+            if (reg.active && reg.active.scriptURL.includes('kandly_sw.js')) {
+              reg.unregister().catch(() => {});
+            }
+          });
+        }).catch(() => {});
+        if ('caches' in window) {
+          caches.keys().then((keys) => {
+            keys.filter((k) => k.startsWith('kandly-shell-')).forEach((k) => {
+              caches.delete(k).catch(() => {});
+            });
+          }).catch(() => {});
+        }
       });
     }
   </script>

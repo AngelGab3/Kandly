@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -249,6 +249,45 @@ class DesktopSummaryResponse(BaseModel):
     local_models: DesktopLocalModelsInfo
 
 
+class DesktopRatingsToday(BaseModel):
+    again: int = 0
+    hard: int = 0
+    good: int = 0
+    easy: int = 0
+
+
+class DesktopDueCardItem(BaseModel):
+    id: str
+    title: str
+    subject_area: str = ""
+    notebook_title: str = ""
+    archetype: str = ""
+    reps: int = 0
+    lapses: int = 0
+    is_hypercorrection: bool = False
+
+
+class DesktopReviewedCardItem(BaseModel):
+    card_id: str
+    title: str
+    subject_area: str = ""
+    rating: int = 3
+    reviewed_at: str = ""
+    hypercorrection_triggered: bool = False
+
+
+class DesktopFlashcardsTodayResponse(BaseModel):
+    due_today: int = 0
+    reviewed_today: int = 0
+    unique_reviewed_today: int = 0
+    active_total: int = 0
+    streak_days: int = 0
+    pending_hypercorrections: int = 0
+    ratings_today: DesktopRatingsToday = Field(default_factory=DesktopRatingsToday)
+    due_cards: list[DesktopDueCardItem] = Field(default_factory=list)
+    reviewed_today_items: list[DesktopReviewedCardItem] = Field(default_factory=list)
+
+
 class UnloadModelsRequest(BaseModel):
     slot: Literal["all", "embeddings", "math_ocr", "whisper"] = "all"
 
@@ -269,3 +308,35 @@ class LocalTranscribeRequest(BaseModel):
 class LocalTranscribeResponse(BaseModel):
     text: str
     model_id: str
+
+
+class SyncCardItem(BaseModel):
+    id: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    archetype: str = "oral_synthesis"
+    language: str = "es"
+    subject_area: str = ""
+    notebook_id: str | None = None
+    notebook_title: str = ""
+    page_id: str | None = None
+    prompt_latex: str = ""
+    formal_synthesis_latex: str = ""
+    atomic_rubric: dict[str, Any] = Field(default_factory=dict)
+    glossary_terms: list[str] = Field(default_factory=list)
+    status: str = "active"
+    due: str | None = None
+    reps: int = 0
+    lapses: int = 0
+    stability: float | None = None
+    difficulty: float | None = None
+
+
+class SyncCardsBatchRequest(BaseModel):
+    cards: list[SyncCardItem] = Field(default_factory=list)
+
+
+class SyncCardsBatchResponse(BaseModel):
+    ok: bool = True
+    synced_count: int = 0
+    skipped_count: int = 0
+    card_ids: list[str] = Field(default_factory=list)

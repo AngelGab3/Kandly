@@ -57,24 +57,30 @@ Widget _goldenHost({
 void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
-    await _loadBundledFontFamily('Fraunces', [
-      'assets/fonts/Fraunces-Regular.ttf',
-      'assets/fonts/Fraunces-Italic.ttf',
-      'assets/fonts/Fraunces-Medium.ttf',
-      'assets/fonts/Fraunces-SemiBold.ttf',
-      'assets/fonts/Fraunces-Bold.ttf',
+    await _loadBundledFontFamily('Nunito', [
+      'assets/fonts/Nunito-Regular.ttf',
+      'assets/fonts/Nunito-Medium.ttf',
+      'assets/fonts/Nunito-SemiBold.ttf',
+      'assets/fonts/Nunito-Bold.ttf',
+      'assets/fonts/Nunito-ExtraBold.ttf',
     ]);
-    await _loadBundledFontFamily('Inter', [
-      'assets/fonts/Inter-Regular.ttf',
-      'assets/fonts/Inter-Medium.ttf',
-      'assets/fonts/Inter-SemiBold.ttf',
-      'assets/fonts/Inter-Bold.ttf',
+    await _loadBundledFontFamily('PlusJakartaSans', [
+      'assets/fonts/PlusJakartaSans-Regular.ttf',
+      'assets/fonts/PlusJakartaSans-Medium.ttf',
+      'assets/fonts/PlusJakartaSans-SemiBold.ttf',
+      'assets/fonts/PlusJakartaSans-Bold.ttf',
     ]);
     await _loadBundledFontFamily('JetBrainsMono', [
       'assets/fonts/JetBrainsMono-Regular.ttf',
       'assets/fonts/JetBrainsMono-Medium.ttf',
       'assets/fonts/JetBrainsMono-SemiBold.ttf',
     ]);
+    final cupertinoBytes = await rootBundle.load(
+      'packages/cupertino_icons/assets/CupertinoIcons.ttf',
+    );
+    final cupertinoLoader = FontLoader('packages/cupertino_icons/CupertinoIcons')
+      ..addFont(Future.value(cupertinoBytes));
+    await cupertinoLoader.load();
   });
 
   const sampleCard = StudyCard(

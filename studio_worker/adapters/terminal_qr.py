@@ -411,6 +411,31 @@ def render_qr_terminal(text: str, *, quiet_zone: int = 2, invert: bool = False) 
     return "\n".join(lines)
 
 
+def render_qr_svg(text: str, *, quiet_zone: int = 4, module_size: int = 8) -> str:
+    """Render a crisp, high-contrast standalone SVG QR code."""
+    matrix = build_qr_matrix(text)
+    n = len(matrix)
+    total = n + quiet_zone * 2
+    px = total * module_size
+    m = module_size
+    parts: list[str] = []
+    for r, row in enumerate(matrix):
+        y = (r + quiet_zone) * m
+        for c, dark in enumerate(row):
+            if dark:
+                x = (c + quiet_zone) * m
+                parts.append(f"M{x},{y}h{m}v{m}h-{m}z")
+    path_data = "".join(parts)
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {px} {px}" '
+        f'width="{px}" height="{px}" shape-rendering="crispEdges" '
+        f'role="img" aria-label="Código QR de conexión Kandly">'
+        f'<rect width="{px}" height="{px}" fill="#ffffff"/>'
+        f'<path d="{path_data}" fill="#1f1c1a"/>'
+        f"</svg>"
+    )
+
+
 def get_lan_ipv4(preferred_host: str | None = None) -> str:
     """Detect the Mac's primary LAN IPv4 address for iPad local Wi-Fi connections."""
     if preferred_host and preferred_host not in ("0.0.0.0", "127.0.0.1", "localhost", "::"):

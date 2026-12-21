@@ -231,6 +231,8 @@ class PageCanvasView extends StatefulWidget {
     this.holdToSnapMs = 650,
     this.stabilizerAlpha = 0.0,
     this.writingSoundEnabled = false,
+    this.writingSoundVolume = 0.75,
+    this.writingSoundTexture = 'cotton',
     required this.highlighterStraightLine,
     required this.eraserHighlighterOnly,
     required this.ruler,
@@ -272,6 +274,8 @@ class PageCanvasView extends StatefulWidget {
   final int holdToSnapMs;
   final double stabilizerAlpha;
   final bool writingSoundEnabled;
+  final double writingSoundVolume;
+  final String writingSoundTexture;
   final bool highlighterStraightLine;
   final bool eraserHighlighterOnly;
   final RulerOverlayState ruler;
@@ -754,8 +758,11 @@ class PageCanvasViewState extends State<PageCanvasView> {
     final pressure = _extractPressure(e);
     if (widget.writingSoundEnabled) {
       WritingSoundEngine.updateStroke(
+        toolProfile: WritingSoundEngine.toolProfileForMode(widget.toolMode),
         velocityPxPerMs: 0.4,
         pressure: pressure,
+        volume: widget.writingSoundVolume,
+        paperTexture: widget.writingSoundTexture,
       );
     }
     final tilt = e.tilt;
@@ -818,10 +825,28 @@ class PageCanvasViewState extends State<PageCanvasView> {
       return;
     }
     if (_isErasingDrag && widget.toolMode == CanvasToolMode.eraserVector) {
+      if (widget.writingSoundEnabled) {
+        WritingSoundEngine.updateStroke(
+          toolProfile: 'eraser',
+          velocityPxPerMs: math.max(0.5, e.localDelta.distance / 12.0),
+          pressure: 1.0,
+          volume: widget.writingSoundVolume,
+          paperTexture: widget.writingSoundTexture,
+        );
+      }
       _stepVectorEraseAt(pos);
       return;
     }
     if (_isErasingDrag && widget.toolMode == CanvasToolMode.eraserPartial) {
+      if (widget.writingSoundEnabled) {
+        WritingSoundEngine.updateStroke(
+          toolProfile: 'eraser',
+          velocityPxPerMs: math.max(0.5, e.localDelta.distance / 12.0),
+          pressure: 1.0,
+          volume: widget.writingSoundVolume,
+          paperTexture: widget.writingSoundTexture,
+        );
+      }
       _stepPartialEraseAt(pos);
       return;
     }
@@ -833,6 +858,15 @@ class PageCanvasViewState extends State<PageCanvasView> {
           _overlayCtrl.selectionDragAccum + e.localDelta,
         );
         return;
+      }
+      if (widget.writingSoundEnabled) {
+        WritingSoundEngine.updateStroke(
+          toolProfile: 'lasso',
+          velocityPxPerMs: math.max(0.4, e.localDelta.distance / 12.0),
+          pressure: 0.85,
+          volume: widget.writingSoundVolume,
+          paperTexture: widget.writingSoundTexture,
+        );
       }
       if (widget.toolMode == CanvasToolMode.lassoFreehand) {
         if (_overlayCtrl.lassoPoly.isEmpty ||
@@ -867,8 +901,11 @@ class PageCanvasViewState extends State<PageCanvasView> {
     final rawP = _extractPressure(e);
     if (widget.writingSoundEnabled) {
       WritingSoundEngine.updateStroke(
+        toolProfile: WritingSoundEngine.toolProfileForMode(widget.toolMode),
         velocityPxPerMs: velocity,
         pressure: rawP,
+        volume: widget.writingSoundVolume,
+        paperTexture: widget.writingSoundTexture,
       );
     }
 
@@ -918,6 +955,12 @@ class PageCanvasViewState extends State<PageCanvasView> {
         );
         if (match != null) {
           HapticFeedback.mediumImpact();
+          if (widget.writingSoundEnabled) {
+            WritingSoundEngine.playToolClick(
+              kind: 'snap',
+              volume: widget.writingSoundVolume,
+            );
+          }
           _overlayCtrl.snappedMatch = match;
           _overlayCtrl.notify();
         }
@@ -943,12 +986,18 @@ class PageCanvasViewState extends State<PageCanvasView> {
     }
 
     if (_isErasingDrag) {
+      if (widget.writingSoundEnabled) {
+        WritingSoundEngine.stop();
+      }
       _finishBatchedErase();
       return;
     }
 
     if (widget.toolMode == CanvasToolMode.lassoFreehand ||
         widget.toolMode == CanvasToolMode.lassoRect) {
+      if (widget.writingSoundEnabled) {
+        WritingSoundEngine.stop();
+      }
       if (_draggingSelection) {
         final delta = _overlayCtrl.selectionDragAccum;
         _draggingSelection = false;

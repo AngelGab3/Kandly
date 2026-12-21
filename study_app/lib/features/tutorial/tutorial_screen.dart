@@ -7,7 +7,9 @@ import '../../core/di/providers.dart';
 import '../../core/theme/appearance_prefs.dart';
 import '../../core/theme/kandly_theme.dart';
 import '../../core/widgets/kandly_adaptive_scaffold.dart';
+import '../../core/widgets/kandly_stationery_decor.dart';
 import '../../core/widgets/kandly_surface_card.dart';
+import '../../core/widgets/kandly_tactile_button.dart';
 import 'welcome_notebook_seeder.dart';
 
 class _GuideStep {
@@ -69,23 +71,23 @@ const _guideSteps = <_GuideStep>[
   ),
   _GuideStep(
     icon: CupertinoIcons.timer,
-    title: '5. Pomodoro y 6 Temas Editoriales',
+    title: '5. Pomodoro y 8 Temas estilo Papelería',
     subtitle:
         'Estudia en bloques enfocados y adapta tanto la interfaz como los gráficos.',
     bullets: [
-      'Abre el Pomodoro desde la barra lateral izquierda del editor (muestra una píldora flotante discreta) o desde Hoy.',
-      'Elige entre 6 temas en Ajustes y sincroniza automáticamente la paleta de diagramas TikZ/Matplotlib o elige una paleta independiente.',
+      'Abre el Pomodoro desde la barra lateral izquierda del editor (muestra una píldora flotante discreta).',
+      'Elige entre 8 temas pastel en Ajustes (4 pares claro/oscuro) y sincroniza la paleta de diagramas TikZ/Matplotlib.',
     ],
   ),
   _GuideStep(
-    icon: CupertinoIcons.sparkles,
-    title: '6. Modo Autónomo para Amigos (IA Directa en 2 minutos)',
+    icon: CupertinoIcons.desktopcomputer,
+    title: '6. Conexión con tu Mac y Antigravity CLI',
     subtitle:
-        'Comparte Kandly sin instalar servidores ni pagar suscripciones.',
+        'Sincroniza en Wi-Fi local y usa la IA desde tu Mac sin configurar API keys en el iPad.',
     bullets: [
       'Importa archivos .cnote de CollaNote, .knote.json y PDFs 100% offline directo en el iPad.',
-      'Para activar OCR manuscrito, Documento Editorial y Flashcards con IA: obtén una clave gratuita en Google AI Studio (aistudio.google.com) y pégala en Ajustes → IA Directa (BYOK).',
-      'Tu clave se guarda cifrada en el Keychain del dispositivo y nunca se envía a terceros.',
+      'Ejecuta Conectar_Kandly_Mac en tu Mac y escanea el QR en Ajustes para sincronizar cuadernos y usar la IA vía Antigravity CLI (sin claves API).',
+      'Si prefieres trabajar desconectado, activa "Modo 100% local (sin IA)" en Ajustes para usar solo Apple Vision y el motor local.',
     ],
   ),
 ];
@@ -128,24 +130,25 @@ class TutorialScreen extends ConsumerWidget {
 
                 // Interactive Quick-Start Hero Card
                 KandlySurfaceCard(
-                  padding: const EdgeInsets.all(20),
+                  elevated: true,
+                  padding: const EdgeInsets.all(22),
+                  backgroundColor: k.accentSoft.withValues(
+                    alpha: k.isDark ? 0.55 : 0.65,
+                  ),
+                  borderColor: k.accent.withValues(alpha: 0.2),
+                  washiColor: k.accentSoft,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
-                          Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: k.accentSoft,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Icon(
-                              CupertinoIcons.book_circle_fill,
-                              color: k.accentInk,
-                              size: 24,
-                            ),
+                          PastelIconBadge(
+                            icon: CupertinoIcons.book_circle_fill,
+                            backgroundColor: k.surfaceRaised,
+                            iconColor: k.accentInk,
+                            size: 46,
+                            iconSize: 24,
+                            radius: 15,
                           ),
                           const SizedBox(width: 14),
                           Expanded(
@@ -159,7 +162,9 @@ class TutorialScreen extends ConsumerWidget {
                                 const SizedBox(height: 2),
                                 Text(
                                   'Incluye trazos de prueba, ecuaciones LaTeX y Documento Editorial listo para experimentar.',
-                                  style: textTheme.bodySmall,
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: k.inkSecondary,
+                                  ),
                                 ),
                               ],
                             ),
@@ -171,20 +176,20 @@ class TutorialScreen extends ConsumerWidget {
                         spacing: 10,
                         runSpacing: 10,
                         children: [
-                          FilledButton.icon(
+                          KandlyTactileButton(
+                            icon: CupertinoIcons.pencil,
+                            label: 'Abrir Cuaderno de Bienvenida',
                             onPressed: () => _openWelcomeNotebook(context, ref),
-                            icon: const Icon(CupertinoIcons.pencil, size: 16),
-                            label: const Text('Abrir Cuaderno de Bienvenida'),
                           ),
-                          OutlinedButton.icon(
+                          KandlyTactileButton.tonal(
+                            icon: CupertinoIcons.play_circle,
+                            label: 'Ver recorrido paso a paso',
                             onPressed: () => showOnboardingWalkthrough(context, ref),
-                            icon: const Icon(CupertinoIcons.play_circle, size: 16),
-                            label: const Text('Ver recorrido paso a paso'),
                           ),
-                          OutlinedButton.icon(
+                          KandlyTactileButton.tonal(
+                            icon: CupertinoIcons.qrcode_viewfinder,
+                            label: 'Conectar con mi Mac',
                             onPressed: () => context.go('/settings'),
-                            icon: const Icon(CupertinoIcons.sparkles, size: 16),
-                            label: const Text('Configurar IA Directa (BYOK)'),
                           ),
                         ],
                       ),
@@ -192,29 +197,26 @@ class TutorialScreen extends ConsumerWidget {
                   ),
                 ),
 
-                const SizedBox(height: 20),
+                const SizedBox(height: 22),
 
-                for (final step in _guideSteps) ...[
-                  KandlySurfaceCard(
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                color: k.accentSoft,
-                                borderRadius: BorderRadius.circular(10),
+                for (var i = 0; i < _guideSteps.length; i++) ...[
+                  () {
+                    final step = _guideSteps[i];
+                    return KandlySurfaceCard(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              PastelIconBadge(
+                                icon: step.icon,
+                                backgroundColor: k.accentSoft,
+                                iconColor: k.accentInk,
+                                size: 40,
+                                iconSize: 19,
+                                radius: 13,
                               ),
-                              child: Icon(
-                                step.icon,
-                                size: 19,
-                                color: k.accentInk,
-                              ),
-                            ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
@@ -258,7 +260,8 @@ class TutorialScreen extends ConsumerWidget {
                           ),
                       ],
                     ),
-                  ),
+                  );
+                  }(),
                   const SizedBox(height: 12),
                 ],
               ],

@@ -41,6 +41,7 @@ private final class KandlyStudioIOSBridge: NSObject, UIDocumentPickerDelegate, A
   private var pendingPickerResult: FlutterResult?
   private var activeAuthSession: ASWebAuthenticationSession?
   private lazy var pencilSoundEngine = PencilPaperSoundEngine()
+  private lazy var focusSoundEngine = FocusChimeSoundEngine()
   private var activeBonjourDiscovery: KandlyBonjourDiscovery?
 
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -107,10 +108,36 @@ private final class KandlyStudioIOSBridge: NSObject, UIDocumentPickerDelegate, A
       let active = (args?["active"] as? NSNumber)?.boolValue ?? false
       let velocity = (args?["velocity"] as? NSNumber)?.doubleValue ?? 0.0
       let pressure = (args?["pressure"] as? NSNumber)?.doubleValue ?? 1.0
-      pencilSoundEngine.update(active: active, velocity: velocity, pressure: pressure)
+      let tool = args?["tool"] as? String ?? "fountain_pen"
+      let volume = (args?["volume"] as? NSNumber)?.doubleValue ?? 0.75
+      let texture = args?["texture"] as? String ?? "cotton"
+      pencilSoundEngine.update(
+        active: active,
+        velocity: velocity,
+        pressure: pressure,
+        tool: tool,
+        volume: volume,
+        texture: texture
+      )
+      result(true)
+    case "writingSoundClick":
+      let kind = args?["kind"] as? String ?? "snap"
+      let volume = (args?["volume"] as? NSNumber)?.doubleValue ?? 0.75
+      pencilSoundEngine.playClick(kind: kind, volume: volume)
       result(true)
     case "writingSoundStop":
       pencilSoundEngine.stop()
+      result(true)
+    case "playFocusChime":
+      let chime = args?["chime"] as? String ?? "zen_bowl"
+      let volume = (args?["volume"] as? NSNumber)?.doubleValue ?? 0.85
+      focusSoundEngine.playChime(id: chime, volume: volume)
+      result(true)
+    case "setFocusAmbient":
+      let ambient = args?["ambient"] as? String ?? "none"
+      let active = (args?["active"] as? NSNumber)?.boolValue ?? false
+      let volume = (args?["volume"] as? NSNumber)?.doubleValue ?? 0.35
+      focusSoundEngine.setAmbient(id: ambient, active: active, volume: volume)
       result(true)
     case "discoverLocalMacServers":
       let timeoutMs = (args?["timeoutMs"] as? NSNumber)?.intValue ?? 2400
@@ -575,14 +602,28 @@ private final class KandlyStudioIOSBridge: NSObject, UIDocumentPickerDelegate, A
   }
 }
 
-/// Procedural graphite-on-paper sound synthesizer using AVAudioEngine.
+/// Procedural per-tool writing & tactile stationery sound synthesizer using AVAudioEngine.
 /// Uses `.ambient` with `.mixWithOthers` so background audio/lecture playback is never interrupted.
 private final class PencilPaperSoundEngine {
+  private struct ToolProfile {
+    let lpHz: Float
+    let hpAlpha: Float
+    let gainScale: Float
+    let grainFreq: Float
+    let grainDepth: Float
+    let toothFloor: Float
+  }
+
   private var engine: AVAudioEngine?
   private var sourceNode: AVAudioSourceNode?
   private let lock = NSLock()
   private var targetGain: Float = 0.0
   private var currentGain: Float = 0.0
+  private var activeLpHz: Float = 2600.0
+  private var activeHpAlpha: Float = 0.92
+  private var activeGrainFreq: Float = 0.065
+  private var activeGrainDepth: Float = 0.28
+  private var activeToothFloor: Float = 0.72
   private var lastUpdateTs: CFTimeInterval = 0
   private var decayTimer: Timer?
   private var rngState: UInt64 = 0x9E3779B97F4A7C15
@@ -591,14 +632,77 @@ private final class PencilPaperSoundEngine {
   private var hpPrevOut: Float = 0.0
   private var grainPhase: Float = 0.0
 
-  func update(active: Bool, velocity: Double, pressure: Double) {
+  // Short one-shot tactile click state (ruler snap, shape snap, tool click)
+  private var clickSamplesLeft: Int = 0
+  private var clickTotalSamples: Int = 1
+  private var clickFreq: Float = 1480.0
+  private var clickPhase: Float = 0.0
+  private var clickGain: Float = 0.0
+  private var sampleRate: Float = 44100.0
+
+  private static func profile(for tool: String) -> ToolProfile {
+    switch tool {
+    case "pencil":
+      // Crisp, toothy graphite whisper
+      return ToolProfile(lpHz: 3200.0, hpAlpha: 0.90, gainScale: 1.05, grainFreq: 0.115, grainDepth: 0.34, toothFloor: 0.66)
+    case "fountain_pen":
+      // Delicate metallic nib glide with light capillary shimmer
+      return ToolProfile(lpHz: 2450.0, hpAlpha: 0.93, gainScale: 0.85, grainFreq: 0.055, grainDepth: 0.18, toothFloor: 0.82)
+    case "technical_pen":
+      // Fine, steady micro-liner glide
+      return ToolProfile(lpHz: 3800.0, hpAlpha: 0.86, gainScale: 0.72, grainFreq: 0.085, grainDepth: 0.16, toothFloor: 0.84)
+    case "brush":
+      // Warm, velvety bristle sweep
+      return ToolProfile(lpHz: 1450.0, hpAlpha: 0.96, gainScale: 1.08, grainFreq: 0.028, grainDepth: 0.20, toothFloor: 0.80)
+    case "highlighter":
+      // Soft wide felt-tip swoosh
+      return ToolProfile(lpHz: 1180.0, hpAlpha: 0.97, gainScale: 0.92, grainFreq: 0.022, grainDepth: 0.12, toothFloor: 0.88)
+    case "eraser":
+      // Damped rubber friction rub
+      return ToolProfile(lpHz: 920.0, hpAlpha: 0.98, gainScale: 1.15, grainFreq: 0.048, grainDepth: 0.38, toothFloor: 0.62)
+    case "lasso":
+      // Airy silk selection whisper
+      return ToolProfile(lpHz: 4200.0, hpAlpha: 0.83, gainScale: 0.50, grainFreq: 0.095, grainDepth: 0.14, toothFloor: 0.86)
+    default:
+      return ToolProfile(lpHz: 2600.0, hpAlpha: 0.92, gainScale: 0.90, grainFreq: 0.065, grainDepth: 0.24, toothFloor: 0.76)
+    }
+  }
+
+  private static func textureMultiplier(for texture: String) -> (gain: Float, lp: Float, grain: Float) {
+    switch texture {
+    case "smooth":
+      return (0.76, 0.84, 0.68)
+    case "notebook":
+      return (1.14, 1.16, 1.32)
+    default: // "cotton"
+      return (1.00, 1.00, 1.00)
+    }
+  }
+
+  func update(
+    active: Bool,
+    velocity: Double,
+    pressure: Double,
+    tool: String = "fountain_pen",
+    volume: Double = 0.75,
+    texture: String = "cotton"
+  ) {
     ensureStarted()
+    let prof = Self.profile(for: tool)
+    let tex = Self.textureMultiplier(for: texture)
     let normVel = min(max(Float(velocity) / 2.2, 0.0), 1.0)
     let normPress = min(max(Float(pressure), 0.4), 1.6)
-    let g = active ? min(0.14, (0.018 + 0.085 * powf(normVel, 0.72)) * (0.7 + 0.25 * normPress)) : 0.0
+    let normVol = min(max(Float(volume), 0.0), 1.0)
+    let base = (0.018 + 0.092 * powf(normVel, 0.72)) * (0.7 + 0.25 * normPress)
+    let g = active ? min(0.20, base * prof.gainScale * tex.gain * normVol) : 0.0
 
     lock.lock()
     targetGain = g
+    activeLpHz = min(6500.0, max(500.0, prof.lpHz * tex.lp))
+    activeHpAlpha = prof.hpAlpha
+    activeGrainFreq = prof.grainFreq * tex.grain
+    activeGrainDepth = prof.grainDepth
+    activeToothFloor = prof.toothFloor
     lastUpdateTs = CFAbsoluteTimeGetCurrent()
     lock.unlock()
 
@@ -610,6 +714,31 @@ private final class PencilPaperSoundEngine {
         self?.lock.unlock()
       }
     }
+  }
+
+  func playClick(kind: String, volume: Double) {
+    ensureStarted()
+    let normVol = min(max(Float(volume), 0.0), 1.0)
+    if normVol <= 0.01 { return }
+    let freq: Float
+    let durSec: Float
+    let amp: Float
+    switch kind {
+    case "ruler":
+      freq = 1950.0; durSec = 0.022; amp = 0.08
+    case "tool":
+      freq = 1320.0; durSec = 0.018; amp = 0.06
+    default: // "snap"
+      freq = 1560.0; durSec = 0.032; amp = 0.10
+    }
+    lock.lock()
+    let count = max(64, Int(sampleRate * durSec))
+    clickFreq = freq
+    clickTotalSamples = count
+    clickSamplesLeft = count
+    clickPhase = 0.0
+    clickGain = amp * normVol
+    lock.unlock()
   }
 
   func stop() {
@@ -631,40 +760,52 @@ private final class PencilPaperSoundEngine {
     let eng = AVAudioEngine()
     let format = eng.outputNode.outputFormat(forBus: 0)
     let sr = Float(max(22050.0, format.sampleRate))
+    self.sampleRate = sr
 
     let node = AVAudioSourceNode { [weak self] _, _, frameCount, audioBufferList -> OSStatus in
       guard let self = self else { return noErr }
       let ablPointer = UnsafeMutableAudioBufferListPointer(audioBufferList)
       self.lock.lock()
       let tgt = (CFAbsoluteTimeGetCurrent() - self.lastUpdateTs > 0.18) ? 0.0 : self.targetGain
+      let lpHz = self.activeLpHz
+      let hpAlpha = self.activeHpAlpha
+      let grainFreq = self.activeGrainFreq
+      let grainDepth = self.activeGrainDepth
+      let toothFloor = self.activeToothFloor
       self.lock.unlock()
+
+      let alphaLp: Float = min(0.55, 2.0 * Float.pi * lpHz / sr)
 
       for frame in 0..<Int(frameCount) {
         self.currentGain += (tgt - self.currentGain) * 0.0045
-        if self.currentGain < 0.0001 && tgt == 0.0 {
-          for buf in ablPointer {
-            let ptr = buf.mData?.assumingMemoryBound(to: Float.self)
-            ptr?[frame] = 0.0
-          }
-          continue
+        var sample: Float = 0.0
+
+        if self.currentGain >= 0.0001 || tgt > 0.0 {
+          // Xorshift64 white noise -> band-passed + tool/paper tooth micro-grain
+          self.rngState ^= self.rngState >> 12
+          self.rngState ^= self.rngState << 25
+          self.rngState ^= self.rngState >> 27
+          let raw = Float(Int64(bitPattern: self.rngState) & 0xFFFF) / 32768.0 - 1.0
+
+          self.lpState += alphaLp * (raw - self.lpState)
+          let hp = hpAlpha * (self.hpPrevOut + self.lpState - self.hpPrevIn)
+          self.hpPrevIn = self.lpState
+          self.hpPrevOut = hp
+
+          self.grainPhase += grainFreq
+          if self.grainPhase > 6.28318 { self.grainPhase -= 6.28318 }
+          let tooth = toothFloor + grainDepth * sinf(self.grainPhase)
+          sample += hp * self.currentGain * tooth
         }
-        // Xorshift64 white noise -> band-passed + paper tooth micro-grain
-        self.rngState ^= self.rngState >> 12
-        self.rngState ^= self.rngState << 25
-        self.rngState ^= self.rngState >> 27
-        let raw = Float(Int64(bitPattern: self.rngState) & 0xFFFF) / 32768.0 - 1.0
 
-        // Soft low-pass (~2.6 kHz) then high-pass (~520 Hz) for warm papery whisper
-        let alphaLp: Float = min(0.45, 2.0 * Float.pi * 2600.0 / sr)
-        self.lpState += alphaLp * (raw - self.lpState)
-        let hp = 0.92 * (self.hpPrevOut + self.lpState - self.hpPrevIn)
-        self.hpPrevIn = self.lpState
-        self.hpPrevOut = hp
-
-        self.grainPhase += 0.065
-        if self.grainPhase > 6.28318 { self.grainPhase -= 6.28318 }
-        let tooth = 0.72 + 0.28 * sinf(self.grainPhase)
-        let sample = hp * self.currentGain * tooth
+        if self.clickSamplesLeft > 0 {
+          let progress = Float(self.clickSamplesLeft) / Float(max(1, self.clickTotalSamples))
+          let env = progress * progress
+          self.clickPhase += (2.0 * Float.pi * self.clickFreq) / sr
+          if self.clickPhase > 6.28318 { self.clickPhase -= 6.28318 }
+          sample += sinf(self.clickPhase) * env * self.clickGain
+          self.clickSamplesLeft -= 1
+        }
 
         for buf in ablPointer {
           let ptr = buf.mData?.assumingMemoryBound(to: Float.self)
@@ -677,6 +818,241 @@ private final class PencilPaperSoundEngine {
     eng.attach(node)
     eng.connect(node, to: eng.mainMixerNode, format: format)
     eng.mainMixerNode.outputVolume = 0.9
+    do {
+      try eng.start()
+      self.engine = eng
+      self.sourceNode = node
+    } catch {
+      // Ignore if audio device unavailable
+    }
+  }
+}
+
+/// Offline musical Pomodoro chime library (8 chimes) + gentle ambient sound beds (4 modes).
+/// Uses `.ambient` with `.mixWithOthers` so music or lectures continue uninterrupted.
+private final class FocusChimeSoundEngine {
+  private struct ToneNote {
+    let startSec: Double
+    let durationSec: Double
+    let freqHz: Float
+    let gain: Float
+    let harmonicRatio: Float
+    let harmonicGain: Float
+  }
+
+  private var engine: AVAudioEngine?
+  private var sourceNode: AVAudioSourceNode?
+  private var sampleRate: Float = 44100.0
+  private let lock = NSLock()
+
+  // Active chime notes
+  private var notes: [(startFrame: Int, totalFrames: Int, cursor: Int, freq: Float, gain: Float, harmRatio: Float, harmGain: Float, phase1: Float, phase2: Float)] = []
+  private var frameCounter: Int = 0
+
+  // Ambient bed state
+  private var ambientId: String = "none"
+  private var ambientTargetGain: Float = 0.0
+  private var ambientCurrentGain: Float = 0.0
+  private var rngState: UInt64 = 0xD1B54A32D192ED03
+  private var rainLp1: Float = 0.0
+  private var rainLp2: Float = 0.0
+  private var tickPhaseSamples: Int = 0
+  private var tickEnv: Float = 0.0
+  private var tickOscPhase: Float = 0.0
+
+  private static func chimeScore(for id: String) -> [ToneNote] {
+    switch id {
+    case "warm_marimba":
+      return [
+        ToneNote(startSec: 0.00, durationSec: 0.42, freqHz: 392.0, gain: 0.30, harmonicRatio: 4.0, harmonicGain: 0.08),
+        ToneNote(startSec: 0.14, durationSec: 0.46, freqHz: 493.88, gain: 0.28, harmonicRatio: 4.0, harmonicGain: 0.07),
+        ToneNote(startSec: 0.28, durationSec: 0.72, freqHz: 587.33, gain: 0.32, harmonicRatio: 4.0, harmonicGain: 0.06),
+      ]
+    case "soft_piano":
+      return [
+        ToneNote(startSec: 0.00, durationSec: 1.55, freqHz: 261.63, gain: 0.22, harmonicRatio: 2.0, harmonicGain: 0.10),
+        ToneNote(startSec: 0.04, durationSec: 1.48, freqHz: 329.63, gain: 0.19, harmonicRatio: 2.0, harmonicGain: 0.08),
+        ToneNote(startSec: 0.08, durationSec: 1.42, freqHz: 392.00, gain: 0.19, harmonicRatio: 2.0, harmonicGain: 0.08),
+        ToneNote(startSec: 0.12, durationSec: 1.65, freqHz: 493.88, gain: 0.16, harmonicRatio: 2.0, harmonicGain: 0.06),
+      ]
+    case "desk_bell":
+      return [
+        ToneNote(startSec: 0.00, durationSec: 1.35, freqHz: 1046.5, gain: 0.28, harmonicRatio: 2.756, harmonicGain: 0.14),
+        ToneNote(startSec: 0.00, durationSec: 1.10, freqHz: 2093.0, gain: 0.09, harmonicRatio: 1.0, harmonicGain: 0.0),
+      ]
+    case "soft_harp":
+      return [
+        ToneNote(startSec: 0.00, durationSec: 0.95, freqHz: 329.63, gain: 0.20, harmonicRatio: 2.0, harmonicGain: 0.06),
+        ToneNote(startSec: 0.09, durationSec: 0.98, freqHz: 392.00, gain: 0.20, harmonicRatio: 2.0, harmonicGain: 0.06),
+        ToneNote(startSec: 0.18, durationSec: 1.05, freqHz: 493.88, gain: 0.20, harmonicRatio: 2.0, harmonicGain: 0.05),
+        ToneNote(startSec: 0.27, durationSec: 1.25, freqHz: 659.25, gain: 0.22, harmonicRatio: 2.0, harmonicGain: 0.05),
+      ]
+    case "crystal_drop":
+      return [
+        ToneNote(startSec: 0.00, durationSec: 0.72, freqHz: 1174.66, gain: 0.24, harmonicRatio: 2.0, harmonicGain: 0.08),
+        ToneNote(startSec: 0.16, durationSec: 0.96, freqHz: 1567.98, gain: 0.20, harmonicRatio: 2.0, harmonicGain: 0.06),
+      ]
+    case "japanese_wood":
+      return [
+        ToneNote(startSec: 0.00, durationSec: 0.18, freqHz: 840.0, gain: 0.30, harmonicRatio: 1.62, harmonicGain: 0.12),
+        ToneNote(startSec: 0.20, durationSec: 0.22, freqHz: 960.0, gain: 0.26, harmonicRatio: 1.62, harmonicGain: 0.10),
+      ]
+    case "subtle_pulse":
+      return [
+        ToneNote(startSec: 0.00, durationSec: 0.34, freqHz: 440.0, gain: 0.22, harmonicRatio: 1.5, harmonicGain: 0.03),
+        ToneNote(startSec: 0.42, durationSec: 0.38, freqHz: 440.0, gain: 0.18, harmonicRatio: 1.5, harmonicGain: 0.03),
+      ]
+    default: // "zen_bowl"
+      return [
+        ToneNote(startSec: 0.00, durationSec: 2.15, freqHz: 293.66, gain: 0.28, harmonicRatio: 2.71, harmonicGain: 0.11),
+        ToneNote(startSec: 0.00, durationSec: 1.85, freqHz: 295.40, gain: 0.16, harmonicRatio: 1.0, harmonicGain: 0.0),
+      ]
+    }
+  }
+
+  func playChime(id: String, volume: Double) {
+    ensureStarted()
+    let normVol = min(max(Float(volume), 0.0), 1.0)
+    if normVol <= 0.01 { return }
+    let score = Self.chimeScore(for: id)
+    lock.lock()
+    let baseFrame = frameCounter
+    for note in score {
+      notes.append((
+        startFrame: baseFrame + Int(note.startSec * Double(sampleRate)),
+        totalFrames: max(256, Int(note.durationSec * Double(sampleRate))),
+        cursor: 0,
+        freq: note.freqHz,
+        gain: note.gain * normVol,
+        harmRatio: note.harmonicRatio,
+        harmGain: note.harmonicGain * normVol,
+        phase1: 0.0,
+        phase2: 0.0
+      ))
+    }
+    lock.unlock()
+  }
+
+  func setAmbient(id: String, active: Bool, volume: Double) {
+    let shouldPlay = active && id != "none" && volume > 0.01
+    if shouldPlay {
+      ensureStarted()
+    }
+    lock.lock()
+    ambientId = id
+    ambientTargetGain = shouldPlay ? min(0.18, Float(volume) * 0.22) : 0.0
+    if !shouldPlay {
+      tickEnv = 0.0
+    }
+    lock.unlock()
+  }
+
+  private func ensureStarted() {
+    if engine?.isRunning == true { return }
+    let session = AVAudioSession.sharedInstance()
+    try? session.setCategory(.ambient, options: [.mixWithOthers])
+    try? session.setActive(true)
+
+    let eng = AVAudioEngine()
+    let format = eng.outputNode.outputFormat(forBus: 0)
+    let sr = Float(max(22050.0, format.sampleRate))
+    self.sampleRate = sr
+
+    let node = AVAudioSourceNode { [weak self] _, _, frameCount, audioBufferList -> OSStatus in
+      guard let self = self else { return noErr }
+      let ablPointer = UnsafeMutableAudioBufferListPointer(audioBufferList)
+
+      self.lock.lock()
+      for frame in 0..<Int(frameCount) {
+        var sample: Float = 0.0
+        let curGlobal = self.frameCounter
+        self.frameCounter += 1
+
+        // Mix active musical chime notes
+        if !self.notes.isEmpty {
+          var i = 0
+          while i < self.notes.count {
+            if curGlobal < self.notes[i].startFrame {
+              i += 1
+              continue
+            }
+            let c = self.notes[i].cursor
+            let tot = self.notes[i].totalFrames
+            if c >= tot {
+              self.notes.remove(at: i)
+              continue
+            }
+            let t = Float(c) / Float(tot)
+            let attack = min(1.0, Float(c) / max(1.0, sr * 0.012))
+            let decay = expf(-4.2 * t)
+            let env = attack * decay
+
+            self.notes[i].phase1 += (2.0 * Float.pi * self.notes[i].freq) / sr
+            if self.notes[i].phase1 > 6.28318 { self.notes[i].phase1 -= 6.28318 }
+            var s = sinf(self.notes[i].phase1) * self.notes[i].gain
+            if self.notes[i].harmGain > 0.0 {
+              self.notes[i].phase2 += (2.0 * Float.pi * self.notes[i].freq * self.notes[i].harmRatio) / sr
+              if self.notes[i].phase2 > 6.28318 { self.notes[i].phase2 -= 6.28318 }
+              s += sinf(self.notes[i].phase2) * self.notes[i].harmGain
+            }
+            sample += s * env
+            self.notes[i].cursor = c + 1
+            i += 1
+          }
+        }
+
+        // Smooth ambient bed fade
+        self.ambientCurrentGain += (self.ambientTargetGain - self.ambientCurrentGain) * 0.0012
+        if self.ambientCurrentGain > 0.0002 {
+          switch self.ambientId {
+          case "gentle_rain":
+            self.rngState ^= self.rngState >> 12
+            self.rngState ^= self.rngState << 25
+            self.rngState ^= self.rngState >> 27
+            let white = Float(Int64(bitPattern: self.rngState) & 0xFFFF) / 32768.0 - 1.0
+            self.rainLp1 += 0.08 * (white - self.rainLp1)
+            self.rainLp2 += 0.028 * (self.rainLp1 - self.rainLp2)
+            sample += self.rainLp2 * self.ambientCurrentGain * 1.4
+          case "library_paper":
+            self.rngState ^= self.rngState >> 12
+            self.rngState ^= self.rngState << 25
+            self.rngState ^= self.rngState >> 27
+            let white = Float(Int64(bitPattern: self.rngState) & 0xFFFF) / 32768.0 - 1.0
+            self.rainLp1 += 0.045 * (white - self.rainLp1)
+            self.rainLp2 += 0.012 * (self.rainLp1 - self.rainLp2)
+            sample += (self.rainLp1 - self.rainLp2) * self.ambientCurrentGain * 0.9
+          case "soft_tick":
+            let interval = Int(sr)
+            if self.tickPhaseSamples % interval == 0 {
+              self.tickEnv = 1.0
+              self.tickOscPhase = 0.0
+            }
+            self.tickPhaseSamples += 1
+            if self.tickEnv > 0.002 {
+              let f: Float = ((self.tickPhaseSamples / interval) % 2 == 0) ? 1050.0 : 880.0
+              self.tickOscPhase += (2.0 * Float.pi * f) / sr
+              sample += sinf(self.tickOscPhase) * self.tickEnv * self.ambientCurrentGain * 0.55
+              self.tickEnv *= 0.992
+            }
+          default:
+            break
+          }
+        }
+
+        // Soft limiter to prevent clipping
+        let out = max(-0.85, min(0.85, sample))
+        for buf in ablPointer {
+          let ptr = buf.mData?.assumingMemoryBound(to: Float.self)
+          ptr?[frame] = out
+        }
+      }
+      self.lock.unlock()
+      return noErr
+    }
+
+    eng.attach(node)
+    eng.connect(node, to: eng.mainMixerNode, format: format)
+    eng.mainMixerNode.outputVolume = 0.95
     do {
       try eng.start()
       self.engine = eng

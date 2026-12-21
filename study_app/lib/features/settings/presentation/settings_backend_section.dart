@@ -1,7 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-import '../../../core/ai/ai_provider_config.dart';
 import '../../../core/platform/mac_local_discovery.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/kandly_theme.dart';
@@ -9,16 +8,14 @@ import '../../../core/widgets/kandly_grouped_list.dart';
 import '../../../core/widgets/kandly_switch.dart';
 import '../../session/domain/study_models.dart';
 
-/// Frictionless Local Mac Sync + Optional On-Demand Gemini BYOK section.
-/// Zero cloud account/OAuth/Supabase clutter.
+/// Frictionless Local Mac Sync (QR/Bonjour + Antigravity CLI on Mac) and
+/// the "Modo 100% local (sin IA)" toggle. Zero API key fields on iPad.
 class SettingsBackendSection extends StatefulWidget {
   const SettingsBackendSection({
     super.key,
     required this.mode,
     required this.localUrlCtrl,
     this.bridgeTokenCtrl,
-    required this.geminiKeyCtrl,
-    required this.selectedGeminiModel,
     required this.localOnlyNoAi,
     required this.healthOk,
     required this.discoveringMacs,
@@ -27,17 +24,13 @@ class SettingsBackendSection extends StatefulWidget {
     required this.onScanQr,
     required this.onConnectDiscoveredMac,
     required this.onDisconnectMac,
-    required this.onSelectGeminiModel,
     required this.onToggleLocalOnlyNoAi,
     required this.onSaveConnection,
-    required this.onSaveAiProvider,
   });
 
   final BackendMode mode;
   final TextEditingController localUrlCtrl;
   final TextEditingController? bridgeTokenCtrl;
-  final TextEditingController geminiKeyCtrl;
-  final String selectedGeminiModel;
   final bool localOnlyNoAi;
   final bool? healthOk;
   final bool discoveringMacs;
@@ -46,10 +39,8 @@ class SettingsBackendSection extends StatefulWidget {
   final VoidCallback onScanQr;
   final ValueChanged<DiscoveredMacServer> onConnectDiscoveredMac;
   final VoidCallback onDisconnectMac;
-  final ValueChanged<String> onSelectGeminiModel;
   final ValueChanged<bool> onToggleLocalOnlyNoAi;
   final VoidCallback onSaveConnection;
-  final VoidCallback onSaveAiProvider;
 
   @override
   State<SettingsBackendSection> createState() => _SettingsBackendSectionState();
@@ -57,7 +48,6 @@ class SettingsBackendSection extends StatefulWidget {
 
 class _SettingsBackendSectionState extends State<SettingsBackendSection> {
   bool _manualUrlExpanded = false;
-  bool _aiExpanded = false;
 
   @override
   Widget build(BuildContext context) {
@@ -110,7 +100,7 @@ class _SettingsBackendSectionState extends State<SettingsBackendSection> {
                             const SizedBox(height: 2),
                             Text(
                               isLocalMacConnected
-                                  ? 'Guardando cuadernos en ${widget.localUrlCtrl.text.trim()}'
+                                  ? 'Guardando cuadernos en ${widget.localUrlCtrl.text.trim()} · IA vía tu Mac (Antigravity CLI, sin API keys).'
                                   : 'Abre "Conectar_Kandly_Mac" en tu Mac y escanea el QR o búscala en Wi-Fi.',
                               style: textTheme.bodySmall,
                             ),
@@ -307,118 +297,29 @@ class _SettingsBackendSectionState extends State<SettingsBackendSection> {
         ),
         const SizedBox(height: 18),
 
-        // Optional on-demand AI section (collapsed by default)
+        // Standalone 100% local (no AI) toggle
         KandlyGroupedList(
           children: [
             KandlyGroupedRow(
-              onTap: () => setState(() => _aiExpanded = !_aiExpanded),
               leading: Icon(
-                CupertinoIcons.sparkles,
+                CupertinoIcons.shield_lefthalf_fill,
                 size: 20,
                 color: k.accentInk,
               ),
               title: Text(
-                'IA bajo demanda (Opcional)',
+                'Modo 100% local (sin IA)',
                 style: textTheme.bodyLarge?.copyWith(fontSize: 15.5),
               ),
               subtitle: Text(
-                widget.localOnlyNoAi
-                    ? 'Modo 100% local (sin IA) activo · Gemini en pausa.'
-                    : (widget.geminiKeyCtrl.text.trim().isNotEmpty
-                          ? 'Gemini (${normalizeAllowedGeminiModel(widget.selectedGeminiModel)}) listo.'
-                          : 'Opcional con Gemini. Tu escritura, diagramas y Vision ya funcionan sin claves.'),
+                'Desactiva la IA de tu Mac y trabaja solo en el iPad con Apple Vision, diagramas y herramientas offline.',
                 style: textTheme.bodySmall,
               ),
-              trailing: Icon(
-                _aiExpanded
-                    ? CupertinoIcons.chevron_up
-                    : CupertinoIcons.chevron_down,
-                size: 16,
-                color: k.inkMuted,
+              trailing: KandlySwitch(
+                value: widget.localOnlyNoAi,
+                onChanged: widget.onToggleLocalOnlyNoAi,
+                semanticLabel: 'Modo 100% local sin IA',
               ),
             ),
-            if (_aiExpanded)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Modo 100% local (sin IA)',
-                                style: textTheme.bodyMedium?.copyWith(
-                                  color: k.inkPrimary,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Prueba manuscritos, diagramas, flashcards y LaTeX solo en tu dispositivo sin usar tu clave.',
-                                style: textTheme.bodySmall,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        KandlySwitch(
-                          value: widget.localOnlyNoAi,
-                          onChanged: widget.onToggleLocalOnlyNoAi,
-                          semanticLabel: 'Modo 100% local sin IA',
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'Modelo Gemini',
-                      style: textTheme.labelSmall?.copyWith(color: k.inkMuted),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final modelId in kAllowedGeminiModels)
-                          ChoiceChip(
-                            label: Text(
-                              modelId,
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                            selected:
-                                normalizeAllowedGeminiModel(
-                                  widget.selectedGeminiModel,
-                                ) ==
-                                modelId,
-                            onSelected: (_) =>
-                                widget.onSelectGeminiModel(modelId),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: widget.geminiKeyCtrl,
-                      obscureText: true,
-                      style: AppTheme.monoData(context, color: k.inkPrimary),
-                      decoration: const InputDecoration(
-                        labelText: 'Clave API de Gemini (Keychain seguro)',
-                        hintText: 'AIzaSy…',
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: FilledButton.tonal(
-                        onPressed: widget.onSaveAiProvider,
-                        child: const Text('Guardar clave'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
           ],
         ),
       ],

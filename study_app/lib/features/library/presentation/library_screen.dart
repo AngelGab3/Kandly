@@ -4,11 +4,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/di/providers.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/appearance_prefs.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/utils/discipline_labels.dart';
 import '../../../core/widgets/kandly_adaptive_scaffold.dart';
-import '../../../core/widgets/kandly_grouped_list.dart';
+import '../../../core/widgets/kandly_stationery_decor.dart';
 import '../../../core/widgets/subject_dot.dart';
 import '../../../core/widgets/user_tag_dialog.dart';
 import 'library_card_sheet.dart';
@@ -176,9 +177,17 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                           if (!_editMode)
                             FilledButton.tonalIcon(
                               onPressed: _busy ? null : _generateFlashcardsNow,
-                              icon: const Icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: k.accentSoft,
+                                foregroundColor: k.accentInk,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                              icon: Icon(
                                 CupertinoIcons.bolt_fill,
                                 size: 15,
+                                color: k.accentInk,
                               ),
                               label: const Text('Generar ahora'),
                             ),
@@ -198,6 +207,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                               ),
                             ),
                           ),
+                          const KandlyCompactHeaderActions(),
                         ],
                       ),
                       if (_busy) ...[
@@ -385,126 +395,249 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                             ),
                           Expanded(
                             child: SingleChildScrollView(
-                              padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 28),
-                              child: KandlyGroupedList(
+                              padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 32),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                    for (final card in filtered)
-                                      () {
+                                  for (var i = 0; i < filtered.length; i++)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 12),
+                                      child: () {
+                                        final card = filtered[i];
                                         final tagInfo = resolveUserTagDisplay(
                                           card.subjectArea,
                                           userTags,
                                           theme: k,
                                         );
-                                        return KandlyGroupedRow(
-                                      onTap: () {
-                                        if (_editMode) {
-                                          HapticFeedback.selectionClick();
-                                          setState(() {
-                                            if (_selectedCardIds
-                                                .contains(card.id)) {
-                                              _selectedCardIds.remove(card.id);
-                                            } else {
-                                              _selectedCardIds.add(card.id);
-                                            }
-                                          });
-                                        } else {
-                                          showLibraryCardSheet(context, card);
-                                        }
-                                      },
-                                      leading: _editMode
-                                          ? Icon(
-                                              _selectedCardIds.contains(card.id)
-                                                  ? CupertinoIcons
-                                                      .checkmark_circle_fill
-                                                  : CupertinoIcons.circle,
-                                              size: 22,
-                                              color: _selectedCardIds
-                                                      .contains(card.id)
+                                        final isSelected =
+                                            _selectedCardIds.contains(card.id);
+                                        final accentColor = tagInfo.color;
+                                        return Container(
+                                          decoration: BoxDecoration(
+                                            color: isSelected
+                                                ? k.accentSoft
+                                                : k.surfaceRaised,
+                                            borderRadius:
+                                                BorderRadius.circular(22),
+                                            border: Border.all(
+                                              color: isSelected
                                                   ? k.accent
-                                                  : k.inkMuted,
-                                            )
-                                          : Container(
-                                              width: 8,
-                                              height: 8,
-                                              decoration: BoxDecoration(
-                                                color: tagInfo.color,
-                                                shape: BoxShape.circle,
-                                              ),
+                                                  : k.borderSubtle,
+                                              width: isSelected ? 1.8 : 1.1,
                                             ),
-                                      title: Text(
-                                        card.title,
-                                        style: textTheme.titleMedium,
-                                      ),
-                                      subtitle: Padding(
-                                        padding: const EdgeInsets.only(top: 3),
-                                        child: Wrap(
-                                          spacing: 8,
-                                          runSpacing: 2,
-                                          crossAxisAlignment:
-                                              WrapCrossAlignment.center,
-                                          children: [
-                                            if (tagInfo.label.isNotEmpty) ...[
-                                              Text(
-                                                tagInfo.label,
-                                                style: textTheme.bodySmall,
-                                              ),
-                                              Text('·', style: textTheme.bodySmall),
-                                            ] else if (card.notebookTitle.isNotEmpty) ...[
-                                              Text(
-                                                card.notebookTitle,
-                                                style: textTheme.bodySmall,
-                                              ),
-                                              Text('·', style: textTheme.bodySmall),
-                                            ],
-                                            Text(
-                                              humanArchetypeLabel(
-                                                card.archetype,
-                                              ),
-                                              style: textTheme.bodySmall,
-                                            ),
-                                            Text('·', style: textTheme.bodySmall),
-                                            Text(
-                                              '${card.reps} repasos · Próximo: ${formatDueShort(card.due)}',
-                                              style:
-                                                  textTheme.bodySmall?.copyWith(
-                                                fontFeatures: const [
-                                                  FontFeature.tabularFigures(),
-                                                ],
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      trailing: _editMode
-                                          ? null
-                                          : Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                if (card.effectiveBackGraphicUrl !=
-                                                        null ||
-                                                    card.effectiveFrontGraphicUrl !=
-                                                        null)
-                                                  Padding(
-                                                    padding:
-                                                        const EdgeInsets.only(
-                                                      right: 8,
+                                            boxShadow: k.elevationSoft,
+                                          ),
+                                          child: Material(
+                                            color: Colors.transparent,
+                                            borderRadius:
+                                                BorderRadius.circular(22),
+                                            clipBehavior: Clip.antiAlias,
+                                            child: InkWell(
+                                              onTap: () {
+                                                if (_editMode) {
+                                                  HapticFeedback
+                                                      .selectionClick();
+                                                  setState(() {
+                                                    if (isSelected) {
+                                                      _selectedCardIds
+                                                          .remove(card.id);
+                                                    } else {
+                                                      _selectedCardIds
+                                                          .add(card.id);
+                                                    }
+                                                  });
+                                                } else {
+                                                  showLibraryCardSheet(
+                                                    context,
+                                                    card,
+                                                  );
+                                                }
+                                              },
+                                              child: IntrinsicHeight(
+                                                child: Row(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment
+                                                          .stretch,
+                                                  children: [
+                                                    // Pastel stationery spine tab on left edge
+                                                    Container(
+                                                      width: 7,
+                                                      color: accentColor
+                                                          .withValues(
+                                                            alpha: k.isDark
+                                                                ? 0.85
+                                                                : 0.72,
+                                                          ),
                                                     ),
-                                                    child: Icon(
-                                                      CupertinoIcons
-                                                          .chart_bar_square,
-                                                      size: 17,
-                                                      color: k.inkMuted,
+                                                    Expanded(
+                                                      child: Padding(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                              horizontal: 16,
+                                                              vertical: 14,
+                                                            ),
+                                                        child: Row(
+                                                          children: [
+                                                            if (_editMode) ...[
+                                                              Icon(
+                                                                isSelected
+                                                                    ? CupertinoIcons
+                                                                        .checkmark_circle_fill
+                                                                    : CupertinoIcons
+                                                                        .circle,
+                                                                size: 22,
+                                                                color: isSelected
+                                                                    ? k.accent
+                                                                    : k.inkMuted,
+                                                              ),
+                                                              const SizedBox(
+                                                                width: 12,
+                                                              ),
+                                                            ],
+                                                            Expanded(
+                                                              child: Column(
+                                                                crossAxisAlignment:
+                                                                    CrossAxisAlignment
+                                                                        .start,
+                                                                mainAxisSize:
+                                                                    MainAxisSize
+                                                                        .min,
+                                                                children: [
+                                                                  Text(
+                                                                    card.title,
+                                                                    style: textTheme
+                                                                        .titleMedium,
+                                                                  ),
+                                                                  const SizedBox(
+                                                                    height: 7,
+                                                                  ),
+                                                                  Wrap(
+                                                                    spacing: 7,
+                                                                    runSpacing:
+                                                                        3,
+                                                                    crossAxisAlignment:
+                                                                        WrapCrossAlignment
+                                                                            .center,
+                                                                    children: [
+                                                                      if (tagInfo
+                                                                          .label
+                                                                          .isNotEmpty) ...[
+                                                                        Row(
+                                                                          mainAxisSize:
+                                                                              MainAxisSize.min,
+                                                                          children: [
+                                                                            Container(
+                                                                              width: 7,
+                                                                              height: 7,
+                                                                              decoration: BoxDecoration(
+                                                                                color: accentColor,
+                                                                                shape: BoxShape.circle,
+                                                                              ),
+                                                                            ),
+                                                                            const SizedBox(width: 5),
+                                                                            Text(
+                                                                              tagInfo.label,
+                                                                              style: textTheme.bodySmall?.copyWith(
+                                                                                color: k.inkSecondary,
+                                                                                fontWeight: FontWeight.w600,
+                                                                              ),
+                                                                            ),
+                                                                          ],
+                                                                        ),
+                                                                        Text(
+                                                                          '·',
+                                                                          style: textTheme.bodySmall,
+                                                                        ),
+                                                                      ] else if (card
+                                                                          .notebookTitle
+                                                                          .isNotEmpty) ...[
+                                                                        Text(
+                                                                          card.notebookTitle,
+                                                                          style: textTheme.bodySmall?.copyWith(
+                                                                            color: k.inkSecondary,
+                                                                            fontWeight: FontWeight.w600,
+                                                                          ),
+                                                                        ),
+                                                                        Text(
+                                                                          '·',
+                                                                          style: textTheme.bodySmall,
+                                                                        ),
+                                                                      ],
+                                                                      Text(
+                                                                        humanArchetypeLabel(
+                                                                          card.archetype,
+                                                                        ),
+                                                                        style: textTheme.bodySmall,
+                                                                      ),
+                                                                      Text(
+                                                                        '·',
+                                                                        style: textTheme.bodySmall,
+                                                                      ),
+                                                                      Text(
+                                                                        '${card.reps} repasos · Próximo: ${formatDueShort(card.due)}',
+                                                                        style: textTheme
+                                                                            .bodySmall
+                                                                            ?.copyWith(
+                                                                              fontFeatures: const [
+                                                                                FontFeature.tabularFigures(),
+                                                                              ],
+                                                                            ),
+                                                                      ),
+                                                                    ],
+                                                                  ),
+                                                                ],
+                                                              ),
+                                                            ),
+                                                            if (!_editMode) ...[
+                                                              const SizedBox(
+                                                                width: 10,
+                                                              ),
+                                                              if (card.effectiveBackGraphicUrl !=
+                                                                      null ||
+                                                                  card.effectiveFrontGraphicUrl !=
+                                                                      null)
+                                                                Padding(
+                                                                  padding:
+                                                                      const EdgeInsets
+                                                                          .only(
+                                                                        right:
+                                                                            8,
+                                                                      ),
+                                                                  child:
+                                                                      PastelIconBadge(
+                                                                    icon: CupertinoIcons
+                                                                        .chart_bar_square,
+                                                                    backgroundColor:
+                                                                        k.surfaceSunken,
+                                                                    iconColor:
+                                                                        k.inkSecondary,
+                                                                    size: 30,
+                                                                    iconSize:
+                                                                        15,
+                                                                    radius: 10,
+                                                                  ),
+                                                                ),
+                                                              Icon(
+                                                                CupertinoIcons
+                                                                    .chevron_right,
+                                                                size: 16,
+                                                                color:
+                                                                    k.inkMuted,
+                                                              ),
+                                                            ],
+                                                          ],
+                                                        ),
+                                                      ),
                                                     ),
-                                                  ),
-                                                Icon(
-                                                  CupertinoIcons.chevron_right,
-                                                  size: 16,
-                                                  color: k.inkMuted,
+                                                  ],
                                                 ),
-                                              ],
+                                              ),
                                             ),
-                                    );
+                                          ),
+                                        );
                                       }(),
+                                    ),
                                 ],
                               ),
                             ),
@@ -541,7 +674,6 @@ class _SubjectFilterPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final k = context.kandly;
-    final textTheme = Theme.of(context).textTheme;
 
     return Semantics(
       button: true,
@@ -558,26 +690,29 @@ class _SubjectFilterPill extends StatelessWidget {
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
               color: selected ? k.accent : k.borderSubtle,
-              width: selected ? 1.4 : 1.0,
+              width: selected ? 1.6 : 1.1,
             ),
+            boxShadow: selected ? null : k.elevationSoft,
           ),
           alignment: Alignment.center,
           child: subjectKey == 'all'
               ? Text(
                   label,
-                  style: textTheme.bodyMedium?.copyWith(
-                    fontSize: 14,
+                  style: TextStyle(
+                    fontFamily: AppTheme.fontDisplay,
+                    fontSize: 13.5,
                     color: selected ? k.accentInk : k.inkSecondary,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
                   ),
                 )
               : SubjectDot(
                   subjectArea: subjectKey,
                   customColor: customColor,
-                  textStyle: textTheme.bodyMedium?.copyWith(
-                    fontSize: 14,
+                  textStyle: TextStyle(
+                    fontFamily: AppTheme.fontDisplay,
+                    fontSize: 13.5,
                     color: selected ? k.accentInk : k.inkSecondary,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
                   ),
                 ),
         ),

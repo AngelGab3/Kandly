@@ -439,6 +439,117 @@ class VaultRepository:
             )
         return card_id
 
+    def upsert_synced_cards(self, cards: list[dict[str, Any]]) -> dict[str, Any]:
+        """Idempotently persist flashcards generated offline/on-iPad into the Mac vault."""
+        from studio_worker.domain.fsrs import create_initial_fsrs_state
+
+        synced_ids: list[str] = []
+        skipped_count = 0
+        today = date.today().isoformat()
+        now_iso = _utc_now()
+
+        for raw in cards:
+            cid = str(raw.get("id") or "").strip()
+            title = str(raw.get("title") or "").strip()
+            if not cid or not title:
+                skipped_count += 1
+                continue
+
+            existing = self._conn.execute(
+                "SELECT id FROM cards WHERE id = ?",
+                (cid,),
+            ).fetchone()
+            if existing is not None:
+                skipped_count += 1
+                continue
+
+            subject = str(raw.get("subject_area") or "").strip()
+            language = str(raw.get("language") or "es").strip() or "es"
+            nb_id_raw = str(raw.get("notebook_id") or "").strip()
+            nb_title = str(raw.get("notebook_title") or "").strip() or "Cuaderno sincronizado"
+
+            nb_id: str | None = None
+            if nb_id_raw:
+                nb_row = self._conn.execute(
+                    "SELECT id FROM notebooks WHERE id = ?",
+                    (nb_id_raw,),
+                ).fetchone()
+                if nb_row is not None:
+                    nb_id = str(nb_row["id"])
+            if nb_id is None:
+                nb_row = self._conn.execute(
+                    "SELECT id FROM notebooks WHERE title = ? ORDER BY updated_at DESC LIMIT 1",
+                    (nb_title,),
+                ).fetchone()
+                if nb_row is not None:
+                    nb_id = str(nb_row["id"])
+                else:
+                    created_nb = self.create_studio_notebook(
+                        title=nb_title,
+                        subject_area=subject,
+                        language=language,
+                        notebook_id=nb_id_raw or None,
+                    )
+                    nb_id = str(created_nb["id"])
+
+            concept_row = self._conn.execute(
+                "SELECT id FROM concepts WHERE notebook_id = ? AND title = ? LIMIT 1",
+                (nb_id, title),
+            ).fetchone()
+            if concept_row is not None:
+                concept_id = str(concept_row["id"])
+            else:
+                concept_id = self.insert_concept(
+                    notebook_id=nb_id,
+                    page_id=str(raw["page_id"]) if raw.get("page_id") else None,
+                    title=title,
+                    subject_area=subject,
+                    language=language,
+                    summary_latex=str(raw.get("formal_synthesis_latex") or title),
+                    importance_score=0.75,
+                    embedding=[],
+                )
+
+            initial_fsrs = create_initial_fsrs_state()
+            due_val = str(raw.get("due") or "").strip() or initial_fsrs["due"]
+            initial_fsrs["due"] = due_val
+            if raw.get("stability") is not None:
+                initial_fsrs["stability"] = float(raw["stability"])
+            if raw.get("difficulty") is not None:
+                initial_fsrs["difficulty"] = float(raw["difficulty"])
+            if raw.get("reps") is not None:
+                initial_fsrs["reps"] = int(raw["reps"])
+            if raw.get("lapses") is not None:
+                initial_fsrs["lapses"] = int(raw["lapses"])
+
+            archetype = str(raw.get("archetype") or "oral_synthesis").strip() or "oral_synthesis"
+            status = str(raw.get("status") or "active").strip() or "active"
+            self.insert_card(
+                {
+                    "id": cid,
+                    "concept_id": concept_id,
+                    "archetype": archetype,
+                    "language": language,
+                    "title": title,
+                    "prompt_latex": str(raw.get("prompt_latex") or title),
+                    "formal_synthesis_latex": str(raw.get("formal_synthesis_latex") or ""),
+                    "atomic_rubric": raw.get("atomic_rubric") or {"propositions": []},
+                    "glossary_terms": [str(g) for g in (raw.get("glossary_terms") or [])],
+                    "status": status,
+                    "scheduled_release_date": today,
+                    "anchor_page_id": str(raw["page_id"]) if raw.get("page_id") else None,
+                    "created_at": now_iso,
+                },
+                initial_fsrs,
+            )
+            synced_ids.append(cid)
+
+        return {
+            "synced_count": len(synced_ids),
+            "skipped_count": skipped_count,
+            "card_ids": synced_ids,
+        }
+
     def get_card_by_prefix(self, prefix: str) -> dict[str, Any] | None:
         rows = self._conn.execute(
             """
@@ -827,6 +938,90 @@ class VaultRepository:
                 for sr in subj_rows
             ],
             "calibration_matrix": matrix,
+        }
+
+    def get_desktop_flashcards_today(self, limit: int = 5) -> dict[str, Any]:
+        local_now = datetime.now().astimezone()
+        local_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+        start_utc = local_start.astimezone(UTC).isoformat()
+        end_utc = (local_start + timedelta(days=1)).astimezone(UTC).isoformat()
+
+        reviewed_rows = self._conn.execute(
+            """
+            SELECT rl.card_id, rl.rating, rl.reviewed_at, rl.hypercorrection_triggered,
+                   c.title, n.subject_area
+            FROM review_logs rl
+            JOIN cards c ON c.id = rl.card_id
+            JOIN concepts co ON co.id = c.concept_id
+            JOIN notebooks n ON n.id = co.notebook_id
+            WHERE rl.reviewed_at >= ? AND rl.reviewed_at < ?
+            ORDER BY rl.reviewed_at DESC
+            """,
+            (start_utc, end_utc),
+        ).fetchall()
+
+        ratings_today = {"again": 0, "hard": 0, "good": 0, "easy": 0}
+        unique_ids: set[str] = set()
+        reviewed_items: list[dict[str, Any]] = []
+        for r in reviewed_rows:
+            cid = str(r["card_id"])
+            unique_ids.add(cid)
+            rating = int(r["rating"])
+            if rating == 1:
+                ratings_today["again"] += 1
+            elif rating == 2:
+                ratings_today["hard"] += 1
+            elif rating == 3:
+                ratings_today["good"] += 1
+            elif rating == 4:
+                ratings_today["easy"] += 1
+            if len(reviewed_items) < limit:
+                reviewed_items.append(
+                    {
+                        "card_id": cid,
+                        "title": str(r["title"]),
+                        "subject_area": str(r["subject_area"] or ""),
+                        "rating": rating,
+                        "reviewed_at": str(r["reviewed_at"] or ""),
+                        "hypercorrection_triggered": bool(r["hypercorrection_triggered"]),
+                    }
+                )
+
+        hc_rows = self._conn.execute(
+            """
+            SELECT DISTINCT card_id FROM review_logs
+            WHERE hypercorrection_triggered = 1 AND hypercorrection_resolved = 0
+            """
+        ).fetchall()
+        pending_hc_ids = {str(r["card_id"]) for r in hc_rows}
+
+        due_cards_all = self.list_due_cards()
+        stats = self.get_daily_digest_stats()
+
+        due_items = [
+            {
+                "id": str(c["id"]),
+                "title": str(c["title"]),
+                "subject_area": str(c.get("subject_area") or ""),
+                "notebook_title": str(c.get("notebook_title") or ""),
+                "archetype": str(c.get("archetype") or ""),
+                "reps": int(c.get("reps") or 0),
+                "lapses": int(c.get("lapses") or 0),
+                "is_hypercorrection": str(c["id"]) in pending_hc_ids,
+            }
+            for c in due_cards_all[:limit]
+        ]
+
+        return {
+            "due_today": len(due_cards_all),
+            "reviewed_today": len(reviewed_rows),
+            "unique_reviewed_today": len(unique_ids),
+            "active_total": int(stats["active_cards_total"]),
+            "streak_days": self._compute_streak_days(),
+            "pending_hypercorrections": int(stats["pending_hypercorrections"]),
+            "ratings_today": ratings_today,
+            "due_cards": due_items,
+            "reviewed_today_items": reviewed_items,
         }
 
     def get_daily_digest_stats(self) -> dict[str, Any]:

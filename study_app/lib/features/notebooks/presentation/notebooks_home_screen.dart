@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -16,12 +17,14 @@ import '../../../core/utils/discipline_labels.dart';
 import '../../../core/widgets/kandly_adaptive_scaffold.dart';
 import '../../../core/widgets/kandly_glass_bar.dart';
 import '../../../core/widgets/kandly_grouped_list.dart';
+import '../../../core/widgets/kandly_stationery_decor.dart';
 import '../../../core/widgets/subject_dot.dart';
 import '../../../core/widgets/user_tag_dialog.dart';
 import '../data/notebook_exporter.dart';
 import '../data/notebook_repository.dart';
 import '../domain/notebook_models.dart';
 import 'new_notebook_modal.dart';
+import 'pencil_title_input.dart';
 import 'tool_popovers.dart';
 
 /// CollaNote × Kandly HIG Cuadernos Home:
@@ -45,8 +48,6 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
   List<NotebookFolder> _folders = const [];
   List<StudioNotebook> _notebooks = const [];
   Map<String, List<InkStroke>> _pageOnePreviews = const {};
-  StudioTransport _transport = StudioTransport.offline;
-  int _pendingOps = 0;
   bool _loading = true;
   bool _busy = false;
   String _selectedSubject = 'all';
@@ -74,42 +75,58 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
-    final repo = ref.read(notebookRepositoryProvider);
-    final googleAuth = ref.read(googleAuthProvider);
-    if (googleAuth.isSignedIn &&
-        ref.read(googleAuthProvider.notifier).driveSyncEnabled) {
-      await ref.read(smartSyncProvider.notifier).syncNow();
-    }
-    await repo.flushPendingOps();
-    final res = await repo.listNotebooks();
-    final folders = await repo.listFolders();
-    final pending = await repo.pendingOpsCount();
-    final db = ref.read(appDatabaseProvider);
-    final previews = <String, List<InkStroke>>{};
-    for (final nb in res.notebooks.take(24)) {
-      try {
-        final full = await db.loadLocalNotebookDocument(nb.id);
-        if (full != null &&
-            full.pages.isNotEmpty &&
-            full.pages.first.strokes.isNotEmpty) {
-          previews[nb.id] = full.pages.first.strokes;
-        }
-      } catch (_) {}
-    }
     if (!mounted) return;
-    setState(() {
-      _notebooks = res.notebooks;
-      _folders = folders;
-      _pageOnePreviews = previews;
-      _transport = res.transport;
-      _pendingOps = pending;
-      _loading = false;
-      if (_openFolderId != null &&
-          !_folders.any((f) => f.id == _openFolderId)) {
-        _openFolderId = null;
+    setState(() => _loading = true);
+    try {
+      final repo = ref.read(notebookRepositoryProvider);
+      final googleAuth = ref.read(googleAuthProvider);
+      if (googleAuth.isSignedIn &&
+          ref.read(googleAuthProvider.notifier).driveSyncEnabled) {
+        try {
+          await ref.read(smartSyncProvider.notifier).syncNow();
+        } catch (_) {}
       }
-    });
+      try {
+        await repo.flushPendingOps();
+      } catch (_) {}
+
+      final results = await Future.wait<Object>([
+        repo.listNotebooks(),
+        repo.listFolders(),
+      ]);
+      final res =
+          results[0] as ({List<StudioNotebook> notebooks, StudioTransport transport});
+      final folders = results[1] as List<NotebookFolder>;
+
+      final db = ref.read(appDatabaseProvider);
+      final previews = <String, List<InkStroke>>{};
+      for (final nb in res.notebooks.take(24)) {
+        try {
+          final full = await db.loadLocalNotebookDocument(nb.id);
+          if (full != null &&
+              full.pages.isNotEmpty &&
+              full.pages.first.strokes.isNotEmpty) {
+            previews[nb.id] = full.pages.first.strokes;
+          }
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      setState(() {
+        _notebooks = res.notebooks;
+        _folders = folders;
+        _pageOnePreviews = previews;
+        if (_openFolderId != null &&
+            !_folders.any((f) => f.id == _openFolderId)) {
+          _openFolderId = null;
+        }
+      });
+    } catch (_) {
+      // Never leave the screen stuck on a loading spinner.
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
   }
 
   NotebookFolder? get _activeFolder => _openFolderId == null
@@ -195,140 +212,43 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
   }
 
   Future<void> _showCreateOrEditFolderDialog({NotebookFolder? editing}) async {
-    final k = context.kandly;
-    final nameCtrl = TextEditingController(text: editing?.name ?? '');
-    var subject = editing?.subjectArea ??
+    final initialSubject = editing?.subjectArea ??
         (_selectedSubject == 'all' ? '' : _selectedSubject);
-    var color = editing?.coverColor ?? '#6B9AC4';
-    var includeFc = editing?.includeInFlashcards ?? true;
+    final initialColor = editing?.coverColor ?? '#6B9AC4';
+    final initialIncludeFc = editing?.includeInFlashcards ?? true;
     final userTags = ref.read(userTagsProvider);
 
-    final confirmed = await showDialog<bool>(
+    final result = await showDialog<_FolderEditorResult>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          backgroundColor: k.surfaceRaised,
-          shape: ContinuousRectangleBorder(
-            borderRadius: BorderRadius.circular(28),
-          ),
-          title: Text(editing == null ? 'Nueva carpeta' : 'Editar carpeta'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Nombre de la carpeta',
-                    hintText: 'Ej. Semestre 2026, Idiomas, Proyectos…',
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Text('Color', style: Theme.of(ctx).textTheme.labelMedium),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final hex in kEditorialCoverPalette.take(10))
-                      GestureDetector(
-                        onTap: () => setDlg(() => color = hex),
-                        child: Container(
-                          width: 28,
-                          height: 28,
-                          decoration: BoxDecoration(
-                            color: parseHexColor(hex),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: color == hex
-                                  ? k.inkPrimary
-                                  : Colors.transparent,
-                              width: 2.5,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Text('Etiqueta (opcional)', style: Theme.of(ctx).textTheme.labelMedium),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    ChoiceChip(
-                      label: const Text('Sin etiqueta'),
-                      selected: subject.trim().isEmpty,
-                      onSelected: (_) => setDlg(() => subject = ''),
-                    ),
-                    for (final tag in userTags)
-                      ChoiceChip(
-                        avatar: Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: parseUserTagColor(tag.colorHex),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        label: Text(tag.name),
-                        selected: subject == tag.id ||
-                            subject.toLowerCase() == tag.name.toLowerCase(),
-                        onSelected: (_) => setDlg(() => subject = tag.id),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Incluir en Flashcards'),
-                  subtitle: const Text(
-                    'Generar tarjetas desde los cuadernos de esta carpeta.',
-                  ),
-                  value: includeFc,
-                  onChanged: (v) => setDlg(() => includeFc = v),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text(editing == null ? 'Crear carpeta' : 'Guardar'),
-            ),
-          ],
-        ),
+      builder: (_) => _FolderEditorDialog(
+        editing: editing,
+        initialSubject: initialSubject,
+        initialColor: initialColor,
+        initialIncludeInFlashcards: initialIncludeFc,
+        userTags: userTags,
       ),
     );
-    final cleanName = nameCtrl.text.trim();
-    nameCtrl.dispose();
-    if (confirmed != true || cleanName.isEmpty || !mounted) return;
+    if (result == null || result.name.isEmpty || !mounted) return;
 
     final repo = ref.read(notebookRepositoryProvider);
     if (editing == null) {
       await repo.createFolder(
-        name: cleanName,
-        subjectArea: subject,
-        coverColor: color,
-        includeInFlashcards: includeFc,
+        name: result.name,
+        subjectArea: result.subjectArea,
+        coverColor: result.coverColor,
+        includeInFlashcards: result.includeInFlashcards,
       );
     } else {
       await repo.updateFolder(
         editing.copyWith(
-          name: cleanName,
-          subjectArea: subject,
-          coverColor: color,
-          includeInFlashcards: includeFc,
+          name: result.name,
+          subjectArea: result.subjectArea,
+          coverColor: result.coverColor,
+          includeInFlashcards: result.includeInFlashcards,
         ),
       );
     }
+    if (!mounted) return;
     await _load();
   }
 
@@ -336,6 +256,7 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
     await ref.read(notebookRepositoryProvider).updateFolder(
       folder.copyWith(includeInFlashcards: !folder.includeInFlashcards),
     );
+    if (!mounted) return;
     await _load();
   }
 
@@ -375,41 +296,20 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
   }
 
   Future<void> _renameNotebook(StudioNotebook nb) async {
-    final k = context.kandly;
-    final ctrl = TextEditingController(text: nb.title);
     final nextTitle = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: k.surfaceRaised,
-        shape: ContinuousRectangleBorder(
-          borderRadius: BorderRadius.circular(28),
-        ),
-        title: const Text('Cambiar nombre del cuaderno'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Título del cuaderno',
-          ),
-          onSubmitted: (_) => Navigator.of(ctx).pop(ctrl.text.trim()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-            child: const Text('Guardar'),
-          ),
-        ],
-      ),
+      builder: (_) => _RenameNotebookDialog(initialTitle: nb.title),
     );
-    ctrl.dispose();
-    if (nextTitle == null || nextTitle.isEmpty || nextTitle == nb.title) return;
+    if (nextTitle == null ||
+        nextTitle.isEmpty ||
+        nextTitle == nb.title ||
+        !mounted) {
+      return;
+    }
     await ref
         .read(notebookRepositoryProvider)
         .updateNotebookMetadata(nb.copyWith(title: nextTitle));
+    if (!mounted) return;
     await _load();
   }
 
@@ -418,6 +318,7 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
     await ref
         .read(notebookRepositoryProvider)
         .updateNotebookMetadata(nb.copyWith(includeInFlashcards: nextVal));
+    if (!mounted) return;
     await _load();
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -590,6 +491,7 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
         );
       }
     }
+    if (!mounted) return;
     await _load();
   }
 
@@ -790,12 +692,29 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
       return true;
     }).toList();
 
-    final transportLabel = switch (_transport) {
-      StudioTransport.localMacLan => 'Mac conectado (LAN)',
-      StudioTransport.supabaseCloud => 'Nube 24/7',
-      StudioTransport.directGemini => 'IA Directa',
-      StudioTransport.offline => 'Local 100% offline',
-    };
+    final subtitleLabel = () {
+      if (activeFolder != null) {
+        final count = visibleNotebooks.length;
+        return count == 0
+            ? 'Carpeta vacía'
+            : count == 1
+                ? '1 cuaderno en esta carpeta'
+                : '$count cuadernos en esta carpeta';
+      }
+      final fCount = _folders.length;
+      final nCount = _notebooks.length;
+      if (fCount == 0 && nCount == 0) {
+        return 'Tu escritorio de apuntes';
+      }
+      final parts = <String>[];
+      if (fCount > 0) {
+        parts.add(fCount == 1 ? '1 carpeta' : '$fCount carpetas');
+      }
+      if (nCount > 0) {
+        parts.add(nCount == 1 ? '1 cuaderno' : '$nCount cuadernos');
+      }
+      return parts.join(' · ');
+    }();
 
     final selectedTotal =
         _selectedFolderIds.length + _selectedNotebookIds.length;
@@ -858,8 +777,7 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
                                               ),
                                               const SizedBox(height: 2),
                                               Text(
-                                                'Tamaño Carta · $transportLabel'
-                                                '${_pendingOps > 0 ? " · $_pendingOps pendientes" : ""}',
+                                                subtitleLabel,
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: textTheme.bodySmall
@@ -922,17 +840,11 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
                                             decoration: BoxDecoration(
                                               color: k.surfaceRaised,
                                               borderRadius:
-                                                  BorderRadius.circular(11),
+                                                  BorderRadius.circular(14),
                                               border: Border.all(
-                                                color: k.borderStrong,
+                                                color: k.borderSubtle,
                                               ),
-                                              boxShadow: [
-                                                BoxShadow(
-                                                  color: k.shadowTint,
-                                                  blurRadius: 10,
-                                                  offset: const Offset(0, 3),
-                                                ),
-                                              ],
+                                              boxShadow: k.elevationSoft,
                                             ),
                                             child: Row(
                                               mainAxisSize: MainAxisSize.min,
@@ -955,7 +867,7 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
                                                 Icon(
                                                   CupertinoIcons.chevron_down,
                                                   size: 12,
-                                                  color: k.inkMuted,
+                                                  color: k.inkSecondary,
                                                 ),
                                               ],
                                             ),
@@ -982,12 +894,22 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
                                       IconButton(
                                         tooltip: 'Sincronizar ahora',
                                         onPressed: _load,
+                                        style: IconButton.styleFrom(
+                                          minimumSize: const Size(40, 40),
+                                          backgroundColor: k.surfaceRaised,
+                                          side: BorderSide(color: k.borderSubtle),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(14),
+                                          ),
+                                        ),
                                         icon: Icon(
                                           CupertinoIcons.refresh,
-                                          size: 19,
+                                          size: 17,
                                           color: k.inkSecondary,
                                         ),
                                       ),
+                                      const KandlyCompactHeaderActions(),
                                     ],
                                   ),
                                 ],
@@ -1380,6 +1302,7 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
                                                     notebookRepositoryProvider,
                                                   )
                                                   .deleteFolder(f.id);
+                                              if (!mounted) return;
                                               await _load();
                                             },
                                           );
@@ -1457,6 +1380,7 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
                                                     notebookRepositoryProvider,
                                                   )
                                                   .deleteNotebook(nb.id);
+                                              if (!mounted) return;
                                               await _load();
                                             },
                                           );
@@ -1475,73 +1399,96 @@ class _NotebooksHomeScreenState extends ConsumerState<NotebooksHomeScreen> {
               ),
             ),
 
-            // FLOATING LIQUID-GLASS BOTTOM ACTION PILL (CollaNote Screenshot 2 inspired!)
+            // FLOATING COZY STATIONERY BOTTOM ACTION PILL
             if (!_editMode)
               Positioned(
                 left: 16,
                 right: 16,
-                bottom: 18,
+                bottom: 16,
                 child: Center(
-                  child: KandlyGlassBar(
-                    borderRadius: BorderRadius.circular(999),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      boxShadow: k.elevationFloating,
                     ),
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _FloatingPillAction(
-                            icon: CupertinoIcons.bolt_fill,
-                            label: 'Nota rápida',
-                            onTap: _busy ? null : _createQuickNote,
-                          ),
-                          const SizedBox(width: 8),
-                          _FloatingPillAction(
-                            icon: CupertinoIcons.doc_fill,
-                            label: 'Anotar PDF',
-                            onTap: _busy ? null : _importPdf,
-                          ),
-                          const SizedBox(width: 10),
-                          // Elevated central '+' create button
-                          Tooltip(
-                            message: 'Nuevo cuaderno',
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(999),
-                              onTap: _busy ? null : _showCreateNotebookModal,
-                              child: Container(
-                                width: 46,
-                                height: 46,
-                                decoration: BoxDecoration(
-                                  color: k.accentCta,
-                                  shape: BoxShape.circle,
-                                  boxShadow: k.elevationCard,
-                                ),
-                                child: Icon(
-                                  CupertinoIcons.add,
-                                  color: k.onAccent,
-                                  size: 24,
+                    child: KandlyGlassBar(
+                      borderRadius: BorderRadius.circular(999),
+                      topBorder: true,
+                      bottomBorder: true,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _FloatingPillAction(
+                              icon: CupertinoIcons.bolt_fill,
+                              label: 'Nota rápida',
+                              badgeColor: k.accentSoft.withValues(alpha: 0.65),
+                              iconColor: k.accentInk,
+                              onTap: _busy ? null : _createQuickNote,
+                            ),
+                            const SizedBox(width: 6),
+                            _FloatingPillAction(
+                              icon: CupertinoIcons.doc_fill,
+                              label: 'Anotar PDF',
+                              badgeColor: k.accentSoft.withValues(alpha: 0.65),
+                              iconColor: k.accentInk,
+                              onTap: _busy ? null : _importPdf,
+                            ),
+                            const SizedBox(width: 10),
+                            // Tactile chunky central '+' create button
+                            Tooltip(
+                              message: 'Nuevo cuaderno',
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(999),
+                                onTap: _busy ? null : _showCreateNotebookModal,
+                                child: Container(
+                                  width: 50,
+                                  height: 50,
+                                  margin: const EdgeInsets.only(bottom: 3),
+                                  decoration: BoxDecoration(
+                                    color: k.accentCta,
+                                    shape: BoxShape.circle,
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: k.ctaDepth,
+                                        offset: const Offset(0, 3.5),
+                                        blurRadius: 0,
+                                      ),
+                                    ],
+                                  ),
+                                  child: Icon(
+                                    CupertinoIcons.add,
+                                    color: k.onAccent,
+                                    size: 26,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          _FloatingPillAction(
-                            icon: CupertinoIcons.folder_badge_plus,
-                            label: 'Nueva carpeta',
-                            onTap: _busy
-                                ? null
-                                : () => _showCreateOrEditFolderDialog(),
-                          ),
-                          const SizedBox(width: 8),
-                          _FloatingPillAction(
-                            icon: CupertinoIcons.tray_arrow_down,
-                            label: 'Importar .cnote',
-                            onTap: _busy ? null : _importCnote,
-                          ),
-                        ],
+                            const SizedBox(width: 10),
+                            _FloatingPillAction(
+                              icon: CupertinoIcons.folder_badge_plus,
+                              label: 'Nueva carpeta',
+                              badgeColor: k.accentSoft.withValues(alpha: 0.65),
+                              iconColor: k.accentInk,
+                              onTap: _busy
+                                  ? null
+                                  : () => _showCreateOrEditFolderDialog(),
+                            ),
+                            const SizedBox(width: 6),
+                            _FloatingPillAction(
+                              icon: CupertinoIcons.tray_arrow_down,
+                              label: 'Importar .cnote',
+                              badgeColor: k.accentSoft.withValues(alpha: 0.65),
+                              iconColor: k.accentInk,
+                              onTap: _busy ? null : _importCnote,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -1558,32 +1505,43 @@ class _FloatingPillAction extends StatelessWidget {
   const _FloatingPillAction({
     required this.icon,
     required this.label,
+    required this.badgeColor,
+    required this.iconColor,
     required this.onTap,
   });
 
   final IconData icon;
   final String label;
+  final Color badgeColor;
+  final Color iconColor;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final k = context.kandly;
     return InkWell(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(16),
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 20, color: k.accentInk),
-            const SizedBox(height: 2),
+            PastelIconBadge(
+              icon: icon,
+              backgroundColor: badgeColor,
+              iconColor: iconColor,
+              size: 30,
+              iconSize: 15,
+              radius: 10,
+            ),
+            const SizedBox(height: 3),
             Text(
               label,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
                 color: k.inkPrimary,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ],
@@ -1629,33 +1587,67 @@ class _CollaFolderCard extends StatelessWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Folder tab silhouette on top-left
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Container(
-                  width: 68,
-                  height: 14,
-                  margin: const EdgeInsets.only(left: 10),
-                  decoration: BoxDecoration(
-                    color: tint.withValues(alpha: 0.78),
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(8),
+              // Tactile stationery folder tab with peeking cream sheet
+              SizedBox(
+                height: 18,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned(
+                      left: 12,
+                      top: 0,
+                      bottom: 0,
+                      width: 72,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: tint.withValues(alpha: 0.88),
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(10),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
+                    // Subtle peeking cream paper sheet inside the folder
+                    Positioned(
+                      left: 24,
+                      right: 18,
+                      top: 6,
+                      bottom: -4,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFFCF6),
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(8),
+                          ),
+                          border: Border.all(
+                            color: Colors.black.withValues(alpha: 0.08),
+                            width: 0.8,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               Expanded(
                 child: Container(
                   decoration: BoxDecoration(
-                    color: tint.withValues(alpha: k.isDark ? 0.38 : 0.22),
-                    borderRadius: BorderRadius.circular(18),
+                    color: tint.withValues(alpha: k.isDark ? 0.42 : 0.28),
+                    borderRadius: BorderRadius.circular(22),
                     border: Border.all(
                       color: selected
                           ? k.accent
-                          : tint.withValues(alpha: 0.45),
-                      width: selected ? 2.4 : 1.0,
+                          : tint.withValues(alpha: 0.55),
+                      width: selected ? 2.4 : 1.2,
                     ),
-                    boxShadow: k.elevationCard,
+                    boxShadow: [
+                      BoxShadow(
+                        color: tint.withValues(alpha: k.isDark ? 0.22 : 0.16),
+                        offset: const Offset(0, 3),
+                        blurRadius: 0,
+                      ),
+                      ...k.elevationSoft,
+                    ],
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1855,10 +1847,10 @@ class _CollaNotebookCoverCard extends StatelessWidget {
             decoration: BoxDecoration(
               color: k.surfaceRaised,
               borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(8),
-                bottomLeft: Radius.circular(8),
-                topRight: Radius.circular(20),
-                bottomRight: Radius.circular(20),
+                topLeft: Radius.circular(5),
+                bottomLeft: Radius.circular(5),
+                topRight: Radius.circular(14),
+                bottomRight: Radius.circular(14),
               ),
               border: Border.all(
                 color: selected ? k.accent : k.borderSubtle,
@@ -1867,17 +1859,17 @@ class _CollaNotebookCoverCard extends StatelessWidget {
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.06),
-                  blurRadius: 14,
-                  offset: const Offset(0, 6),
+                  blurRadius: 12,
+                  offset: const Offset(0, 5),
                 ),
               ],
             ),
             child: ClipRRect(
               borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(7),
-                bottomLeft: Radius.circular(7),
-                topRight: Radius.circular(19),
-                bottomRight: Radius.circular(19),
+                topLeft: Radius.circular(4),
+                bottomLeft: Radius.circular(4),
+                topRight: Radius.circular(13),
+                bottomRight: Radius.circular(13),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2028,6 +2020,228 @@ class _CollaNotebookCoverCard extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+
+typedef _FolderEditorResult = ({
+  String name,
+  String subjectArea,
+  String coverColor,
+  bool includeInFlashcards,
+});
+
+class _FolderEditorDialog extends StatefulWidget {
+  const _FolderEditorDialog({
+    required this.editing,
+    required this.initialSubject,
+    required this.initialColor,
+    required this.initialIncludeInFlashcards,
+    required this.userTags,
+  });
+
+  final NotebookFolder? editing;
+  final String initialSubject;
+  final String initialColor;
+  final bool initialIncludeInFlashcards;
+  final List<UserTag> userTags;
+
+  @override
+  State<_FolderEditorDialog> createState() => _FolderEditorDialogState();
+}
+
+class _FolderEditorDialogState extends State<_FolderEditorDialog> {
+  late final TextEditingController _nameCtrl;
+  late String _subject;
+  late String _color;
+  late bool _includeFc;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.editing?.name ?? '');
+    _subject = widget.initialSubject;
+    _color = widget.initialColor;
+    _includeFc = widget.initialIncludeInFlashcards;
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    Navigator.of(context).pop((
+      name: _nameCtrl.text.trim(),
+      subjectArea: _subject,
+      coverColor: _color,
+      includeInFlashcards: _includeFc,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.kandly;
+    return AlertDialog(
+      backgroundColor: k.surfaceRaised,
+      shape: ContinuousRectangleBorder(
+        borderRadius: BorderRadius.circular(28),
+      ),
+      title: Text(widget.editing == null ? 'Nueva carpeta' : 'Editar carpeta'),
+      content: SizedBox(
+        width: math.min(MediaQuery.sizeOf(context).width - 64, 560),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PencilSideBySideTitleInput(
+                controller: _nameCtrl,
+                labelText: 'Nombre de la carpeta',
+                hintText: 'Ej. Semestre 2026, Física…',
+                onSubmitted: _submit,
+              ),
+              const SizedBox(height: 14),
+              Text('Color', style: Theme.of(context).textTheme.labelMedium),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final hex in kEditorialCoverPalette.take(10))
+                    GestureDetector(
+                      onTap: () => setState(() => _color = hex),
+                      child: Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: parseHexColor(hex),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: _color == hex
+                                ? k.inkPrimary
+                                : Colors.transparent,
+                            width: 2.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Etiqueta (opcional)',
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  ChoiceChip(
+                    label: const Text('Sin etiqueta'),
+                    selected: _subject.trim().isEmpty,
+                    onSelected: (_) => setState(() => _subject = ''),
+                  ),
+                  for (final tag in widget.userTags)
+                    ChoiceChip(
+                      avatar: Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: parseUserTagColor(tag.colorHex),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      label: Text(tag.name),
+                      selected: _subject == tag.id ||
+                          _subject.toLowerCase() == tag.name.toLowerCase(),
+                      onSelected: (_) => setState(() => _subject = tag.id),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Incluir en Flashcards'),
+                subtitle: const Text(
+                  'Generar tarjetas desde los cuadernos de esta carpeta.',
+                ),
+                value: _includeFc,
+                onChanged: (v) => setState(() => _includeFc = v),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: Text(widget.editing == null ? 'Crear carpeta' : 'Guardar'),
+        ),
+      ],
+    );
+  }
+}
+
+class _RenameNotebookDialog extends StatefulWidget {
+  const _RenameNotebookDialog({required this.initialTitle});
+
+  final String initialTitle;
+
+  @override
+  State<_RenameNotebookDialog> createState() => _RenameNotebookDialogState();
+}
+
+class _RenameNotebookDialogState extends State<_RenameNotebookDialog> {
+  late final TextEditingController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.initialTitle);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.kandly;
+    return AlertDialog(
+      backgroundColor: k.surfaceRaised,
+      shape: ContinuousRectangleBorder(
+        borderRadius: BorderRadius.circular(28),
+      ),
+      title: const Text('Cambiar nombre del cuaderno'),
+      content: SizedBox(
+        width: math.min(MediaQuery.sizeOf(context).width - 64, 540),
+        child: PencilSideBySideTitleInput(
+          controller: _ctrl,
+          labelText: 'Título del cuaderno',
+          hintText: 'Nuevo nombre…',
+          onSubmitted: () => Navigator.of(context).pop(_ctrl.text.trim()),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_ctrl.text.trim()),
+          child: const Text('Guardar'),
+        ),
+      ],
     );
   }
 }

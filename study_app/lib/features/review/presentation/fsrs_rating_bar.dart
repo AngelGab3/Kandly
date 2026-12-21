@@ -2,11 +2,13 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/utils/discipline_labels.dart';
+import '../../../core/widgets/kandly_tactile_button.dart';
 
 /// Docked rating bar inside the pinned bottom glass bar for Step 4.
-/// Uses plain Spanish labels ("Otra vez", "Difícil", "Bien", "Fácil").
+/// Uses soft semantic pastel pills ("Otra vez", "Difícil", "Bien", "Fácil").
 class FsrsRatingBar extends StatelessWidget {
   const FsrsRatingBar({
     super.key,
@@ -49,6 +51,7 @@ class FsrsRatingBar extends StatelessWidget {
       children: [
         for (final rating in _ratings)
           _RatingPill(
+            rating: rating,
             label: rating == suggestedRating
                 ? '${humanRatingLabel(rating)} · Sugerida'
                 : humanRatingLabel(rating),
@@ -61,24 +64,12 @@ class FsrsRatingBar extends StatelessWidget {
       ],
     );
 
-    final nextButton = FilledButton(
-      onPressed: () {
-        HapticFeedback.lightImpact();
-        onNext();
-      },
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(hasLastCard ? 'Finalizar sesión' : 'Siguiente'),
-          const SizedBox(width: 6),
-          Icon(
-            hasLastCard
-                ? CupertinoIcons.checkmark
-                : CupertinoIcons.chevron_right,
-            size: 16,
-          ),
-        ],
-      ),
+    final nextButton = KandlyTactileButton(
+      label: hasLastCard ? 'Finalizar sesión' : 'Siguiente',
+      trailingIcon: hasLastCard
+          ? CupertinoIcons.checkmark
+          : CupertinoIcons.chevron_right,
+      onPressed: onNext,
     );
 
     if (isRegular) {
@@ -86,10 +77,7 @@ class FsrsRatingBar extends StatelessWidget {
         children: [
           Text(
             '¿Cómo te fue?',
-            style: textTheme.bodyMedium?.copyWith(
-              color: k.inkSecondary,
-              fontWeight: FontWeight.w500,
-            ),
+            style: textTheme.titleSmall?.copyWith(color: k.inkPrimary),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -147,11 +135,13 @@ class FsrsRatingBar extends StatelessWidget {
 
 class _RatingPill extends StatelessWidget {
   const _RatingPill({
+    required this.rating,
     required this.label,
     required this.selected,
     required this.onTap,
   });
 
+  final int rating;
   final String label;
   final bool selected;
   final VoidCallback onTap;
@@ -159,7 +149,18 @@ class _RatingPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final k = context.kandly;
-    final textTheme = Theme.of(context).textTheme;
+    final tint = switch (rating) {
+      1 => k.dangerSoft,
+      2 => k.butterTint,
+      3 => k.mintTint,
+      _ => k.skyTint,
+    };
+    final accent = switch (rating) {
+      1 => k.danger,
+      2 => k.warning,
+      3 => k.success,
+      _ => k.isDark ? const Color(0xFF9AC5FF) : const Color(0xFF3A6EC7),
+    };
 
     return Semantics(
       button: true,
@@ -170,22 +171,23 @@ class _RatingPill extends StatelessWidget {
         onTap: onTap,
         child: Container(
           constraints: const BoxConstraints(minHeight: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
           decoration: BoxDecoration(
-            color: selected ? k.accentSoft : k.surfaceRaised,
+            color: selected ? tint : k.surfaceRaised,
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
-              color: selected ? k.accent : k.borderSubtle,
-              width: selected ? 1.4 : 1.0,
+              color: selected ? accent : k.borderSubtle,
+              width: selected ? 1.8 : 1.1,
             ),
           ),
           alignment: Alignment.center,
           child: Text(
             label,
-            style: textTheme.bodyMedium?.copyWith(
-              fontSize: 14,
-              color: selected ? k.accentInk : k.inkPrimary,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            style: TextStyle(
+              fontFamily: AppTheme.fontDisplay,
+              fontSize: 13.5,
+              color: selected ? accent : k.inkPrimary,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ),

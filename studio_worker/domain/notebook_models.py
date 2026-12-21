@@ -42,10 +42,12 @@ GraphicThemeMode = Literal[
     "study_blue",
     "nordic_night",
     "sage_forest",
+    "sage_night",
     "academic_sepia",
+    "sepia_night",
 ]
 CoverStyle = Literal["classic", "geometric", "minimal", "editorial"]
-SubjectArea = Literal["physics", "mathematics", "computer_science", "interdisciplinary"]
+SubjectArea = str
 NotebookOpType = Literal[
     "add_stroke",
     "delete_stroke",
@@ -141,7 +143,7 @@ class FoldersListResponse(BaseModel):
 class CreateFolderRequest(BaseModel):
     folder_id: str | None = None
     name: str = Field(min_length=1, max_length=140)
-    subject_area: SubjectArea = "interdisciplinary"
+    subject_area: SubjectArea = Field(default="interdisciplinary", max_length=140)
     cover_color: str = "#3B82C4"
     include_in_flashcards: bool = True
     sort_order: int = 0
@@ -186,7 +188,7 @@ class CreateNotebookRequest(BaseModel):
     notebook_id: str | None = None
     initial_page_ids: list[str] | None = None
     title: str = Field(min_length=1, max_length=200)
-    subject_area: SubjectArea = "mathematics"
+    subject_area: SubjectArea = Field(default="", max_length=140)
     language: Literal["es", "en"] = "es"
     folder_id: str | None = None
     folder_name: str = ""

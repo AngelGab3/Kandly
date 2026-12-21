@@ -121,9 +121,9 @@ enum EditorialDocumentMode {
 
 enum NotebookCoverStyle {
   classic('classic', 'Clásica'),
-  geometric('geometric', 'Geométrica'),
-  minimal('minimal', 'Minimal'),
-  editorial('editorial', 'Editorial');
+  geometric('geometric', 'Cuadros'),
+  minimal('minimal', 'Broche'),
+  editorial('editorial', 'Minimal');
 
   const NotebookCoverStyle(this.wire, this.label);
   final String wire;

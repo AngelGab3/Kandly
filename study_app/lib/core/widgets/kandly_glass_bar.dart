@@ -32,19 +32,25 @@ class KandlyGlassBar extends ConsumerWidget {
         ref.watch(reduceTransparencyProvider) ||
         MediaQuery.highContrastOf(context);
 
+    final hasRadius = borderRadius != BorderRadius.zero;
     final decoration = BoxDecoration(
       color: reduceTransparency ? k.surfaceRaised : k.surfaceGlass,
       borderRadius: borderRadius,
-      border: Border(
-        top: topBorder
-            ? BorderSide(
-                color: reduceTransparency ? k.borderSubtle : k.glassBorder,
-              )
-            : BorderSide.none,
-        bottom: bottomBorder
-            ? BorderSide(color: k.borderSubtle)
-            : BorderSide.none,
-      ),
+      border: hasRadius
+          ? Border.all(
+              color: reduceTransparency ? k.borderSubtle : k.borderStrong.withValues(alpha: 0.45),
+              width: 1.0,
+            )
+          : Border(
+              top: topBorder
+                  ? BorderSide(
+                      color: reduceTransparency ? k.borderSubtle : k.glassBorder,
+                    )
+                  : BorderSide.none,
+              bottom: bottomBorder
+                  ? BorderSide(color: k.borderSubtle)
+                  : BorderSide.none,
+            ),
     );
 
     final inner = Container(

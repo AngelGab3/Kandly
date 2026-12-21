@@ -240,3 +240,59 @@ def test_all_six_editorial_graphics_themes(monkeypatch: pytest.MonkeyPatch) -> N
     nordic_block = sty_text.split(r"\kandlysetthemenordicnight")[1].split(r"\newcommand")[0]
     assert "butterbg" in nordic_block
     assert "lavenderbg" in nordic_block
+
+
+def test_custom_and_empty_subject_area_and_night_themes(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+
+    # Empty subject_area (untagged notebook created on iPad) must NOT return 422
+    nb_empty = client.post(
+        "/notebooks",
+        json={
+            "title": "Apuntes sin etiqueta",
+            "subject_area": "",
+            "cover_style": "minimal",
+        },
+    )
+    assert nb_empty.status_code == 200
+    nb_empty_id = nb_empty.json()["id"]
+
+    # Custom user tag subject_area must NOT return 422
+    nb_custom = client.post(
+        "/notebooks",
+        json={
+            "title": "Biología Celular",
+            "subject_area": "Biología",
+            "cover_style": "classic",
+        },
+    )
+    assert nb_custom.status_code == 200
+    nb_custom_id = nb_custom.json()["id"]
+
+    # Desktop widget summary must list both notebooks
+    summary = client.get("/api/desktop/summary?recent_limit=4")
+    assert summary.status_code == 200
+    titles = {nb["title"] for nb in summary.json()["recent_notebooks"]}
+    assert {"Apuntes sin etiqueta", "Biología Celular"} <= titles
+
+    # structured-doc must accept sage_night and sepia_night themes without 422
+    for theme in ("sage_night", "sepia_night"):
+        r = client.post(
+            f"/notebooks/{nb_empty_id}/structured-doc",
+            json={"language": "es", "theme_mode": theme},
+        )
+        assert r.status_code == 200, f"failed for theme={theme}: {r.text}"
+
+    # custom-tagged folder also accepted
+    folder = client.post(
+        "/folders",
+        json={"name": "Medicina", "subject_area": "Biología"},
+    )
+    assert folder.status_code == 200
+
+    # custom-tagged notebook update also accepted
+    patch = client.patch(
+        f"/notebooks/{nb_custom_id}",
+        json={"subject_area": "Anatomía"},
+    )
+    assert patch.status_code == 200

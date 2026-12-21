@@ -466,6 +466,64 @@ final writingSoundEnabledProvider =
   WritingSoundEnabledNotifier.new,
 );
 
+enum PaperSoundTexture {
+  smooth('smooth', 'Liso'),
+  cotton('cotton', 'Algodón'),
+  notebook('notebook', 'Cuaderno');
+
+  const PaperSoundTexture(this.wire, this.label);
+  final String wire;
+  final String label;
+
+  static PaperSoundTexture fromWire(String? raw) {
+    for (final t in PaperSoundTexture.values) {
+      if (t.wire == raw) return t;
+    }
+    return PaperSoundTexture.cotton;
+  }
+}
+
+class WritingSoundVolumeNotifier extends Notifier<double> {
+  static const _key = 'kandly_writing_sound_volume_v1';
+
+  @override
+  double build() {
+    final prefs = ref.watch(sharedPreferencesProvider);
+    return (prefs.getDouble(_key) ?? 0.75).clamp(0.1, 1.0);
+  }
+
+  Future<void> setVolume(double value) async {
+    final clamped = value.clamp(0.1, 1.0);
+    state = clamped;
+    await ref.read(sharedPreferencesProvider).setDouble(_key, clamped);
+  }
+}
+
+final writingSoundVolumeProvider =
+    NotifierProvider<WritingSoundVolumeNotifier, double>(
+  WritingSoundVolumeNotifier.new,
+);
+
+class WritingSoundTextureNotifier extends Notifier<PaperSoundTexture> {
+  static const _key = 'kandly_writing_sound_texture_v1';
+
+  @override
+  PaperSoundTexture build() {
+    final prefs = ref.watch(sharedPreferencesProvider);
+    return PaperSoundTexture.fromWire(prefs.getString(_key));
+  }
+
+  Future<void> setTexture(PaperSoundTexture texture) async {
+    state = texture;
+    await ref.read(sharedPreferencesProvider).setString(_key, texture.wire);
+  }
+}
+
+final writingSoundTextureProvider =
+    NotifierProvider<WritingSoundTextureNotifier, PaperSoundTexture>(
+  WritingSoundTextureNotifier.new,
+);
+
 class FavoriteInkColorsNotifier extends Notifier<List<Color>> {
   static const _key = 'kandly_favorite_ink_colors_v1';
   static const defaultColors = <Color>[

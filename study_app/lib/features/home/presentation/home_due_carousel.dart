@@ -4,14 +4,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/appearance_prefs.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/utils/discipline_labels.dart';
 import '../../../core/widgets/kandly_grouped_list.dart';
+import '../../../core/widgets/kandly_stationery_decor.dart';
 import '../../../core/widgets/user_tag_dialog.dart';
 import '../../session/domain/study_models.dart';
 
-/// Horizontal scrollable carousel of individual pending flashcards on "Hoy".
+/// Cozy horizontal carousel of pending flashcards on "Hoy" with soft pastel
+/// header bands and rounded pill badges.
 class HomeDueCarousel extends ConsumerWidget {
   const HomeDueCarousel({
     super.key,
@@ -39,10 +42,11 @@ class HomeDueCarousel extends ConsumerWidget {
           onAction: () => context.go('/library'),
         ),
         SizedBox(
-          height: 224,
+          height: 228,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
+            clipBehavior: Clip.none,
             itemCount: cards.length,
             separatorBuilder: (_, _) => const SizedBox(width: 14),
             itemBuilder: (context, idx) {
@@ -53,6 +57,11 @@ class HomeDueCarousel extends ConsumerWidget {
                 theme: k,
               );
               final isPriority = card.lapses > 0;
+              final headerWash = isPriority
+                  ? k.dangerSoft
+                  : k.surfaceSecondary.withValues(
+                      alpha: k.isDark ? 0.75 : 0.7,
+                    );
               final cleanPrompt = card.promptLatex
                   .replaceAll(r'$$', '')
                   .replaceAll(r'$', '')
@@ -60,151 +69,186 @@ class HomeDueCarousel extends ConsumerWidget {
                   .trim();
 
               return Container(
-                width: 286,
-                padding: const EdgeInsets.all(16),
+                width: 288,
                 decoration: BoxDecoration(
                   color: k.surfaceRaised,
-                  borderRadius: BorderRadius.circular(22),
+                  borderRadius: BorderRadius.circular(24),
                   border: Border.all(
                     color: isPriority
-                        ? k.danger.withValues(alpha: 0.38)
+                        ? k.danger.withValues(alpha: 0.36)
                         : k.borderSubtle,
+                    width: 1.2,
                   ),
-                  boxShadow: k.elevationCard,
+                  boxShadow: k.elevationSoft,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isPriority ? k.dangerSoft : k.accentSoft,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                isPriority
-                                    ? CupertinoIcons.exclamationmark_circle_fill
-                                    : CupertinoIcons.sparkles,
-                                size: 12,
-                                color: isPriority ? k.danger : k.accentInk,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(23),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Soft pastel stationery header band
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                        color: headerWash.withValues(
+                          alpha: k.isDark ? 0.85 : 0.78,
+                        ),
+                        child: Row(
+                          children: [
+                            if (isPriority)
+                              KandlyPillBadge(
+                                icon: CupertinoIcons.exclamationmark_circle_fill,
+                                label: 'Prioritaria',
+                                backgroundColor: k.surfaceRaised.withValues(
+                                  alpha: k.isDark ? 0.55 : 0.92,
+                                ),
+                                foregroundColor: k.danger,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 4,
+                                ),
+                                fontSize: 11.5,
+                              )
+                            else
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    CupertinoIcons.bookmark,
+                                    size: 13,
+                                    color: k.accentInk,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    'Para hoy',
+                                    style: textTheme.labelSmall?.copyWith(
+                                      color: k.accentInk,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(width: 4),
+                            const Spacer(),
+                            if (tagInfo.label.isNotEmpty)
+                              Flexible(
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 8,
+                                      height: 8,
+                                      decoration: BoxDecoration(
+                                        color: tagInfo.color,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Flexible(
+                                      child: Text(
+                                        tagInfo.label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: textTheme.labelSmall?.copyWith(
+                                          color: k.inkPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else if (card.notebookTitle.isNotEmpty)
+                              Flexible(
+                                child: Text(
+                                  card.notebookTitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.labelSmall?.copyWith(
+                                    color: k.inkSecondary,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+
+                      // Card body
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                               Text(
-                                isPriority ? 'Prioritaria' : 'Para hoy',
-                                style: textTheme.labelSmall?.copyWith(
-                                  color: isPriority ? k.danger : k.accentInk,
+                                card.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.titleMedium?.copyWith(
                                   fontWeight: FontWeight.w700,
                                 ),
+                              ),
+                              const SizedBox(height: 5),
+                              Expanded(
+                                child: Text(
+                                  cleanPrompt.isNotEmpty
+                                      ? cleanPrompt
+                                      : humanArchetypeLabel(card.archetype),
+                                  maxLines: 3,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: k.inkSecondary,
+                                    height: 1.38,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      card.notebookTitle.isNotEmpty
+                                          ? card.notebookTitle
+                                          : '${card.reps} repaso(s)',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: textTheme.labelSmall?.copyWith(
+                                        color: k.inkMuted,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  FilledButton.tonalIcon(
+                                    onPressed: () {
+                                      HapticFeedback.lightImpact();
+                                      context.go('/session', extra: card.id);
+                                    },
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: k.accentSoft,
+                                      foregroundColor: k.accentInk,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 13,
+                                        vertical: 8,
+                                      ),
+                                      minimumSize: const Size(0, 38),
+                                      shape: const StadiumBorder(),
+                                      textStyle: const TextStyle(
+                                        fontFamily: AppTheme.fontDisplay,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    icon: const Icon(
+                                      CupertinoIcons.play_fill,
+                                      size: 12,
+                                    ),
+                                    label: const Text('Repasar'),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
                         ),
-                        const Spacer(),
-                        if (tagInfo.label.isNotEmpty)
-                          Flexible(
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 7,
-                                  height: 7,
-                                  decoration: BoxDecoration(
-                                    color: tagInfo.color,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 5),
-                                Flexible(
-                                  child: Text(
-                                    tagInfo.label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: textTheme.labelSmall?.copyWith(
-                                      color: k.inkSecondary,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        else if (card.notebookTitle.isNotEmpty)
-                          Flexible(
-                            child: Text(
-                              card.notebookTitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.labelSmall?.copyWith(
-                                color: k.inkMuted,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      card.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Expanded(
-                      child: Text(
-                        cleanPrompt.isNotEmpty
-                            ? cleanPrompt
-                            : humanArchetypeLabel(card.archetype),
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: k.inkSecondary,
-                          height: 1.38,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            card.notebookTitle.isNotEmpty
-                                ? card.notebookTitle
-                                : '${card.reps} repaso(s)',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.labelSmall?.copyWith(
-                              color: k.inkMuted,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton.tonalIcon(
-                          onPressed: () {
-                            HapticFeedback.lightImpact();
-                            context.go('/session', extra: card.id);
-                          },
-                          style: FilledButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
-                            minimumSize: const Size(0, 36),
-                          ),
-                          icon: const Icon(CupertinoIcons.play_fill, size: 13),
-                          label: const Text('Repasar'),
-                        ),
-                      ],
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               );
             },

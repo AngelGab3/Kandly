@@ -1,13 +1,15 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/widgets/animated_hand_underline.dart';
 import '../../../core/widgets/kandly_adaptive_scaffold.dart';
 import '../../../core/widgets/kandly_grouped_list.dart';
+import '../../../core/widgets/kandly_stationery_decor.dart';
 import '../../../core/widgets/kandly_surface_card.dart';
+import '../../../core/widgets/kandly_tactile_button.dart';
 import '../../session/domain/study_models.dart';
 
 class SessionSummaryScreen extends StatelessWidget {
@@ -38,52 +40,82 @@ class SessionSummaryScreen extends StatelessWidget {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 740),
+            constraints: const BoxConstraints(maxWidth: 760),
             child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
               children: [
-                Text(
-                  'Sesión completada',
-                  style: textTheme.displayLarge,
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  subtitle,
-                  style: textTheme.bodyLarge?.copyWith(color: k.inkSecondary),
-                ),
-                const SizedBox(height: 24),
-                Container(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  decoration: BoxDecoration(
-                    border: Border(
-                      top: BorderSide(color: k.borderSubtle),
-                      bottom: BorderSide(color: k.borderSubtle),
-                    ),
+                KandlySurfaceCard(
+                  elevated: true,
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                  backgroundColor: k.mintTint.withValues(
+                    alpha: k.isDark ? 0.65 : 0.72,
                   ),
-                  child: Wrap(
-                    spacing: 28,
-                    runSpacing: 10,
+                  borderColor: k.success.withValues(alpha: 0.22),
+                  washiColor: k.butterTint,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      _SummaryMetric(
-                        value: '${summary.totalReviewed}',
-                        label: 'Repasados',
+                      PastelIconBadge(
+                        icon: CupertinoIcons.checkmark_seal_fill,
+                        backgroundColor: k.surfaceRaised,
+                        iconColor: k.success,
+                        size: 48,
+                        iconSize: 24,
+                        radius: 16,
                       ),
-                      _SummaryMetric(
-                        value: '${summary.confidentCorrect}',
-                        label: 'Certeza exacta',
-                      ),
-                      _SummaryMetric(
-                        value: '${summary.hypercorrectionsTriggered}',
-                        label: 'Para reforzar',
-                        accent: summary.hypercorrectionsTriggered > 0,
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Sesión completada',
+                              style: textTheme.headlineLarge,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              subtitle,
+                              style: textTheme.bodyMedium?.copyWith(
+                                color: k.inkSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
                 ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    _SummaryMetricCard(
+                      value: '${summary.totalReviewed}',
+                      label: 'Repasados',
+                      tint: k.peachTint,
+                      valueColor: k.inkPrimary,
+                    ),
+                    _SummaryMetricCard(
+                      value: '${summary.confidentCorrect}',
+                      label: 'Certeza exacta',
+                      tint: k.mintTint,
+                      valueColor: k.success,
+                    ),
+                    _SummaryMetricCard(
+                      value: '${summary.hypercorrectionsTriggered}',
+                      label: 'Para reforzar',
+                      tint: k.butterTint,
+                      valueColor: summary.hypercorrectionsTriggered > 0
+                          ? k.accentInk
+                          : k.inkPrimary,
+                    ),
+                  ],
+                ),
                 if (summary.hypercorrectionTitles.isNotEmpty) ...[
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 14),
                   KandlySurfaceCard(
-                    padding: const EdgeInsets.all(20),
+                    padding: const EdgeInsets.all(16),
                     backgroundColor: k.dangerSoft,
                     borderColor: k.danger.withValues(alpha: 0.25),
                     child: Column(
@@ -115,7 +147,7 @@ class SessionSummaryScreen extends StatelessWidget {
                                   '•',
                                   style: textTheme.bodyLarge?.copyWith(
                                     color: k.danger,
-                                    fontWeight: FontWeight.w600,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
                                 const SizedBox(width: 8),
@@ -130,48 +162,48 @@ class SessionSummaryScreen extends StatelessWidget {
                   ),
                 ],
                 if (summary.completedCardTitles.isNotEmpty) ...[
-                  const SizedBox(height: 24),
-                  const KandlySectionHeader(title: 'Conceptos repasados'),
+                  const SizedBox(height: 14),
+                  KandlySectionHeader(
+                    title: 'Conceptos repasados',
+                    dotColor: k.success,
+                  ),
                   KandlyGroupedList(
                     children: [
                       for (final title in summary.completedCardTitles)
                         KandlyGroupedRow(
-                          leading: Icon(
-                            CupertinoIcons.checkmark_circle_fill,
-                            size: 18,
-                            color: k.success,
+                          leading: PastelIconBadge(
+                            icon: CupertinoIcons.checkmark,
+                            backgroundColor: k.mintTint,
+                            iconColor: k.success,
+                            size: 30,
+                            iconSize: 15,
+                            radius: 10,
                           ),
                           title: Text(
                             title,
                             style: textTheme.bodyMedium?.copyWith(
                               color: k.inkPrimary,
-                              fontWeight: FontWeight.w500,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
                     ],
                   ),
                 ],
-                const SizedBox(height: 28),
+                const SizedBox(height: 16),
                 Wrap(
                   spacing: 12,
                   runSpacing: 12,
                   children: [
-                    FilledButton.icon(
-                      onPressed: () {
-                        HapticFeedback.lightImpact();
-                        context.go('/');
-                      },
-                      icon: const Icon(CupertinoIcons.book, size: 17),
-                      label: const Text('Volver a Hoy'),
+                    KandlyTactileButton(
+                      icon: CupertinoIcons.book,
+                      label: 'Volver a Hoy',
+                      onPressed: () => context.go('/'),
                     ),
-                    OutlinedButton.icon(
+                    KandlyTactileButton.tonal(
+                      icon: CupertinoIcons.square_stack_3d_up,
+                      label: 'Ir a Biblioteca',
                       onPressed: () => context.go('/library'),
-                      icon: const Icon(
-                        CupertinoIcons.square_stack_3d_up,
-                        size: 17,
-                      ),
-                      label: const Text('Ir a Biblioteca'),
                     ),
                   ],
                 ),
@@ -184,40 +216,58 @@ class SessionSummaryScreen extends StatelessWidget {
   }
 }
 
-class _SummaryMetric extends StatelessWidget {
-  const _SummaryMetric({
+class _SummaryMetricCard extends StatelessWidget {
+  const _SummaryMetricCard({
     required this.value,
     required this.label,
-    this.accent = false,
+    required this.tint,
+    required this.valueColor,
   });
 
   final String value;
   final String label;
-  final bool accent;
+  final Color tint;
+  final Color valueColor;
 
   @override
   Widget build(BuildContext context) {
     final k = context.kandly;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.baseline,
-      textBaseline: TextBaseline.alphabetic,
-      children: [
-        Text(
-          value,
-          style: textTheme.headlineMedium?.copyWith(
-            fontFeatures: const [FontFeature.tabularFigures()],
-            color: accent ? k.accentInk : k.inkPrimary,
+    return Container(
+      constraints: const BoxConstraints(minWidth: 148),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: tint,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: k.borderSubtle),
+        boxShadow: k.elevationSoft,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            value,
+            style: TextStyle(
+              fontFamily: AppTheme.fontDisplay,
+              fontSize: 26,
+              height: 1.1,
+              fontWeight: FontWeight.w800,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              color: valueColor,
+            ),
           ),
-        ),
-        const SizedBox(width: 6),
-        Text(
-          label,
-          style: textTheme.bodySmall?.copyWith(color: k.inkSecondary),
-        ),
-      ],
+          const SizedBox(height: 2),
+          Text(
+            label,
+            style: TextStyle(
+              fontFamily: AppTheme.fontBody,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: k.inkSecondary,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

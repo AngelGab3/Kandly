@@ -598,12 +598,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Papel Claro'), findsAtLeastNWidgets(1));
-      expect(find.text('Tinta Oscura'), findsAtLeastNWidgets(1));
-      expect(find.text('Azul Estudio'), findsAtLeastNWidgets(1));
-      expect(find.text('Noche Nórdica'), findsAtLeastNWidgets(1));
-      expect(find.text('Bosque Salvia'), findsAtLeastNWidgets(1));
-      expect(find.text('Sepia Académico'), findsAtLeastNWidgets(1));
+      expect(find.text('Durazno Crema'), findsAtLeastNWidgets(1));
+      expect(find.text('Cacao Nocturno'), findsAtLeastNWidgets(1));
+      expect(find.text('Cielo Algodón'), findsAtLeastNWidgets(1));
+      expect(find.text('Noche Índigo'), findsAtLeastNWidgets(1));
+      expect(find.text('Matcha Latte'), findsAtLeastNWidgets(1));
+      expect(find.text('Lavanda Miel'), findsAtLeastNWidgets(1));
     });
 
     testWidgets('LibraryScreen renders Editar multi-select delete and Generar ahora actions', (tester) async {

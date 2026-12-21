@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import tempfile
+import threading
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -452,12 +453,17 @@ def generate_flashcards_now(
     language: str,
     router: LlmPort,
     vault: VaultRepository,
+    db_lock: threading.Lock | None = None,
 ) -> GenerateFlashcardsNowResponse:
     """Immediately distill flashcards from selected folders or notebooks without waiting for nightly cron."""
-    target_nbs = vault.list_notebooks_for_flashcard_generation(
-        folder_ids=folder_ids,
-        notebook_ids=notebook_ids,
-    )
+    from studio_worker.adapters.local_models import get_local_registry
+
+    lock_ctx = db_lock if db_lock is not None else contextlib.nullcontext()
+    with lock_ctx:
+        target_nbs = vault.list_notebooks_for_flashcard_generation(
+            folder_ids=folder_ids,
+            notebook_ids=notebook_ids,
+        )
     if not target_nbs:
         return GenerateFlashcardsNowResponse(
             ok=True,
@@ -471,8 +477,16 @@ def generate_flashcards_now(
     processed = 0
     lang_label = "academic Spanish" if language == "es" else "academic English"
 
+    # Never trigger a slow HuggingFace fastembed download during interactive generation;
+    # only embed if the local embedding model is already warm in RAM.
+    embed_loaded_in_ram = False
+    with contextlib.suppress(Exception):
+        reg_status = get_local_registry().status()
+        embed_loaded_in_ram = bool(reg_status.get("embeddings", {}).get("loaded"))
+
     for nb_summary in target_nbs:
-        doc = vault.get_studio_notebook(str(nb_summary["id"]))
+        with lock_ctx:
+            doc = vault.get_studio_notebook(str(nb_summary["id"]))
         if doc is None:
             continue
         content_parts: list[str] = []
@@ -523,14 +537,16 @@ def generate_flashcards_now(
                 raw_cards = []
 
         embed_ready = False
-        with contextlib.suppress(KeyError):
-            embed_ready = router.has_ready_model("embeddings")
+        if embed_loaded_in_ram:
+            with contextlib.suppress(KeyError):
+                embed_ready = router.has_ready_model("embeddings")
 
         def _embed_fn(texts: list[str]) -> list[list[float]]:
             return router.embed_texts(texts)
 
         if not raw_cards:
-            existing_concepts = vault.list_concepts_for_notebook(None)
+            with lock_ctx:
+                existing_concepts = vault.list_concepts_for_notebook(None)
             local_res = distill_flashcards_locally(
                 title=str(doc["title"]),
                 subject_area=str(doc["subject_area"]),
@@ -554,16 +570,17 @@ def generate_flashcards_now(
             except Exception:
                 concept_embedding = []
 
-        concept_id = vault.insert_concept(
-            notebook_id=str(doc["id"]),
-            page_id=first_page_id,
-            title=concept_title,
-            subject_area=str(doc["subject_area"]),
-            language=language,
-            summary_latex=summary_latex,
-            importance_score=0.82,
-            embedding=concept_embedding,
-        )
+        with lock_ctx:
+            concept_id = vault.insert_concept(
+                notebook_id=str(doc["id"]),
+                page_id=first_page_id,
+                title=concept_title,
+                subject_area=str(doc["subject_area"]),
+                language=language,
+                summary_latex=summary_latex,
+                importance_score=0.82,
+                embedding=concept_embedding,
+            )
         for rc in raw_cards:
             archetype = str(rc.get("archetype", "oral_synthesis"))
             if archetype not in ("oral_synthesis", "hypothesis_breaker", "visual_prediction", "semantic_bridge"):
@@ -602,8 +619,9 @@ def generate_flashcards_now(
                 "status": "active",
                 "anchor_page_id": first_page_id,
             }
-            vault.insert_card(card_payload, create_initial_fsrs_state())
-            vault.write_card_markdown(card_payload)
+            with lock_ctx:
+                vault.insert_card(card_payload, create_initial_fsrs_state())
+                vault.write_card_markdown(card_payload)
             created_ids.append(cid)
 
     return GenerateFlashcardsNowResponse(

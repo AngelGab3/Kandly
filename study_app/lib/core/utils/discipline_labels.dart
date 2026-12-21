@@ -10,8 +10,9 @@ String humanSubjectLabel(String rawArea) {
   }
   if (s == 'physics') return 'Física';
   if (s == 'mathematics') return 'Matemáticas';
-  if (s == 'computer_science') return 'Computación';
-  final clean = trimmed.replaceAll('_', ' ');
+  if (s == 'computer_science' || s == 'computerscience') return 'Computación';
+  final clean = trimmed.replaceAll('_', ' ').trim();
+  if (clean.isEmpty) return '';
   return clean[0].toUpperCase() + clean.substring(1);
 }
 

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/di/providers.dart';
+import '../../core/platform/focus_sound_engine.dart';
 
 enum FocusTimerMode {
   timer('Temporizador'),
@@ -44,6 +45,9 @@ class PomodoroState {
     this.timerTotalSeconds = 25 * 60,
     this.stopwatchSeconds = 0,
     this.soundEnabled = true,
+    this.focusEndChime = FocusChimeId.zenBowl,
+    this.breakEndChime = FocusChimeId.softHarp,
+    this.ambientSound = FocusAmbientSound.none,
     this.isRunning = false,
     this.completedCycles = 0,
     this.todayFocusMinutes = 0,
@@ -64,6 +68,9 @@ class PomodoroState {
   final int timerTotalSeconds;
   final int stopwatchSeconds;
   final bool soundEnabled;
+  final FocusChimeId focusEndChime;
+  final FocusChimeId breakEndChime;
+  final FocusAmbientSound ambientSound;
   final bool isRunning;
   final int completedCycles;
   final int todayFocusMinutes;
@@ -113,6 +120,9 @@ class PomodoroState {
     int? timerTotalSeconds,
     int? stopwatchSeconds,
     bool? soundEnabled,
+    FocusChimeId? focusEndChime,
+    FocusChimeId? breakEndChime,
+    FocusAmbientSound? ambientSound,
     bool? isRunning,
     int? completedCycles,
     int? todayFocusMinutes,
@@ -132,6 +142,9 @@ class PomodoroState {
     timerTotalSeconds: timerTotalSeconds ?? this.timerTotalSeconds,
     stopwatchSeconds: stopwatchSeconds ?? this.stopwatchSeconds,
     soundEnabled: soundEnabled ?? this.soundEnabled,
+    focusEndChime: focusEndChime ?? this.focusEndChime,
+    breakEndChime: breakEndChime ?? this.breakEndChime,
+    ambientSound: ambientSound ?? this.ambientSound,
     isRunning: isRunning ?? this.isRunning,
     completedCycles: completedCycles ?? this.completedCycles,
     todayFocusMinutes: todayFocusMinutes ?? this.todayFocusMinutes,
@@ -142,6 +155,9 @@ class PomodoroState {
 class PomodoroNotifier extends Notifier<PomodoroState> {
   static const _kFocusMinKey = 'kandly_pomodoro_today_min';
   static const _kFocusDateKey = 'kandly_pomodoro_date';
+  static const _kFocusChimeKey = 'kandly_pomo_focus_chime_v1';
+  static const _kBreakChimeKey = 'kandly_pomo_break_chime_v1';
+  static const _kAmbientKey = 'kandly_pomo_ambient_v1';
   Timer? _ticker;
 
   @override
@@ -149,6 +165,7 @@ class PomodoroNotifier extends Notifier<PomodoroState> {
     ref.onDispose(() {
       _ticker?.cancel();
       _ticker = null;
+      FocusSoundEngine.setAmbient(FocusAmbientSound.none, active: false);
     });
     final prefs = ref.watch(sharedPreferencesProvider);
     final todayStr = _todayKey();
@@ -156,7 +173,18 @@ class PomodoroNotifier extends Notifier<PomodoroState> {
     final savedMin = savedDate == todayStr
         ? (prefs.getInt(_kFocusMinKey) ?? 0)
         : 0;
-    return PomodoroState(todayFocusMinutes: savedMin);
+    final focusChime = FocusChimeId.fromWire(prefs.getString(_kFocusChimeKey));
+    final breakChimeWire = prefs.getString(_kBreakChimeKey);
+    final breakChime = breakChimeWire == null
+        ? FocusChimeId.softHarp
+        : FocusChimeId.fromWire(breakChimeWire);
+    final ambient = FocusAmbientSound.fromWire(prefs.getString(_kAmbientKey));
+    return PomodoroState(
+      todayFocusMinutes: savedMin,
+      focusEndChime: focusChime,
+      breakEndChime: breakChime,
+      ambientSound: ambient,
+    );
   }
 
   String _todayKey() {
@@ -164,16 +192,55 @@ class PomodoroNotifier extends Notifier<PomodoroState> {
     return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
   }
 
+  void _syncAmbient({required bool active}) {
+    FocusSoundEngine.setAmbient(
+      state.ambientSound,
+      active: active && state.soundEnabled,
+    );
+  }
+
   void setMode(FocusTimerMode nextMode) {
     if (state.mode == nextMode) return;
     _ticker?.cancel();
     _ticker = null;
     state = state.copyWith(mode: nextMode, isRunning: false);
+    _syncAmbient(active: false);
   }
 
   void toggleSound() {
     HapticFeedback.selectionClick();
     state = state.copyWith(soundEnabled: !state.soundEnabled);
+    _syncAmbient(active: state.isRunning);
+  }
+
+  void setFocusEndChime(FocusChimeId chime, {bool preview = true}) {
+    HapticFeedback.selectionClick();
+    state = state.copyWith(focusEndChime: chime);
+    ref.read(sharedPreferencesProvider).setString(_kFocusChimeKey, chime.wire);
+    if (preview) {
+      FocusSoundEngine.playChime(chime);
+    }
+  }
+
+  void setBreakEndChime(FocusChimeId chime, {bool preview = true}) {
+    HapticFeedback.selectionClick();
+    state = state.copyWith(breakEndChime: chime);
+    ref.read(sharedPreferencesProvider).setString(_kBreakChimeKey, chime.wire);
+    if (preview) {
+      FocusSoundEngine.playChime(chime);
+    }
+  }
+
+  void setAmbientSound(FocusAmbientSound ambient) {
+    HapticFeedback.selectionClick();
+    state = state.copyWith(ambientSound: ambient);
+    ref.read(sharedPreferencesProvider).setString(_kAmbientKey, ambient.wire);
+    _syncAmbient(active: state.isRunning);
+  }
+
+  void previewChime(FocusChimeId chime) {
+    HapticFeedback.selectionClick();
+    FocusSoundEngine.playChime(chime);
   }
 
   void setTimerDuration({int? hours, int? minutes, int? seconds}) {
@@ -221,6 +288,7 @@ class PomodoroNotifier extends Notifier<PomodoroState> {
     if (state.isRunning) return;
     HapticFeedback.selectionClick();
     state = state.copyWith(isRunning: true, pillVisible: true);
+    _syncAmbient(active: true);
     _ticker?.cancel();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
   }
@@ -229,11 +297,13 @@ class PomodoroNotifier extends Notifier<PomodoroState> {
     _ticker?.cancel();
     _ticker = null;
     state = state.copyWith(isRunning: false);
+    _syncAmbient(active: false);
   }
 
   void reset() {
     _ticker?.cancel();
     _ticker = null;
+    _syncAmbient(active: false);
     switch (state.mode) {
       case FocusTimerMode.stopwatch:
         state = state.copyWith(stopwatchSeconds: 0, isRunning: false);
@@ -295,8 +365,9 @@ class PomodoroNotifier extends Notifier<PomodoroState> {
           isRunning: false,
           todayFocusMinutes: nextTodayMin,
         );
+        _syncAmbient(active: false);
         if (state.soundEnabled) {
-          SystemSound.play(SystemSoundType.alert);
+          FocusSoundEngine.playChime(state.focusEndChime);
           ref.read(localNotificationServiceProvider).showImmediateNotification(
             title: 'Temporizador finalizado',
             body: 'Completaste tu bloque de estudio en Kandly.',
@@ -343,9 +414,12 @@ class PomodoroNotifier extends Notifier<PomodoroState> {
       completedCycles: nextCycles,
       todayFocusMinutes: nextTodayMin,
     );
+    _syncAmbient(active: false);
 
     if (awardMinutes && state.soundEnabled) {
-      SystemSound.play(SystemSoundType.alert);
+      FocusSoundEngine.playChime(
+        wasFocus ? state.focusEndChime : state.breakEndChime,
+      );
       ref.read(localNotificationServiceProvider).showImmediateNotification(
         title: wasFocus
             ? 'Pomodoro completado · ¡Buen trabajo!'

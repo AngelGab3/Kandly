@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'kandly_theme.dart';
 
 class AppTheme {
-  static const fontDisplay = 'Fraunces';
-  static const fontBody = 'Inter';
+  static const fontDisplay = 'Nunito';
+  static const fontBody = 'PlusJakartaSans';
   static const fontMono = 'JetBrainsMono';
 
   /// Monospace style strictly for raw LaTeX, code, server URLs, and tabular figures.
@@ -53,71 +53,70 @@ class AppTheme {
     );
 
     final textTheme = TextTheme(
-      // Large Title (Hoy, Biblioteca, Ajustes, Sesión completada)
+      // Large Title (Hoy, Cuadernos, Biblioteca, Ajustes, Sesión completada)
       displayLarge: TextStyle(
         fontFamily: fontDisplay,
-        fontSize: 34,
-        height: 1.15,
-        letterSpacing: -0.6,
-        fontWeight: FontWeight.w600,
+        fontSize: 33,
+        height: 1.12,
+        letterSpacing: -0.5,
+        fontWeight: FontWeight.w800,
         color: k.inkPrimary,
       ),
-      // Concept Title (títulos de concepto)
+      // Concept Title (títulos de concepto y portada)
       headlineLarge: TextStyle(
         fontFamily: fontDisplay,
-        fontSize: 28,
-        height: 1.20,
-        letterSpacing: -0.4,
-        fontWeight: FontWeight.w600,
+        fontSize: 27,
+        height: 1.18,
+        letterSpacing: -0.35,
+        fontWeight: FontWeight.w700,
         color: k.inkPrimary,
       ),
       // Title 2 (encabezados de sección o tarjetas principales)
       headlineMedium: TextStyle(
-        fontFamily: fontBody,
+        fontFamily: fontDisplay,
         fontSize: 22,
-        height: 1.25,
-        letterSpacing: -0.3,
-        fontWeight: FontWeight.w600,
+        height: 1.22,
+        letterSpacing: -0.25,
+        fontWeight: FontWeight.w700,
         color: k.inkPrimary,
       ),
       // Title 3 (subsecciones y diálogos)
       titleLarge: TextStyle(
-        fontFamily: fontBody,
+        fontFamily: fontDisplay,
         fontSize: 20,
-        height: 1.28,
-        letterSpacing: -0.2,
-        fontWeight: FontWeight.w600,
+        height: 1.25,
+        letterSpacing: -0.15,
+        fontWeight: FontWeight.w700,
         color: k.inkPrimary,
       ),
       // Headline
       titleMedium: TextStyle(
-        fontFamily: fontBody,
+        fontFamily: fontDisplay,
         fontSize: 17,
-        height: 1.35,
-        letterSpacing: -0.15,
-        fontWeight: FontWeight.w600,
+        height: 1.32,
+        fontWeight: FontWeight.w700,
         color: k.inkPrimary,
       ),
       // Subheadline semibold
       titleSmall: TextStyle(
-        fontFamily: fontBody,
+        fontFamily: fontDisplay,
         fontSize: 15,
-        height: 1.40,
-        fontWeight: FontWeight.w600,
+        height: 1.36,
+        fontWeight: FontWeight.w700,
         color: k.inkSecondary,
       ),
       // Body
       bodyLarge: TextStyle(
         fontFamily: fontBody,
-        fontSize: 17,
-        height: 1.55,
+        fontSize: 16.5,
+        height: 1.52,
         fontWeight: FontWeight.w400,
         color: k.inkPrimary,
       ),
       // Subheadline / Callout
       bodyMedium: TextStyle(
         fontFamily: fontBody,
-        fontSize: 15,
+        fontSize: 14.5,
         height: 1.45,
         fontWeight: FontWeight.w400,
         color: k.inkSecondary,
@@ -127,42 +126,45 @@ class AppTheme {
         fontFamily: fontBody,
         fontSize: 13,
         height: 1.38,
-        fontWeight: FontWeight.w400,
+        fontWeight: FontWeight.w500,
         color: k.inkMuted,
       ),
       labelLarge: TextStyle(
-        fontFamily: fontBody,
+        fontFamily: fontDisplay,
         fontSize: 15,
-        height: 1.33,
-        fontWeight: FontWeight.w600,
+        height: 1.28,
+        fontWeight: FontWeight.w700,
         color: k.inkPrimary,
       ),
       labelMedium: TextStyle(
         fontFamily: fontBody,
         fontSize: 13,
-        height: 1.35,
-        fontWeight: FontWeight.w500,
+        height: 1.32,
+        fontWeight: FontWeight.w600,
         color: k.inkSecondary,
       ),
       // Caption
       labelSmall: TextStyle(
         fontFamily: fontBody,
         fontSize: 12,
-        height: 1.33,
+        height: 1.3,
         letterSpacing: 0.1,
-        fontWeight: FontWeight.w500,
+        fontWeight: FontWeight.w600,
         color: k.inkMuted,
       ),
     );
 
     final pillShape = const StadiumBorder();
+    final roundedButtonShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(18),
+    );
     final cardShape = ContinuousRectangleBorder(
-      borderRadius: BorderRadius.circular(28),
+      borderRadius: BorderRadius.circular(34),
       side: BorderSide(color: k.borderSubtle),
     );
     final inputBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
-      borderSide: BorderSide(color: k.borderSubtle),
+      borderRadius: BorderRadius.circular(18),
+      borderSide: BorderSide(color: k.borderSubtle, width: 1.2),
     );
 
     return ThemeData(
@@ -216,25 +218,27 @@ class AppTheme {
           foregroundColor: k.onAccent,
           minimumSize: const Size(48, 48),
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
-          shape: pillShape,
+          shape: roundedButtonShape,
+          elevation: 0,
           textStyle: const TextStyle(
-            fontFamily: fontBody,
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
+            fontFamily: fontDisplay,
+            fontSize: 15.5,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: k.inkPrimary,
+          backgroundColor: k.surfaceRaised,
           minimumSize: const Size(44, 44),
-          side: BorderSide(color: k.borderStrong),
+          side: BorderSide(color: k.borderStrong, width: 1.2),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
-          shape: pillShape,
+          shape: roundedButtonShape,
           textStyle: const TextStyle(
-            fontFamily: fontBody,
+            fontFamily: fontDisplay,
             fontSize: 15,
-            fontWeight: FontWeight.w500,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),
@@ -244,29 +248,36 @@ class AppTheme {
           minimumSize: const Size(44, 44),
           shape: pillShape,
           textStyle: const TextStyle(
-            fontFamily: fontBody,
+            fontFamily: fontDisplay,
             fontSize: 15,
-            fontWeight: FontWeight.w500,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),
+      chipTheme: ChipThemeData(
+        backgroundColor: k.surfaceRaised,
+        selectedColor: k.accentSoft,
+        side: BorderSide(color: k.borderSubtle),
+        shape: const StadiumBorder(),
+        labelStyle: textTheme.labelMedium,
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: k.surfaceSunken,
+        fillColor: k.surfaceRaised,
         border: inputBorder,
         enabledBorder: inputBorder,
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: k.accent, width: 1.5),
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide(color: k.accent, width: 1.8),
         ),
         contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: k.inkPrimary,
         contentTextStyle: textTheme.bodyMedium?.copyWith(color: k.surface),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       ),
     );
   }

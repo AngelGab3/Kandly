@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/kandly_theme.dart';
 import 'session_step.dart';
 
@@ -25,42 +26,46 @@ class SessionTopBar extends StatelessWidget {
     final k = context.kandly;
     final textTheme = Theme.of(context).textTheme;
     final hasCards = totalCount > 0;
-    final progress = hasCards ? (currentIndex + 1) / totalCount : 0.0;
+    final progress =
+        hasCards ? ((currentIndex + 1) / totalCount).clamp(0.0, 1.0) : 0.0;
 
     return Container(
       decoration: BoxDecoration(
-        color: k.surface,
+        color: k.surfaceRaised.withValues(alpha: k.isDark ? 0.92 : 0.94),
         border: Border(bottom: BorderSide(color: k.borderSubtle)),
+        boxShadow: k.elevationSoft,
       ),
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Row(
             children: [
               Semantics(
                 button: true,
                 label: 'Volver a Hoy',
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(12),
                   onTap: onBack,
                   child: Container(
-                    constraints: const BoxConstraints(minHeight: 44),
+                    constraints: const BoxConstraints(minHeight: 40),
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
                           CupertinoIcons.chevron_back,
-                          size: 18,
+                          size: 17,
                           color: k.accentInk,
                         ),
                         const SizedBox(width: 4),
                         Text(
                           'Hoy',
-                          style: textTheme.bodyMedium?.copyWith(
+                          style: TextStyle(
+                            fontFamily: AppTheme.fontDisplay,
+                            fontSize: 15,
                             color: k.accentInk,
-                            fontWeight: FontWeight.w500,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ],
@@ -68,19 +73,19 @@ class SessionTopBar extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 14),
               if (hasCards)
                 Expanded(
                   child: Center(
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 340),
+                      constraints: const BoxConstraints(maxWidth: 380),
                       child: Row(
                         children: [
                           Text(
                             '${currentIndex + 1} de $totalCount',
-                            style: textTheme.bodyMedium?.copyWith(
+                            style: textTheme.labelMedium?.copyWith(
                               color: k.inkPrimary,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w700,
                               fontFeatures: const [
                                 FontFeature.tabularFigures(),
                               ],
@@ -88,14 +93,53 @@ class SessionTopBar extends StatelessWidget {
                           ),
                           const SizedBox(width: 12),
                           Expanded(
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(999),
-                              child: LinearProgressIndicator(
-                                value: progress.clamp(0.0, 1.0),
-                                minHeight: 4,
-                                backgroundColor: k.surfaceSunken,
-                                valueColor: AlwaysStoppedAnimation(k.accent),
-                              ),
+                            child: LayoutBuilder(
+                              builder: (context, constraints) {
+                                final fillWidth =
+                                    constraints.maxWidth * progress;
+                                return Container(
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    color: k.surfaceSunken,
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: k.borderSubtle,
+                                      width: 0.8,
+                                    ),
+                                  ),
+                                  alignment: Alignment.centerLeft,
+                                  child: AnimatedContainer(
+                                    duration:
+                                        const Duration(milliseconds: 240),
+                                    curve: Curves.easeOutCubic,
+                                    width: fillWidth.clamp(
+                                      12.0,
+                                      constraints.maxWidth,
+                                    ),
+                                    height: 10,
+                                    decoration: BoxDecoration(
+                                      color: k.accent,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Align(
+                                      alignment: Alignment.topCenter,
+                                      child: Container(
+                                        margin: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 2,
+                                        ),
+                                        height: 2,
+                                        decoration: BoxDecoration(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.35),
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
                           ),
                         ],
@@ -128,8 +172,8 @@ class SessionTopBar extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: textTheme.bodySmall?.copyWith(
-                            color: k.inkMuted,
-                            fontWeight: FontWeight.w500,
+                            color: k.inkSecondary,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),

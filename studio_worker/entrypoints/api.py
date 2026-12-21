@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import html
 import mimetypes
 import os
 import tempfile
@@ -17,7 +18,7 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 from studio_worker.adapters.llm_router import LlmPort, ModelRouter
 from studio_worker.adapters.local_models import (
@@ -26,7 +27,11 @@ from studio_worker.adapters.local_models import (
     get_process_rss_mb,
 )
 from studio_worker.adapters.obsidian_pdf_materializer import notebook_vault_dir, safe_fs_name
-from studio_worker.adapters.terminal_qr import get_lan_ipv4
+from studio_worker.adapters.terminal_qr import (
+    build_kandly_connect_uri,
+    get_lan_ipv4,
+    render_qr_svg,
+)
 from studio_worker.adapters.vault_sqlite import VaultRepository
 from studio_worker.config import AppConfig, load_app_config
 from studio_worker.domain.contracts import (
@@ -34,6 +39,7 @@ from studio_worker.domain.contracts import (
     CardsListResponse,
     DesktopBonjourInfo,
     DesktopBridgeInfo,
+    DesktopFlashcardsTodayResponse,
     DesktopFsrsInfo,
     DesktopIpadInfo,
     DesktopLocalModelsInfo,
@@ -51,6 +57,8 @@ from studio_worker.domain.contracts import (
     OverrideRatingResponse,
     PencilToLatexRequest,
     PencilToLatexResponse,
+    SyncCardsBatchRequest,
+    SyncCardsBatchResponse,
     UnloadModelsRequest,
     UnloadModelsResponse,
 )
@@ -317,6 +325,204 @@ def create_app(
             ),
         )
 
+    @app.get("/api/desktop/qr", include_in_schema=False)
+    def desktop_qr_page(request: Request) -> HTMLResponse:
+        _require_loopback(request)
+        lan_ip = get_lan_ipv4(
+            None if runtime.host in ("0.0.0.0", "127.0.0.1", "::") else runtime.host
+        )
+        token = get_or_create_bridge_token()
+        connect_uri = build_kandly_connect_uri(lan_ip, runtime.port, token=token)
+        lan_url = f"http://{lan_ip}:{runtime.port}"
+        web_url = f"http://127.0.0.1:{runtime.port}/"
+        qr_svg = render_qr_svg(connect_uri, quiet_zone=4, module_size=8)
+        bonjour_text = "_kandly._tcp activo" if runtime.bonjour_active else "Solo red local"
+
+        safe_lan_url = html.escape(lan_url)
+        safe_web_url = html.escape(web_url)
+        safe_bonjour = html.escape(bonjour_text)
+        safe_uri = html.escape(connect_uri)
+
+        page = f"""<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Conectar iPad a Kandly</title>
+  <style>
+    :root {{
+      color-scheme: light;
+    }}
+    * {{ box-sizing: border-box; }}
+    body {{
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: #f8f2ea;
+      color: #2c2420;
+      font-family: -apple-system, BlinkMacSystemFont, "Plus Jakarta Sans", "SF Pro Text", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }}
+    .card {{
+      width: 100%;
+      max-width: 400px;
+      background: #fffcf7;
+      border: 1px solid rgba(44, 36, 32, 0.1);
+      border-radius: 24px;
+      padding: 28px 26px 24px;
+      box-shadow: 0 18px 46px rgba(84, 58, 41, 0.1);
+      text-align: center;
+    }}
+    h1 {{
+      margin: 0 0 8px;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }}
+    p.subtitle {{
+      margin: 0 0 20px;
+      font-size: 13.5px;
+      line-height: 1.5;
+      color: #6b5b52;
+    }}
+    .qr-box {{
+      display: inline-flex;
+      padding: 12px;
+      background: #ffffff;
+      border: 1px solid rgba(44, 36, 32, 0.08);
+      border-radius: 18px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+      margin-bottom: 18px;
+    }}
+    .qr-box svg {{
+      display: block;
+      width: 248px;
+      height: 248px;
+      max-width: 100%;
+    }}
+    .meta {{
+      text-align: left;
+      background: #f4ebe0;
+      border-radius: 14px;
+      padding: 12px 14px;
+      margin-bottom: 18px;
+      display: grid;
+      gap: 8px;
+      font-size: 12.5px;
+    }}
+    .meta-row {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }}
+    .meta-label {{
+      color: #77655b;
+      flex-shrink: 0;
+    }}
+    .meta-val {{
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: #2c2420;
+      word-break: break-all;
+      text-align: right;
+    }}
+    .btn-row {{
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }}
+    .btn-primary, .btn-secondary {{
+      appearance: none;
+      border: none;
+      border-radius: 999px;
+      padding: 10px 18px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: transform 100ms ease, opacity 140ms ease;
+    }}
+    .btn-primary {{
+      background: #c77654;
+      color: #fffcf7;
+      box-shadow: 0 3px 0 #9f583a;
+    }}
+    .btn-primary:active {{
+      transform: translateY(1px);
+    }}
+    .btn-secondary {{
+      background: #efe3d5;
+      color: #2c2420;
+    }}
+    .btn-primary:hover, .btn-secondary:hover {{
+      opacity: 0.92;
+    }}
+    .hint {{
+      margin-top: 14px;
+      font-size: 11px;
+      color: #8a786e;
+      word-break: break-all;
+    }}
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Conectar iPad a Kandly</h1>
+    <p class="subtitle">En tu iPad abre Kandly → Ajustes y escanea este código en el mismo Wi-Fi.</p>
+    <div class="qr-box">{qr_svg}</div>
+    <div class="meta">
+      <div class="meta-row">
+        <span class="meta-label">URL local</span>
+        <span class="meta-val" id="lan-url">{safe_lan_url}</span>
+      </div>
+      <div class="meta-row">
+        <span class="meta-label">Bonjour</span>
+        <span class="meta-val">{safe_bonjour}</span>
+      </div>
+    </div>
+    <div class="btn-row">
+      <a class="btn-primary" href="{safe_web_url}">Abrir Kandly en el navegador</a>
+      <button class="btn-secondary" id="copy-btn" type="button">Copiar URL</button>
+    </div>
+    <div class="hint">{safe_uri}</div>
+  </main>
+  <script>
+    const copyBtn = document.getElementById('copy-btn');
+    copyBtn.addEventListener('click', async () => {{
+      const url = document.getElementById('lan-url').textContent.trim();
+      try {{
+        await navigator.clipboard.writeText(url);
+        copyBtn.textContent = 'URL copiada';
+        setTimeout(() => {{ copyBtn.textContent = 'Copiar URL'; }}, 1800);
+      }} catch (_) {{
+        copyBtn.textContent = 'No se pudo copiar';
+      }}
+    }});
+  </script>
+</body>
+</html>
+"""
+        return HTMLResponse(content=page)
+
+    @app.get("/api/desktop/flashcards", response_model=DesktopFlashcardsTodayResponse)
+    def desktop_flashcards_today(
+        request: Request,
+        limit: int = Query(default=5, ge=1, le=20),
+    ) -> DesktopFlashcardsTodayResponse:
+        _require_loopback(request)
+        with vault_lock:
+            vault = _open_vault()
+            try:
+                data = vault.get_desktop_flashcards_today(limit=limit)
+            finally:
+                vault.close()
+        return DesktopFlashcardsTodayResponse(**data)
+
     @app.post("/api/local-models/unload", response_model=UnloadModelsResponse)
     def unload_local_models(
         request: Request,
@@ -382,6 +588,16 @@ def create_app(
             deleted_count=len(deleted),
             deleted_ids=deleted,
         )
+
+    @app.post("/cards/sync-batch", response_model=SyncCardsBatchResponse)
+    def sync_cards_batch(body: SyncCardsBatchRequest) -> SyncCardsBatchResponse:
+        with vault_lock:
+            vault = _open_vault()
+            try:
+                res = vault.upsert_synced_cards([c.model_dump() for c in body.cards])
+            finally:
+                vault.close()
+        return SyncCardsBatchResponse(ok=True, **res)
 
     @app.get("/graphics/{card_id}/{filename}")
     def get_graphic(card_id: str, filename: str) -> FileResponse:
@@ -653,7 +869,29 @@ def create_app(
         else:
             guessed, _ = mimetypes.guess_type(str(candidate))
             media_type = guessed or "application/octet-stream"
-        return FileResponse(candidate, media_type=media_type)
+
+        rel_str = str(candidate.relative_to(web_root)).replace("\\", "/")
+        name = candidate.name
+        if name in (
+            "index.html",
+            "flutter_bootstrap.js",
+            "version.json",
+            "kandly_sw.js",
+            "flutter_service_worker.js",
+        ):
+            cache_control = "no-cache, must-revalidate"
+        elif rel_str.startswith(("assets/", "canvaskit/", "icons/")):
+            cache_control = "public, max-age=86400"
+        elif name in ("main.dart.js", "sqlite3.wasm", "drift_worker.js", "flutter.js"):
+            cache_control = "public, max-age=300, must-revalidate"
+        else:
+            cache_control = "public, max-age=300"
+
+        return FileResponse(
+            candidate,
+            media_type=media_type,
+            headers={"Cache-Control": cache_control},
+        )
 
     return app
 

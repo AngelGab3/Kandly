@@ -295,15 +295,22 @@ class NotebookRepository {
               .map(StudioNotebook.fromJson)
               .toList();
           for (final nb in remote) {
-            final existing = await _db.loadLocalNotebookDocument(nb.id);
-            await _db.upsertLocalNotebook(
-              existing != null
-                  ? nb.copyWith(pages: existing.pages)
-                  : nb,
-            );
+            try {
+              final existing = await _db.loadLocalNotebookDocument(nb.id);
+              await _db.upsertLocalNotebook(
+                existing != null
+                    ? nb.copyWith(pages: existing.pages)
+                    : nb,
+              );
+            } catch (_) {}
           }
-          final merged = await _db.loadLocalNotebooks();
-          return (notebooks: merged, transport: transport);
+          try {
+            final merged = await _db.loadLocalNotebooks();
+            if (merged.isNotEmpty || remote.isEmpty) {
+              return (notebooks: merged, transport: transport);
+            }
+          } catch (_) {}
+          return (notebooks: remote, transport: transport);
         }
       } catch (_) {}
     } else if (transport == StudioTransport.supabaseCloud) {
@@ -441,7 +448,14 @@ class NotebookRepository {
               .map(NotebookFolder.fromJson)
               .toList();
           for (final f in list) {
-            await _db.upsertLocalFolder(f);
+            try {
+              await _db.upsertLocalFolder(f);
+            } catch (_) {}
+          }
+          try {
+            return await _db.loadLocalFolders();
+          } catch (_) {
+            return list;
           }
         }
       } catch (_) {}
@@ -461,12 +475,23 @@ class NotebookRepository {
               .map(NotebookFolder.fromJson)
               .toList();
           for (final f in list) {
-            await _db.upsertLocalFolder(f);
+            try {
+              await _db.upsertLocalFolder(f);
+            } catch (_) {}
+          }
+          try {
+            return await _db.loadLocalFolders();
+          } catch (_) {
+            return list;
           }
         }
       } catch (_) {}
     }
-    return _db.loadLocalFolders();
+    try {
+      return await _db.loadLocalFolders();
+    } catch (_) {
+      return const [];
+    }
   }
 
   Future<NotebookFolder> createFolder({
@@ -704,8 +729,12 @@ class NotebookRepository {
               'title': localDoc.title,
               'subject_area': localDoc.subjectArea,
               'language': localDoc.language,
+              if (localDoc.folderId != null && localDoc.folderId!.isNotEmpty)
+                'folder_id': localDoc.folderId,
               'folder_name': localDoc.folderName,
               'cover_color': localDoc.coverColor,
+              'cover_style': localDoc.coverStyle.wire,
+              'include_in_flashcards': localDoc.includeInFlashcards,
               'default_template': localDoc.defaultTemplate.wire,
               'initial_pages': localDoc.pages.isNotEmpty
                   ? localDoc.pages.length
@@ -807,11 +836,16 @@ class NotebookRepository {
   Future<StudioNotebook?> loadNotebook(String notebookId) async {
     final transport = await detectTransport();
     final cfg = _readConfig();
-    final pendingOps = await _db.loadPendingNotebookOps(notebookId);
+    var pendingOps = const <PendingNotebookOp>[];
+    try {
+      pendingOps = await _db.loadPendingNotebookOps(notebookId);
+    } catch (_) {}
 
     // Flush pending local delta ops before pulling remote so local ink is never overwritten
     if (pendingOps.isNotEmpty) {
-      await flushPendingOps(notebookId: notebookId);
+      try {
+        await flushPendingOps(notebookId: notebookId);
+      } catch (_) {}
     }
 
     if (transport == StudioTransport.localMacLan) {
@@ -823,7 +857,9 @@ class NotebookRepository {
           final doc = StudioNotebook.fromJson(
             jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
           );
-          await _db.upsertLocalNotebook(doc);
+          try {
+            await _db.upsertLocalNotebook(doc);
+          } catch (_) {}
           return doc;
         }
       } catch (_) {}
@@ -833,7 +869,11 @@ class NotebookRepository {
         return cloudDoc;
       }
     }
-    return _db.loadLocalNotebookDocument(notebookId);
+    try {
+      return await _db.loadLocalNotebookDocument(notebookId);
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<StudioNotebook?> _pullNotebookFromSupabase(
@@ -1417,7 +1457,12 @@ class NotebookRepository {
     String? notebookId,
     bool createSnapshot = false,
   }) async {
-    final pending = await _db.loadPendingNotebookOps(notebookId);
+    List<PendingNotebookOp> pending;
+    try {
+      pending = await _db.loadPendingNotebookOps(notebookId);
+    } catch (_) {
+      return 0;
+    }
     if (pending.isEmpty) return 0;
 
     final transport = await detectTransport();
@@ -2039,7 +2084,7 @@ class NotebookRepository {
       );
     }
     throw StateError(
-      'Configura tu clave de Gemini en Ajustes o conecta tu Mac para auditar demostraciones.',
+      'Conecta tu Mac en Ajustes para auditar demostraciones.',
     );
   }
 
@@ -2106,7 +2151,7 @@ class NotebookRepository {
       return res;
     }
     throw StateError(
-      'Compilar gráficos requiere conexión con tu Mac en red local o una clave de Gemini en Ajustes.',
+      'Compilar gráficos requiere conexión con tu Mac en red local.',
     );
   }
 
@@ -2273,6 +2318,7 @@ class NotebookRepository {
     for (final card in cards) {
       await _db.upsertSingleCard(card);
     }
+    await pushLocalCardsToMac(cards);
     return LassoDistillResult(
       conceptId: cards.firstOrNull?.id ?? generateStudioUuid(),
       conceptTitle: cards.firstOrNull?.title ?? nb.title,
@@ -2321,21 +2367,36 @@ class NotebookRepository {
     // 1. Mac LAN fast-path (skipped when testing Local sin IA)
     if (!forceLocalNoAi && transport == StudioTransport.localMacLan) {
       try {
-        final resp = await _client
+        final endpoint = Uri.parse(
+          '${_localBaseUrl(cfg)}/notebooks/${notebook.id}/structured-doc',
+        );
+        final bodyJson = jsonEncode({
+          'page_id': ?pageId,
+          'page_images_base64': pagePngs.map(base64Encode).toList(),
+          'theme_mode': themeMode,
+          'language': notebook.language,
+          'mode': mode.wire,
+        });
+        var resp = await _client
             .post(
-              Uri.parse(
-                '${_localBaseUrl(cfg)}/notebooks/${notebook.id}/structured-doc',
-              ),
+              endpoint,
               headers: {'Content-Type': 'application/json'},
-              body: jsonEncode({
-                'page_id': ?pageId,
-                'page_images_base64': pagePngs.map(base64Encode).toList(),
-                'theme_mode': themeMode,
-                'language': notebook.language,
-                'mode': mode.wire,
-              }),
+              body: bodyJson,
             )
             .timeout(const Duration(seconds: 60));
+        if (resp.statusCode == 404) {
+          final created = await _ensureNotebookExistsOnMac(cfg, notebook);
+          if (created) {
+            await flushPendingOps(notebookId: notebook.id);
+            resp = await _client
+                .post(
+                  endpoint,
+                  headers: {'Content-Type': 'application/json'},
+                  body: bodyJson,
+                )
+                .timeout(const Duration(seconds: 60));
+          }
+        }
         if (resp.statusCode >= 200 && resp.statusCode < 300) {
           final decoded =
               jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
@@ -2472,7 +2533,7 @@ class NotebookRepository {
       md = '# ${notebook.title}\n\n'
           '> **Nota editorial:** Se detectaron $strokesCount trazos manuscritos. '
           'En iPad/Mac con Apple Vision el reconocimiento de texto funciona 100% local, '
-          'o añade una clave de Gemini en **Ajustes** para ecuaciones LaTeX y diagramas SVG.\n\n$md';
+          'o conecta tu Mac en **Ajustes** para ecuaciones LaTeX y diagramas SVG.\n\n$md';
     }
     await _persistStructuredDocLocally(notebook, pageId: pageId, markdown: md);
     return GenerateStructuredDocResult(
@@ -2512,6 +2573,52 @@ class NotebookRepository {
     }
   }
 
+  Future<int> pushLocalCardsToMac(List<StudyCard> cards) async {
+    if (cards.isEmpty) return 0;
+    final transport = await detectTransport();
+    if (transport != StudioTransport.localMacLan) return 0;
+    final cfg = _readConfig();
+    try {
+      final resp = await _client
+          .post(
+            Uri.parse('${_localBaseUrl(cfg)}/cards/sync-batch'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'cards': [
+                for (final c in cards)
+                  {
+                    'id': c.id,
+                    'title': c.title,
+                    'archetype': c.archetype,
+                    'language': c.language,
+                    'subject_area': c.subjectArea,
+                    'notebook_id': c.notebookId,
+                    'notebook_title': c.notebookTitle,
+                    'page_id': c.pageId,
+                    'prompt_latex': c.promptLatex,
+                    'formal_synthesis_latex': c.formalSynthesisLatex,
+                    'atomic_rubric': c.atomicRubric.toJson(),
+                    'glossary_terms': c.glossaryTerms,
+                    'status': c.status,
+                    if (c.due != null) 'due': c.due,
+                    'reps': c.reps,
+                    'lapses': c.lapses,
+                    if (c.stability != null) 'stability': c.stability,
+                    if (c.difficulty != null) 'difficulty': c.difficulty,
+                  },
+              ],
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final decoded =
+            jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+        return (decoded['synced_count'] as num?)?.toInt() ?? 0;
+      }
+    } catch (_) {}
+    return 0;
+  }
+
   Future<GenerateFlashcardsResult> generateFlashcardsNow({
     List<String> folderIds = const [],
     List<String> notebookIds = const [],
@@ -2525,6 +2632,17 @@ class NotebookRepository {
 
     // 1. Mac LAN fast-path
     if (!noAi && transport == StudioTransport.localMacLan) {
+      try {
+        await flushPendingOps();
+      } catch (_) {}
+      try {
+        for (final nbId in notebookIds) {
+          final localDoc = await _db.loadLocalNotebookDocument(nbId);
+          if (localDoc != null) {
+            await _ensureNotebookExistsOnMac(cfg, localDoc);
+          }
+        }
+      } catch (_) {}
       try {
         final resp = await _client
             .post(
@@ -2588,6 +2706,7 @@ class NotebookRepository {
     }
 
     final createdIds = <String>[];
+    final createdCardsList = <StudyCard>[];
     var skippedDuplicates = 0;
     final nowIso = DateTime.now().toUtc().toIso8601String();
     final allExistingCards = await _db.loadAllCards();
@@ -2689,7 +2808,14 @@ class NotebookRepository {
         existingForNb.add(c);
         allExistingCards.add(c);
         createdIds.add(c.id);
+        createdCardsList.add(c);
       }
+    }
+
+    if (!noAi &&
+        transport == StudioTransport.localMacLan &&
+        createdCardsList.isNotEmpty) {
+      await pushLocalCardsToMac(createdCardsList);
     }
 
     final msg = createdIds.isEmpty && skippedDuplicates > 0

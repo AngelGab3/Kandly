@@ -34,7 +34,7 @@ class MultiProviderAiClient {
     final key = bundle.geminiApiKey.trim();
     if (key.isEmpty) {
       throw StateError(
-        'Configura tu clave API de Gemini en Ajustes o activa el modo local (sin IA).',
+        'Conecta tu Mac en Ajustes o activa el modo 100% local (sin IA).',
       );
     }
     return key;

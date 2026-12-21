@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/appearance_prefs.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/widgets/kandly_anchored_popover.dart';
+import '../../../core/widgets/kandly_icons.dart';
 import '../domain/notebook_models.dart';
 
 const List<Color> kPenPopoverPalette = <Color>[
@@ -262,23 +263,52 @@ class _PenPopoverBodyState extends ConsumerState<_PenPopoverBody> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          SizedBox(
-                            height: 18,
-                            width: 60,
-                            child: CustomPaint(
-                              painter: _MiniWavePreviewPainter(
-                                color: _penTool == mode
-                                    ? k.accentInk
-                                    : k.inkPrimary,
-                                strokeWidth: mode == CanvasToolMode.brush
-                                    ? 3.8
-                                    : 2.2,
-                                toolMode: mode,
-                                coreColor: _penTool == mode
-                                    ? k.accentSoft
-                                    : k.surfaceSecondary,
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              if (mode == CanvasToolMode.fountainPen ||
+                                  mode == CanvasToolMode.technicalPen ||
+                                  mode == CanvasToolMode.brush ||
+                                  mode == CanvasToolMode.pencil) ...[
+                                KandlyGlyphIcon(
+                                  glyph: switch (mode) {
+                                    CanvasToolMode.technicalPen =>
+                                      KandlyGlyph.technicalPen,
+                                    CanvasToolMode.brush =>
+                                      KandlyGlyph.brushPen,
+                                    CanvasToolMode.pencil =>
+                                      KandlyGlyph.graphitePencil,
+                                    _ => KandlyGlyph.fountainPen,
+                                  },
+                                  size: 14,
+                                  color: _penTool == mode
+                                      ? k.accentInk
+                                      : k.inkSecondary,
+                                  accentColor: k.accent,
+                                ),
+                                const SizedBox(width: 3),
+                              ],
+                              Flexible(
+                                child: SizedBox(
+                                  height: 18,
+                                  child: CustomPaint(
+                                    size: const Size(42, 18),
+                                    painter: _MiniWavePreviewPainter(
+                                      color: _penTool == mode
+                                          ? k.accentInk
+                                          : k.inkPrimary,
+                                      strokeWidth: mode == CanvasToolMode.brush
+                                          ? 3.8
+                                          : 2.2,
+                                      toolMode: mode,
+                                      coreColor: _penTool == mode
+                                          ? k.accentSoft
+                                          : k.surfaceSecondary,
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
+                            ],
                           ),
                           const SizedBox(height: 4),
                           Text(
@@ -521,11 +551,15 @@ class _PenPopoverBodyState extends ConsumerState<_PenPopoverBody> {
           _ToggleRow(
             icon: CupertinoIcons.volume_up,
             title: 'Reproducir sonido de escritura',
-            subtitle: 'Retroalimentación táctil/sonora sutil al escribir en papel',
+            subtitle: 'Sonido táctil distinto por herramienta sobre papel',
             value: writingSound,
             onChanged: (v) =>
                 ref.read(writingSoundEnabledProvider.notifier).setEnabled(v),
           ),
+          if (writingSound) ...[
+            const SizedBox(height: 8),
+            const WritingSoundControls(compact: true),
+          ],
         ],
       ),
     );
@@ -1363,6 +1397,70 @@ class _LabeledSliderRow extends StatelessWidget {
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Shared Volume + Paper Texture selector for tool writing sounds.
+class WritingSoundControls extends ConsumerWidget {
+  const WritingSoundControls({super.key, this.compact = false});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final k = context.kandly;
+    final textTheme = Theme.of(context).textTheme;
+    final volume = ref.watch(writingSoundVolumeProvider);
+    final texture = ref.watch(writingSoundTextureProvider);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Text(
+              'Volumen',
+              style: textTheme.labelSmall?.copyWith(color: k.inkSecondary),
+            ),
+            Expanded(
+              child: Slider(
+                value: volume,
+                min: 0.1,
+                max: 1.0,
+                divisions: 9,
+                onChanged: (v) =>
+                    ref.read(writingSoundVolumeProvider.notifier).setVolume(v),
+              ),
+            ),
+            SizedBox(
+              width: 34,
+              child: Text(
+                '${(volume * 100).round()}%',
+                textAlign: TextAlign.right,
+                style: textTheme.labelSmall?.copyWith(color: k.inkMuted),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Textura de papel',
+          style: textTheme.labelSmall?.copyWith(color: k.inkSecondary),
+        ),
+        const SizedBox(height: 6),
+        _SegmentedPillRow<PaperSoundTexture>(
+          selected: texture,
+          items: const [
+            (PaperSoundTexture.smooth, 'Liso'),
+            (PaperSoundTexture.cotton, 'Algodón'),
+            (PaperSoundTexture.notebook, 'Cuaderno'),
+          ],
+          onSelected: (t) =>
+              ref.read(writingSoundTextureProvider.notifier).setTexture(t),
         ),
       ],
     );
