@@ -233,13 +233,63 @@ class SessionController extends _$SessionController {
     }
   }
 
+  void skipToSelfReview() {
+    final card = state.currentCard;
+    if (card == null || state.submitting || state.isCardCompleted) return;
+    final result = EvaluationResult(
+      status: 'completed',
+      propositionResults: const [],
+      detectedErrors: const [],
+      feedback: state.isOffline
+          ? 'Sin conexión: compara tu recuerdo con la síntesis formal y los puntos clave, luego califica tu repaso abajo.'
+          : 'Autoevaluación directa: compara tu recuerdo con la síntesis formal y los puntos clave, luego califica tu repaso abajo.',
+      suggestedRating: 3,
+      finalRating: null,
+      formalSynthesisLatex: card.formalSynthesisLatex,
+      queuedOffline: state.isOffline,
+    );
+    state = state.copyWith(
+      submitting: false,
+      evaluation: () => result,
+      selectedRating: () => null,
+      errorMsg: () => null,
+    );
+  }
+
   Future<void> overrideRating(int rating) async {
     final card = state.currentCard;
     final eval = state.evaluation;
     if (card == null || eval == null || !eval.isCompleted) return;
     if (state.selectedRating == rating) return;
 
-    state = state.copyWith(selectedRating: () => rating, errorMsg: () => null);
+    final wasUnratedSelfReview =
+        eval.finalRating == null && state.selectedRating == null;
+    final confidence = state.confidence;
+    final localHc = confidence == 3 && rating <= 2;
+
+    var nextCompleted = state.completedTitles;
+    var nextConfCorrect = state.confidentCorrectCount;
+    var nextHcCount = state.hypercorrectionCount;
+    var nextHcTitles = state.hypercorrectionTitles;
+    if (wasUnratedSelfReview) {
+      nextCompleted = [...state.completedTitles, card.title];
+      if (confidence == 3 && rating >= 3) {
+        nextConfCorrect += 1;
+      }
+      if (localHc) {
+        nextHcCount += 1;
+        nextHcTitles = [...state.hypercorrectionTitles, card.title];
+      }
+    }
+
+    state = state.copyWith(
+      selectedRating: () => rating,
+      errorMsg: () => null,
+      completedTitles: nextCompleted,
+      confidentCorrectCount: nextConfCorrect,
+      hypercorrectionCount: nextHcCount,
+      hypercorrectionTitles: nextHcTitles,
+    );
     try {
       final repo = ref.read(backendRepositoryProvider);
       final res = await repo.overrideRating(
@@ -253,7 +303,9 @@ class SessionController extends _$SessionController {
         evaluation: () => eval.copyWith(
           finalRating: rating,
           nextDue: res.nextDue ?? eval.nextDue,
-          hypercorrectionTriggered: res.hypercorrectionTriggered,
+          hypercorrectionTriggered:
+              res.hypercorrectionTriggered || (wasUnratedSelfReview && localHc),
+          queuedOffline: res.queuedOffline || eval.queuedOffline,
         ),
       );
     } catch (e) {
@@ -262,8 +314,16 @@ class SessionController extends _$SessionController {
   }
 
   void advanceOrFinish() {
+    final card = state.currentCard;
+    var nextCompleted = state.completedTitles;
+    if (card != null &&
+        state.selectedRating != null &&
+        state.evaluation?.finalRating == null &&
+        !nextCompleted.contains(card.title)) {
+      nextCompleted = [...nextCompleted, card.title];
+    }
     if (state.hasLastCard) {
-      state = state.copyWith(completed: true);
+      state = state.copyWith(completedTitles: nextCompleted, completed: true);
       return;
     }
     state = state.copyWith(
@@ -274,6 +334,7 @@ class SessionController extends _$SessionController {
       evaluation: () => null,
       selectedRating: () => null,
       errorMsg: () => null,
+      completedTitles: nextCompleted,
     );
   }
 }

@@ -17,6 +17,7 @@ class FsrsRatingBar extends StatelessWidget {
     required this.hasLastCard,
     this.nextDue,
     this.queuedOffline = false,
+    this.isSelfReview = false,
     required this.onRate,
     required this.onNext,
   });
@@ -26,6 +27,7 @@ class FsrsRatingBar extends StatelessWidget {
   final bool hasLastCard;
   final String? nextDue;
   final bool queuedOffline;
+  final bool isSelfReview;
   final ValueChanged<int> onRate;
   final VoidCallback onNext;
 
@@ -35,14 +37,18 @@ class FsrsRatingBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final k = context.kandly;
     final textTheme = Theme.of(context).textTheme;
-    final activeRating = selectedRating ?? suggestedRating;
+    final activeRating = isSelfReview
+        ? selectedRating
+        : (selectedRating ?? suggestedRating);
     final isRegular = MediaQuery.sizeOf(context).width >= 900;
 
-    final nextStatusText = queuedOffline
-        ? 'Guardado sin conexión'
-        : (nextDue != null && nextDue!.isNotEmpty)
-            ? 'Próximo: ${formatDueShort(nextDue)}'
-            : null;
+    final nextStatusText = (isSelfReview && selectedRating == null)
+        ? 'Elige cómo te fue'
+        : queuedOffline
+            ? 'Guardado sin conexión'
+            : (nextDue != null && nextDue!.isNotEmpty)
+                ? 'Próximo: ${formatDueShort(nextDue)}'
+                : null;
 
     final chips = Wrap(
       spacing: 8,
@@ -52,7 +58,7 @@ class FsrsRatingBar extends StatelessWidget {
         for (final rating in _ratings)
           _RatingPill(
             rating: rating,
-            label: rating == suggestedRating
+            label: (!isSelfReview && rating == suggestedRating)
                 ? '${humanRatingLabel(rating)} · Sugerida'
                 : humanRatingLabel(rating),
             selected: activeRating == rating,
@@ -69,7 +75,7 @@ class FsrsRatingBar extends StatelessWidget {
       trailingIcon: hasLastCard
           ? CupertinoIcons.checkmark
           : CupertinoIcons.chevron_right,
-      onPressed: onNext,
+      onPressed: (isSelfReview && selectedRating == null) ? null : onNext,
     );
 
     if (isRegular) {

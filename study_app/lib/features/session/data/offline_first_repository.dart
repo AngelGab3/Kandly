@@ -525,12 +525,44 @@ class OfflineFirstBackendRepository implements BackendRepository {
     }
   }
 
+  String _localNextDueIso(int rating) {
+    final now = DateTime.now().toUtc();
+    return switch (rating) {
+      1 => now.add(const Duration(minutes: 10)).toIso8601String(),
+      2 => now.add(const Duration(days: 1)).toIso8601String(),
+      3 => now.add(const Duration(days: 3)).toIso8601String(),
+      _ => now.add(const Duration(days: 7)).toIso8601String(),
+    };
+  }
+
   @override
   Future<OverrideRatingResult> overrideRating({
     required String cardId,
     required int rating,
     String? reviewLogId,
   }) async {
+    final localNextDue = _localNextDueIso(rating);
+    final noAi = await readLocalOnlyNoAiPref();
+    if (noAi || _config.mode == BackendMode.directGemini) {
+      final logId = reviewLogId ?? 'local_${DateTime.now().microsecondsSinceEpoch}';
+      await _db.recordReviewLocally(
+        logId: logId,
+        cardId: cardId,
+        confidenceLevel: 2,
+        rating: rating,
+        hypercorrectionTriggered: false,
+        feedback: 'Autoevaluación local',
+        nextDue: localNextDue,
+      );
+      return OverrideRatingResult(
+        ok: true,
+        cardId: cardId,
+        reviewLogId: logId,
+        rating: rating,
+        nextDue: localNextDue,
+        reps: 1,
+      );
+    }
     try {
       final OverrideRatingResult res;
       if (_config.mode == BackendMode.localMac) {
@@ -557,11 +589,12 @@ class OfflineFirstBackendRepository implements BackendRepository {
           rating: rating,
           hypercorrectionTriggered: res.hypercorrectionTriggered,
           feedback: '',
-          nextDue: res.nextDue,
+          nextDue: res.nextDue ?? localNextDue,
         );
       }
       return res;
     } catch (_) {
+      final logId = reviewLogId ?? 'queued_${DateTime.now().microsecondsSinceEpoch}';
       await _db.enqueueSyncOperation(
         operation: 'override_rating',
         cardId: cardId,
@@ -571,11 +604,21 @@ class OfflineFirstBackendRepository implements BackendRepository {
           'review_log_id': ?reviewLogId,
         },
       );
+      await _db.recordReviewLocally(
+        logId: logId,
+        cardId: cardId,
+        confidenceLevel: 2,
+        rating: rating,
+        hypercorrectionTriggered: false,
+        feedback: 'Autoevaluación guardada sin conexión',
+        nextDue: localNextDue,
+      );
       return OverrideRatingResult(
         ok: true,
         cardId: cardId,
         reviewLogId: reviewLogId,
         rating: rating,
+        nextDue: localNextDue,
         queuedOffline: true,
       );
     }

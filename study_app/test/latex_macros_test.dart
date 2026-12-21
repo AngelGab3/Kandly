@@ -44,5 +44,20 @@ void main() {
       expect(segs[3].content, r'\braket{\psi}{\psi} = 1');
       expect(segs[4].kind, MathSegmentKind.text);
     });
+
+    test('supports \\(...\\), \\[...\\], and single-newline inline math', () {
+      const sample =
+          'Se cumple \\(\\langle e_i, e_j \\rangle = \\delta_{ij}\\) y\n'
+          '\\[\\|M\\vec{v}\\| = \\|\\vec{v}\\|\\] para \$i\n\\neq j\$.';
+      final segs = splitMathSegments(sample);
+      expect(
+        segs.where((s) => s.kind == MathSegmentKind.inlineMath).map((s) => s.content).toList(),
+        [r'\langle e_i, e_j \rangle = \delta_{ij}', 'i\n\\neq j'],
+      );
+      expect(
+        segs.where((s) => s.kind == MathSegmentKind.displayMath).map((s) => s.content).toList(),
+        [r'\|M\vec{v}\| = \|\vec{v}\|'],
+      );
+    });
   });
 }

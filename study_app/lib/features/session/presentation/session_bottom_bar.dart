@@ -20,6 +20,7 @@ class SessionBottomBar extends StatelessWidget {
     required this.onContinueToAnswer,
     required this.onBackToConfidence,
     required this.onSubmitAnswer,
+    this.onSkipToSelfReview,
     required this.onRate,
     required this.onNextCard,
   });
@@ -31,6 +32,7 @@ class SessionBottomBar extends StatelessWidget {
   final VoidCallback onContinueToAnswer;
   final VoidCallback onBackToConfidence;
   final VoidCallback onSubmitAnswer;
+  final VoidCallback? onSkipToSelfReview;
   final ValueChanged<int> onRate;
   final VoidCallback onNextCard;
 
@@ -56,6 +58,7 @@ class SessionBottomBar extends StatelessWidget {
             hasConfidence: state.confidence != null,
             onBack: onBackToQuestion,
             onContinue: onContinueToAnswer,
+            onSkip: onSkipToSelfReview,
           ),
         SessionStep.answer => _AnswerBar(
             isRegular: isRegular,
@@ -66,6 +69,7 @@ class SessionBottomBar extends StatelessWidget {
             k: k,
             onBack: onBackToConfidence,
             onSubmit: onSubmitAnswer,
+            onSkip: onSkipToSelfReview,
           ),
         SessionStep.result => FsrsRatingBar(
             suggestedRating: state.evaluation?.suggestedRating ?? 3,
@@ -73,6 +77,9 @@ class SessionBottomBar extends StatelessWidget {
             hasLastCard: state.hasLastCard,
             nextDue: state.evaluation?.nextDue,
             queuedOffline: state.evaluation?.queuedOffline ?? false,
+            isSelfReview:
+                state.evaluation?.finalRating == null &&
+                state.selectedRating == null,
             onRate: onRate,
             onNext: onNextCard,
           ),
@@ -123,16 +130,17 @@ class _ConfidenceBar extends StatelessWidget {
     required this.hasConfidence,
     required this.onBack,
     required this.onContinue,
+    this.onSkip,
   });
 
   final bool hasConfidence;
   final VoidCallback onBack;
   final VoidCallback onContinue;
+  final VoidCallback? onSkip;
 
   @override
   Widget build(BuildContext context) {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Flexible(
           child: KandlyTactileButton.tonal(
@@ -140,7 +148,14 @@ class _ConfidenceBar extends StatelessWidget {
             onPressed: onBack,
           ),
         ),
-        const SizedBox(width: 12),
+        const Spacer(),
+        if (onSkip != null) ...[
+          TextButton(
+            onPressed: onSkip,
+            child: const Text('Ver respuesta'),
+          ),
+          const SizedBox(width: 6),
+        ],
         Flexible(
           child: KandlyTactileButton(
             label: hasConfidence ? 'Responder' : 'Elige tu certeza',
@@ -163,6 +178,7 @@ class _AnswerBar extends StatelessWidget {
     required this.k,
     required this.onBack,
     required this.onSubmit,
+    this.onSkip,
   });
 
   final bool isRegular;
@@ -173,6 +189,7 @@ class _AnswerBar extends StatelessWidget {
   final KandlyTheme k;
   final VoidCallback onBack;
   final VoidCallback onSubmit;
+  final VoidCallback? onSkip;
 
   @override
   Widget build(BuildContext context) {
@@ -197,6 +214,13 @@ class _AnswerBar extends StatelessWidget {
           label: 'Atrás',
           onPressed: submitting ? null : onBack,
         ),
+        if (onSkip != null) ...[
+          const SizedBox(width: 8),
+          KandlyTactileButton.tonal(
+            label: isRegular ? 'Saltar y ver respuesta' : 'Saltar',
+            onPressed: submitting ? null : onSkip,
+          ),
+        ],
         const SizedBox(width: 10),
         KandlyTactileButton(
           label: label,

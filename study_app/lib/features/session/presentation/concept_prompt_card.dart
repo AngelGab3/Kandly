@@ -32,12 +32,22 @@ class ConceptPromptCard extends StatelessWidget {
         children: [
           SubjectDot(subjectArea: card.subjectArea),
           const SizedBox(height: 10),
-          Text(
-            card.title,
-            style: compact
-                ? textTheme.headlineLarge?.copyWith(fontSize: 23)
-                : textTheme.headlineLarge,
-          ),
+          if (card.title.contains(r'$') ||
+              card.title.contains(r'\(') ||
+              card.title.contains('**'))
+            MathMarkdownText(
+              card.title,
+              textStyle: compact
+                  ? textTheme.headlineLarge?.copyWith(fontSize: 23)
+                  : textTheme.headlineLarge,
+            )
+          else
+            Text(
+              card.title,
+              style: compact
+                  ? textTheme.headlineLarge?.copyWith(fontSize: 23)
+                  : textTheme.headlineLarge,
+            ),
           const SizedBox(height: 12),
           MathMarkdownText(
             card.promptLatex,

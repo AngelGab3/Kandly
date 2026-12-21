@@ -21,6 +21,7 @@ import 'session_empty_queue_body.dart';
 import 'session_step.dart';
 import 'session_step_indicator.dart';
 import 'study_input_panel.dart';
+import 'writing_pencil_loader.dart';
 
 class StudySessionScreen extends ConsumerStatefulWidget {
   const StudySessionScreen({super.key, this.focusCardId});
@@ -218,6 +219,7 @@ class _StudySessionScreenState extends ConsumerState<StudySessionScreen> {
                   onBackToConfidence: () =>
                       setState(() => _step = SessionStep.confidence),
                   onSubmitAnswer: _submitCurrentAnswer,
+                  onSkipToSelfReview: ctrl.skipToSelfReview,
                   onRate: ctrl.overrideRating,
                   onNextCard: ctrl.advanceOrFinish,
                 )
@@ -334,22 +336,33 @@ class _SessionStepBody extends StatelessWidget {
           final answerColumn = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (state.isWaitingFollowup) ...[
+              if (state.submitting) ...[
+                const EvaluatingAnswerCard(),
+                const SizedBox(height: 16),
+              ],
+              if (state.isWaitingFollowup && !state.submitting) ...[
                 _SocraticFollowupCard(
                   question: state.evaluation!.socraticQuestion!,
                 ),
                 const SizedBox(height: 16),
               ],
-              StudyInputPanel(
-                cardId: card.id,
-                cardTitle: card.title,
-                confidence: state.confidence,
-                textController: textController,
-                latexController: latexController,
-                scratchpadKey: scratchpadKey,
-                onChangeConfidence: onChangeConfidence,
-                onAudioChanged: onAudioChanged,
-                onError: onError,
+              IgnorePointer(
+                ignoring: state.submitting,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 180),
+                  opacity: state.submitting ? 0.45 : 1.0,
+                  child: StudyInputPanel(
+                    cardId: card.id,
+                    cardTitle: card.title,
+                    confidence: state.confidence,
+                    textController: textController,
+                    latexController: latexController,
+                    scratchpadKey: scratchpadKey,
+                    onChangeConfidence: onChangeConfidence,
+                    onAudioChanged: onAudioChanged,
+                    onError: onError,
+                  ),
+                ),
               ),
               if (state.errorMsg != null) ...[
                 const SizedBox(height: 12),

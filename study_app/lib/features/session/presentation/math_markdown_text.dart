@@ -2,8 +2,58 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/kandly_theme.dart';
 import '../../../core/utils/latex_macros.dart';
+
+final RegExp _inlineMarkdownRe = RegExp(
+  r'\*\*([^*]+?)\*\*|__([^_]+?)__|`([^`]+?)`|(?<!\w)\*(?!\s)([^*\n]+?)(?<!\s)\*(?!\w)',
+);
+final RegExp _closingPunctRe = RegExp(r'^[.,;:?!)\]}\u00BB]');
+
+List<InlineSpan> _buildInlineMarkdownSpans(String text, TextStyle baseStyle) {
+  if (!text.contains('*') && !text.contains('_') && !text.contains('`')) {
+    return [TextSpan(text: text)];
+  }
+  final spans = <InlineSpan>[];
+  var cursor = 0;
+  for (final match in _inlineMarkdownRe.allMatches(text)) {
+    if (match.start > cursor) {
+      spans.add(TextSpan(text: text.substring(cursor, match.start)));
+    }
+    final boldDoubleStar = match.group(1);
+    final boldDoubleUnder = match.group(2);
+    final inlineCode = match.group(3);
+    final italicStar = match.group(4);
+    if (boldDoubleStar != null || boldDoubleUnder != null) {
+      spans.add(
+        TextSpan(
+          text: boldDoubleStar ?? boldDoubleUnder,
+          style: baseStyle.copyWith(fontWeight: FontWeight.w700),
+        ),
+      );
+    } else if (inlineCode != null) {
+      spans.add(
+        TextSpan(
+          text: inlineCode,
+          style: baseStyle.copyWith(fontFamily: AppTheme.fontMono),
+        ),
+      );
+    } else if (italicStar != null) {
+      spans.add(
+        TextSpan(
+          text: italicStar,
+          style: baseStyle.copyWith(fontStyle: FontStyle.italic),
+        ),
+      );
+    }
+    cursor = match.end;
+  }
+  if (cursor < text.length) {
+    spans.add(TextSpan(text: text.substring(cursor)));
+  }
+  return spans;
+}
 
 /// Renders mixed Markdown/prose and LaTeX (`$...$`, `$$...$$`) using flutter_math_fork
 /// with StudyMacros expansion and readable fallback on unsupported expressions.
@@ -35,6 +85,7 @@ class MathMarkdownText extends StatelessWidget {
 
     final children = <Widget>[];
     final inlineSpans = <InlineSpan>[];
+    MathSegmentKind? prevKind;
 
     void flushInline() {
       if (inlineSpans.isEmpty) return;
@@ -52,7 +103,12 @@ class MathMarkdownText extends StatelessWidget {
     for (final seg in segments) {
       switch (seg.kind) {
         case MathSegmentKind.text:
-          inlineSpans.add(TextSpan(text: seg.content));
+          final textContent =
+              prevKind == MathSegmentKind.inlineMath &&
+                  _closingPunctRe.hasMatch(seg.content)
+              ? '\u2060${seg.content}'
+              : seg.content;
+          inlineSpans.addAll(_buildInlineMarkdownSpans(textContent, baseStyle));
         case MathSegmentKind.inlineMath:
           inlineSpans.add(
             WidgetSpan(
@@ -90,9 +146,13 @@ class MathMarkdownText extends StatelessWidget {
             ),
           );
       }
+      prevKind = seg.kind;
     }
     flushInline();
 
+    if (children.length == 1) {
+      return children.first;
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,

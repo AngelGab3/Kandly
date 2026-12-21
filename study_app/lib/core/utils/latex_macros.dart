@@ -170,7 +170,7 @@ String expandStudyMacros(String tex) {
   return result;
 }
 
-/// Splits text containing `$$...$$` and `$...$` into ordered renderable segments.
+/// Splits text containing `$$...$$`, `\[...\]`, `$...$`, and `\(...\)` into ordered renderable segments.
 List<MathSegment> splitMathSegments(String input) {
   final segments = <MathSegment>[];
   final textBuf = StringBuffer();
@@ -193,18 +193,42 @@ List<MathSegment> splitMathSegments(String input) {
       continue;
     }
 
+    if (input.startsWith(r'\[', i)) {
+      final end = input.indexOf(r'\]', i + 2);
+      if (end != -1) {
+        final content = input.substring(i + 2, end).trim();
+        if (content.isNotEmpty) {
+          flushText();
+          segments.add(MathSegment(MathSegmentKind.displayMath, content));
+          i = end + 2;
+          continue;
+        }
+      }
+    }
+
+    if (input.startsWith(r'\(', i)) {
+      final end = input.indexOf(r'\)', i + 2);
+      if (end != -1) {
+        final content = input.substring(i + 2, end).trim();
+        if (content.isNotEmpty) {
+          flushText();
+          segments.add(MathSegment(MathSegmentKind.inlineMath, content));
+          i = end + 2;
+          continue;
+        }
+      }
+    }
+
     if (input.startsWith(r'$$', i)) {
       final end = input.indexOf(r'$$', i + 2);
       if (end != -1) {
-        flushText();
-        segments.add(
-          MathSegment(
-            MathSegmentKind.displayMath,
-            input.substring(i + 2, end).trim(),
-          ),
-        );
-        i = end + 2;
-        continue;
+        final content = input.substring(i + 2, end).trim();
+        if (content.isNotEmpty) {
+          flushText();
+          segments.add(MathSegment(MathSegmentKind.displayMath, content));
+          i = end + 2;
+          continue;
+        }
       }
     }
 
@@ -216,22 +240,22 @@ List<MathSegment> splitMathSegments(String input) {
           continue;
         }
         if (input[end] == r'$') break;
-        if (input[end] == '\n') {
+        if (input[end] == '\n' &&
+            end + 1 < input.length &&
+            input[end + 1] == '\n') {
           end = -1;
           break;
         }
         end++;
       }
       if (end != -1 && end < input.length && input[end] == r'$') {
-        flushText();
-        segments.add(
-          MathSegment(
-            MathSegmentKind.inlineMath,
-            input.substring(i + 1, end).trim(),
-          ),
-        );
-        i = end + 1;
-        continue;
+        final content = input.substring(i + 1, end).trim();
+        if (content.isNotEmpty) {
+          flushText();
+          segments.add(MathSegment(MathSegmentKind.inlineMath, content));
+          i = end + 1;
+          continue;
+        }
       }
     }
 

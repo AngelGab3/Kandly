@@ -24,13 +24,19 @@ class RubricBreakdownCard extends StatelessWidget {
       for (final p in card.atomicRubric.propositions) p.id: p.statement,
     };
 
+    final isSelfReviewChecklist =
+        evaluation.propositionResults.isEmpty &&
+        card.atomicRubric.propositions.isNotEmpty;
+
     return KandlySurfaceCard(
       padding: const EdgeInsets.all(22),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Qué cubriste',
+            isSelfReviewChecklist
+                ? 'Puntos clave para autoevaluarte'
+                : 'Qué cubriste',
             style: textTheme.titleMedium?.copyWith(color: k.inkPrimary),
           ),
           const SizedBox(height: 8),
@@ -46,6 +52,37 @@ class RubricBreakdownCard extends StatelessWidget {
                 statement: stmtById[evaluation.propositionResults[i].id],
               ),
               if (i < evaluation.propositionResults.length - 1)
+                Divider(height: 20, color: k.borderSubtle),
+            ],
+          ] else if (isSelfReviewChecklist) ...[
+            const SizedBox(height: 14),
+            for (var i = 0; i < card.atomicRubric.propositions.length; i++) ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Icon(
+                      card.atomicRubric.propositions[i].required
+                          ? CupertinoIcons.checkmark_alt_circle
+                          : CupertinoIcons.circle,
+                      color: k.accentInk,
+                      size: 18,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: MathMarkdownText(
+                      card.atomicRubric.propositions[i].statement,
+                      textStyle: textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: k.inkPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (i < card.atomicRubric.propositions.length - 1)
                 Divider(height: 20, color: k.borderSubtle),
             ],
           ],
@@ -74,9 +111,9 @@ class RubricBreakdownCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(
+                      child: MathMarkdownText(
                         err,
-                        style: textTheme.bodyMedium?.copyWith(
+                        textStyle: textTheme.bodyMedium?.copyWith(
                           color: k.inkPrimary,
                         ),
                       ),
@@ -128,7 +165,10 @@ class _PropositionRow extends StatelessWidget {
               if (result.note.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
-                  child: Text(result.note, style: textTheme.bodySmall),
+                  child: MathMarkdownText(
+                    result.note,
+                    textStyle: textTheme.bodySmall,
+                  ),
                 ),
             ],
           ),

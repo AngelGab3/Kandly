@@ -6,6 +6,7 @@ import '../../../core/theme/kandly_theme.dart';
 import '../../../core/widgets/animated_hand_underline.dart';
 import '../../../core/widgets/kandly_stationery_decor.dart';
 import '../../../core/widgets/kandly_surface_card.dart';
+import '../../session/presentation/math_markdown_text.dart';
 
 class HypercorrectionBanner extends StatefulWidget {
   const HypercorrectionBanner({
@@ -64,9 +65,9 @@ class _HypercorrectionBannerState extends State<HypercorrectionBanner> {
             ),
             if (widget.detectedErrors.isNotEmpty) ...[
               const SizedBox(height: 12),
-              Text(
+              MathMarkdownText(
                 widget.detectedErrors.first,
-                style: textTheme.titleSmall?.copyWith(
+                textStyle: textTheme.titleSmall?.copyWith(
                   color: k.inkPrimary,
                   fontWeight: FontWeight.w700,
                 ),

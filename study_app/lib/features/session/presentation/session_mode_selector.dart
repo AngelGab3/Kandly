@@ -12,12 +12,18 @@ class SessionModeSelector extends StatelessWidget {
     required this.confidence,
     required this.onModeChanged,
     required this.onChangeConfidence,
+    this.hasPencilContent = false,
+    this.hasVoiceContent = false,
+    this.hasTextContent = false,
   });
 
   final AnswerInputMode mode;
   final int? confidence;
   final ValueChanged<AnswerInputMode> onModeChanged;
   final VoidCallback onChangeConfidence;
+  final bool hasPencilContent;
+  final bool hasVoiceContent;
+  final bool hasTextContent;
 
   String _confidenceLabel(int? c) => switch (c) {
         1 => 'Dudo',
@@ -30,6 +36,11 @@ class SessionModeSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     final k = context.kandly;
     final textTheme = Theme.of(context).textTheme;
+    final readyParts = <String>[
+      if (hasPencilContent) 'Pencil',
+      if (hasVoiceContent) 'Voz',
+      if (hasTextContent) 'Texto',
+    ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -91,6 +102,31 @@ class SessionModeSelector extends StatelessWidget {
             ),
           ],
         ),
+        if (readyParts.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: k.success,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Listo: ${readyParts.join(' · ')}',
+                  style: textTheme.bodySmall?.copyWith(
+                    color: k.inkSecondary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ],
     );
   }

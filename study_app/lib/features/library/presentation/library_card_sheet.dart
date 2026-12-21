@@ -65,7 +65,12 @@ void showLibraryCardSheet(BuildContext context, StudyCard card) {
               ],
             ),
             const SizedBox(height: 12),
-            Text(card.title, style: textTheme.headlineLarge),
+            if (card.title.contains(r'$') ||
+                card.title.contains(r'\(') ||
+                card.title.contains('**'))
+              MathMarkdownText(card.title, textStyle: textTheme.headlineLarge)
+            else
+              Text(card.title, style: textTheme.headlineLarge),
             const SizedBox(height: 12),
             MathMarkdownText(card.promptLatex),
             const SizedBox(height: 18),
